@@ -1,0 +1,48 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: corvus-restrict-ingress
+  namespace: corvus
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: corvus
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow human OIDC traffic ONLY from oauth2-proxy pods
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              corvus.io/oauth2-proxy: "true"
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy
+      ports:
+        - protocol: TCP
+          port: 8080
+    # Allow ESO Webhook calls from external-secrets namespace
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: external-secrets
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # Allow DNS resolution
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow PostgreSQL traffic
+    - ports:
+        - protocol: TCP
+          port: 5432

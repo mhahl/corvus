@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Expiring Secrets{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-5">
+  <!-- Primer PageHeader -->
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">Expiring secrets</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Track upcoming rotation deadlines and expired secrets across accessible directories. Expired secrets remain active for External Secrets Operator (warn-only).
+      </p>
+    </div>
+    <a href="{{ url_for('web.index') }}" class="btn btn-sm">
+      {{ icon('lock', 14) }}
+      <span>Back to Vault</span>
+    </a>
+  </div>
+
+  <!-- Unified Primer Expiry Metric Strip -->
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+    <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-base-300">
+      <a href="{{ url_for('web.expiring_view', window='expired') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+        <div class="text-xs text-base-content/60">Expired</div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xl font-semibold font-mono sg-tabular">{{ expired_count }}</span>
+          {% if expired_count > 0 %}
+          <span class="badge badge-soft badge-error badge-xs">Needs rotation</span>
+          {% else %}
+          <span class="badge badge-soft badge-success badge-xs">None</span>
+          {% endif %}
+        </div>
+      </a>
+      <a href="{{ url_for('web.expiring_view', window='7') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+        <div class="text-xs text-base-content/60">Expiring in ≤7 days</div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xl font-semibold font-mono sg-tabular">{{ within_7_count }}</span>
+          {% if within_7_count > 0 %}
+          <span class="badge badge-soft badge-warning badge-xs">Soon</span>
+          {% endif %}
+        </div>
+      </a>
+      <a href="{{ url_for('web.expiring_view', window='30') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+        <div class="text-xs text-base-content/60">Expiring in ≤30 days</div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xl font-semibold font-mono sg-tabular">{{ within_30_count }}</span>
+        </div>
+      </a>
+      <a href="{{ url_for('web.expiring_view', window='all') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+        <div class="text-xs text-base-content/60">Total tracked</div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xl font-semibold font-mono sg-tabular">{{ total_tracked }}</span>
+        </div>
+      </a>
+    </div>
+  </div>
+
+  <!-- Filter Bar & Table -->
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+    <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+      <div role="tablist" class="tabs tabs-box tabs-xs bg-base-100" aria-label="Expiry window filter">
+        <a href="{{ url_for('web.expiring_view', window='all') }}" role="tab" class="tab text-xs {% if window == 'all' %}tab-active{% endif %}">All tracked ({{ total_tracked }})</a>
+        <a href="{{ url_for('web.expiring_view', window='expired') }}" role="tab" class="tab text-xs {% if window == 'expired' %}tab-active{% endif %}">Expired ({{ expired_count }})</a>
+        <a href="{{ url_for('web.expiring_view', window='7') }}" role="tab" class="tab text-xs {% if window == '7' %}tab-active{% endif %}">≤ 7d</a>
+        <a href="{{ url_for('web.expiring_view', window='30') }}" role="tab" class="tab text-xs {% if window == '30' %}tab-active{% endif %}">≤ 30d</a>
+        <a href="{{ url_for('web.expiring_view', window='90') }}" role="tab" class="tab text-xs {% if window == '90' %}tab-active{% endif %}">≤ 90d</a>
+      </div>
+      <input
+        type="search"
+        placeholder="Filter secrets…"
+        aria-label="Filter expiring secrets"
+        class="input input-xs font-mono w-56"
+        x-model="query"
+        x-on:input="applyFilter"
+      />
+    </div>
+
+    {% if items %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr>
+            <th>Secret path</th>
+            <th>Type</th>
+            <th>Status</th>
+            <th>Expires at (UTC)</th>
+            <th>Version</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+          {% set n = item.node %}
+          {% set sec = item.secret %}
+          {% set exp = item.expiry %}
+          <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ sec.secret_type.display_name }} {{ exp.status }} {{ exp.badge_label }}">
+            <td>
+              <a href="{{ url_for('web.node_detail', node_id=n.id) }}" class="flex items-center gap-2 font-medium hover:text-primary">
+                {{ icon('key-round', 15, 'text-base-content/70') }}
+                <span class="font-mono text-xs">{{ n.full_path }}</span>
+              </a>
+            </td>
+            <td><span class="badge badge-ghost badge-xs">{{ sec.secret_type.display_name }}</span></td>
+            <td>
+              {% if exp.is_expired %}
+                <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ exp.badge_label }}</span>
+              {% elif exp.is_expiring_soon %}
+                <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ exp.badge_label }}</span>
+              {% else %}
+                <span class="badge badge-soft badge-success badge-xs font-mono sg-tabular">{{ exp.badge_label }}</span>
+              {% endif %}
+            </td>
+            <td class="font-mono text-xs sg-tabular text-base-content/80">
+              {{ exp.expires_at.strftime('%Y-%m-%d %H:%M UTC') if exp.expires_at else '—' }}
+            </td>
+            <td class="font-mono text-xs sg-tabular text-base-content/70">v{{ sec.current_version }}</td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <a href="{{ url_for('web.node_detail', node_id=n.id) }}" class="btn btn-ghost btn-xs">Open</a>
+              {% if item.can_update %}
+              <a href="{{ url_for('web.node_detail', node_id=n.id) }}#edit" class="btn btn-ghost btn-xs">Rotate</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="p-10 text-center sg-grid-bg">
+      <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
+        {{ icon('clock', 20, 'text-base-content/60') }}
+      </div>
+      <h2 class="sg-heading text-sm font-semibold">No secrets in this expiry window</h2>
+      <p class="text-xs text-base-content/70 mt-1">
+        Secrets with an expiry date (including X.509 certificates) appear here sorted soonest-first.
+      </p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

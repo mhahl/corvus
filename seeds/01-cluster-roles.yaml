@@ -1,0 +1,75 @@
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: cluster-admin
+  description: Full administrative control over all directories, secrets, RBAC, secret types, machine accounts, and audit logs.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: secret-admin
+  description: Manage directories, secrets, versions, trash restore/purge, and scoped RoleBindings within bound directories.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories", "secrets"]
+    verbs: ["get", "list", "create", "update", "delete", "restore", "purge", "read_secret_value"]
+  - apiGroups: ["corvus.io"]
+    resources: ["roleBindings"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: secret-editor
+  description: View, create, and update directories and secrets within bound directories (cannot purge or modify RBAC).
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories", "secrets"]
+    verbs: ["get", "list", "create", "update", "delete", "read_secret_value"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: secret-viewer
+  description: Read-only access to view directories, secret metadata, and reveal decrypted secret values.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories"]
+    verbs: ["get", "list"]
+  - apiGroups: ["corvus.io"]
+    resources: ["secrets"]
+    verbs: ["get", "list", "read_secret_value"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: secret-metadata-viewer
+  description: View directory structure and non-sensitive secret metadata (such as certificate expiry) without revealing secret values.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories", "secrets"]
+    verbs: ["get", "list"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: eso-reader
+  description: Least-privilege role for MachineAccounts used by External Secrets Operator webhook to fetch decrypted secrets.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["secrets"]
+    verbs: ["get", "list", "read_secret_value"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: audit-viewer
+  description: Read-only access to inspect and export immutable security audit logs.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["auditLogs"]
+    verbs: ["get", "list", "view_audit"]

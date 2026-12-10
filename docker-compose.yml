@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: corvus
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d corvus"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+
+  oidc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python3", "/app/docker/dev_oidc.py"]
+    volumes:
+      - ./docker/dev_oidc.py:/app/docker/dev_oidc.py:ro
+    ports:
+      - "5556:5556"
+    networks:
+      - backend
+
+  corvus:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CORVUS_ENV: development
+      CORVUS_RUN_MIGRATIONS: "true"
+      CORVUS_DATABASE_URL: "postgresql+psycopg://corvus_app:corvus_app_dev@postgres:5432/corvus"
+      CORVUS_MIGRATOR_DATABASE_URL: "postgresql+psycopg://corvus_migrator:corvus_migrator_dev@postgres:5432/corvus"
+      CORVUS_FLASK_SECRET_KEY: "dev-flask-session-secret-change-in-production"
+      CORVUS_PROXY_SECRET: "dev-proxy-secret-change-in-production"
+      CORVUS_REQUIRE_PROXY_SECRET: "true"
+      # 32-byte base64 dev key (NEVER use in production!)
+      CORVUS_MASTER_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      CORVUS_BOOTSTRAP_ADMIN_GROUP: "admins"
+      CORVUS_BOOTSTRAP_ADMIN_USER: "admin@corvus.local"
+      CORVUS_CSRF_COOKIE_SECURE: "false"
+      CORVUS_ESO_BASE_URL: "http://corvus:8080"
+      CORVUS_LOG_LEVEL: "INFO"
+    ports:
+      # Exposed for direct ESO webhook testing in local dev; in prod restrict via NetworkPolicy
+      - "127.0.0.1:8088:8080"
+    networks:
+      - backend
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+    restart: unless-stopped
+    depends_on:
+      - oidc
+      - corvus
+    command:
+      - --alpha-config=/etc/oauth2-proxy/alpha.yaml
+      - --cookie-secret=OQINaROshtE9TcZkNAm-5dNP83e95a3D_a_b2c3d4e5=
+      - --cookie-secure=false
+      - --email-domain=*
+      - --redirect-url=http://localhost:4180/oauth2/callback
+      - --skip-provider-button=true
+      - --skip-auth-route=^/api/v1/eso/webhook$
+      - --skip-auth-route=^/healthz$
+    volumes:
+      - ./docker/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro
+    ports:
+      - "4180:4180"
+    networks:
+      - backend
+
+volumes:
+  postgres_data:
+
+networks:
+  backend:
+    driver: bridge

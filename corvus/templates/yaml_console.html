@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}CRD YAML Console{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-6">
+  <div class="pb-3 border-b border-base-300">
+    <h1 class="sg-heading text-xl font-semibold">Kubernetes CRD-style YAML configuration</h1>
+    <p class="text-xs text-base-content/70 mt-0.5">
+      Declaratively dry-run, apply, or export <code class="font-mono">corvus.io/v1alpha1</code> resources (ClusterRole, Role, ClusterRoleBinding, RoleBinding, SecretType, Directory, MachineAccount). Plaintext secret values are never included in YAML.
+    </p>
+  </div>
+
+  {% if error_message %}
+  <div role="alert" class="alert alert-soft alert-error text-xs">
+    <span>{{ error_message }}</span>
+  </div>
+  {% endif %}
+
+  {% if results %}
+  <div class="card card-border bg-base-100 border-base-300 p-4 space-y-2">
+    <div class="text-xs font-semibold">
+      {% if results[0].dry_run %}Dry-run validation passed (no changes persisted){% else %}Applied resources{% endif %}
+    </div>
+    <ul class="text-xs font-mono space-y-1">
+      {% for r in results %}
+      <li>
+        <span class="badge badge-soft badge-success badge-xs mr-1">{{ r.action }}</span>
+        {{ r.kind }}/{{ r.name }}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Left: Apply / Dry-Run -->
+    <form
+      method="post"
+      action="{{ url_for('web.yaml_console') }}"
+      hx-post="{{ url_for('web.yaml_console') }}"
+      hx-target="#yaml-console-feedback"
+      hx-swap="innerHTML"
+      class="card card-border bg-base-100 border-base-300 p-4 space-y-3"
+    >
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <div class="flex items-center justify-between">
+        <h2 class="sg-heading text-sm font-semibold">Apply CRD YAML</h2>
+        <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+      </div>
+      <div id="yaml-console-feedback" data-yaml-feedback="1"></div>
+      <textarea
+        name="yaml_text"
+        aria-label="Kubernetes CRD YAML configuration"
+        data-yaml-editor
+        data-yaml-height="tall"
+        rows="28"
+        spellcheck="false"
+        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 resize-y"
+        placeholder="apiVersion: corvus.io/v1alpha1&#10;kind: Directory&#10;metadata:&#10;  name: prod&#10;spec:&#10;  path: /prod"
+      >{{ yaml_input }}</textarea>
+      <div class="flex justify-end gap-2">
+        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+      </div>
+    </form>
+
+    <!-- Right: Current Export (Read-only CodeMirror 6 YAML Editor) -->
+    <div class="card card-border bg-base-100 border-base-300 p-4 space-y-3" x-data="copyWidget">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="sg-heading text-sm font-semibold">Exported configuration YAML</h2>
+        <div class="flex items-center gap-1.5">
+          <button type="button" class="btn btn-xs" data-copy-target="exported-crd-yaml" x-on:click="copyFromTarget">
+            {{ icon('copy', 13) }}
+            <span x-show="notCopied">Copy</span>
+            <span x-show="copied" x-cloak>Copied</span>
+          </button>
+          <button type="button" class="btn btn-xs" data-download-target="exported-crd-yaml" data-download-filename="corvus-config.yaml" x-on:click="downloadFromTarget">
+            {{ icon('download', 13) }}
+            <span>Download .yaml</span>
+          </button>
+        </div>
+      </div>
+      <textarea
+        id="exported-crd-yaml"
+        aria-label="Exported Kubernetes CRD YAML configuration"
+        data-yaml-editor
+        data-yaml-height="tall"
+        readonly
+        rows="28"
+        spellcheck="false"
+        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5"
+      >{{ exported_yaml }}</textarea>
+    </div>
+  </div>
+</div>
+{% endblock %}

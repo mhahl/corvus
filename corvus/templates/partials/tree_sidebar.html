@@ -1,0 +1,133 @@
+{% from 'macros/icons.html' import icon %}
+
+{% macro render_tree_nodes(items, selected_id, depth=0) %}
+  <ul class="space-y-0.5 {% if depth > 0 %}pl-2.5 border-l border-base-300/80 ml-2.5 mt-0.5{% endif %}">
+    {% for item in items %}
+      {% set node = item.node %}
+      {% set is_selected = (selected_id|string == node.id|string) %}
+      <li data-tree-path="{{ node.full_path }}">
+        {% if node.node_type == 'directory' %}
+        <div x-data="treeBranch">
+          <div
+            data-tree-row
+            data-active="{{ 'true' if is_selected else 'false' }}"
+            class="group relative flex items-center gap-1.5 rounded-field px-2 py-1 text-[13px] leading-5 text-base-content/85 hover:bg-base-content/5 hover:text-base-content transition-colors data-[active=true]:bg-base-content/10 data-[active=true]:text-base-content data-[active=true]:font-semibold data-[active=true]:before:content-[''] data-[active=true]:before:absolute data-[active=true]:before:-left-1.5 data-[active=true]:before:top-1/2 data-[active=true]:before:-translate-y-1/2 data-[active=true]:before:w-[3px] data-[active=true]:before:h-[18px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary {% if item.is_traversal_only %}opacity-70{% endif %}"
+          >
+            <button type="button" class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/60" x-on:click="toggle" aria-label="Toggle directory">
+              <span x-show="open">{{ icon('chevron-down', 13) }}</span>
+              <span x-show="isClosed" x-cloak>{{ icon('chevron-right', 13) }}</span>
+            </button>
+            <a
+              href="{{ url_for('web.node_detail', node_id=node.id) }}"
+              hx-get="{{ url_for('web.node_detail', node_id=node.id) }}"
+              hx-target="#detail-pane"
+              hx-push-url="true"
+              data-tree-select-id="{{ node.id }}"
+              class="flex items-center gap-1.5 flex-1 min-w-0 truncate"
+              title="{{ node.full_path }}{% if item.is_traversal_only %} (traversal ancestor){% endif %}"
+            >
+              <span x-show="open">{{ icon('folder-open', 15, 'text-primary') }}</span>
+              <span x-show="isClosed" x-cloak>{{ icon('folder', 15, 'text-primary') }}</span>
+              <span class="truncate">{{ node.name }}</span>
+            </a>
+            {% if item.is_traversal_only %}
+              <span class="badge badge-ghost badge-xs shrink-0">path</span>
+            {% else %}
+              {% if item.children %}
+              <span class="text-[11px] font-mono sg-tabular text-base-content/50 shrink-0 mr-0.5">{{ item.children|length }}</span>
+              {% endif %}
+              <div class="flex items-center gap-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 group-data-[active=true]:opacity-100" x-data="dialogOpener">
+                {% if nav_perms and nav_perms.can_create_any_secret %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/70 hover:text-primary"
+                  title="New secret in {{ node.full_path }}"
+                  aria-label="New secret in {{ node.full_path }}"
+                  data-dialog-id="modal-global-new-secret"
+                  data-parent-id="{{ node.id }}"
+                  x-on:click="openById"
+                >
+                  {{ icon('plus', 13) }}
+                </button>
+                {% endif %}
+                {% if nav_perms and nav_perms.can_delete_any %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/70 hover:text-error"
+                  title="Delete {{ node.full_path }}"
+                  aria-label="Delete {{ node.full_path }}"
+                  data-dialog-id="modal-global-delete"
+                  data-delete-url="{{ url_for('web.delete_node_route', node_id=node.id) }}"
+                  data-delete-path="{{ node.full_path }}"
+                  data-delete-is-dir="true"
+                  x-on:click="openById"
+                >
+                  {{ icon('trash', 12) }}
+                </button>
+                {% endif %}
+              </div>
+            {% endif %}
+          </div>
+          {% if item.children %}
+          <div x-show="open">
+            {{ render_tree_nodes(item.children, selected_id, depth + 1) }}
+          </div>
+          {% endif %}
+        </div>
+        {% else %}
+        <div
+          data-tree-row
+          data-active="{{ 'true' if is_selected else 'false' }}"
+          class="group relative flex items-center gap-1.5 rounded-field pl-6 pr-2 py-1 text-[13px] leading-5 text-base-content/85 hover:bg-base-content/5 hover:text-base-content transition-colors data-[active=true]:bg-base-content/10 data-[active=true]:text-base-content data-[active=true]:font-semibold data-[active=true]:before:content-[''] data-[active=true]:before:absolute data-[active=true]:before:-left-1.5 data-[active=true]:before:top-1/2 data-[active=true]:before:-translate-y-1/2 data-[active=true]:before:w-[3px] data-[active=true]:before:h-[18px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary"
+        >
+          <a
+            href="{{ url_for('web.node_detail', node_id=node.id) }}"
+            hx-get="{{ url_for('web.node_detail', node_id=node.id) }}"
+            hx-target="#detail-pane"
+            hx-push-url="true"
+            data-tree-select-id="{{ node.id }}"
+            class="flex items-center gap-1.5 flex-1 min-w-0 truncate"
+            title="{{ node.full_path }}"
+          >
+            {{ icon('key-round', 14, 'text-accent') }}
+            <span class="truncate">{{ node.name }}</span>
+          </a>
+          {% if node.secret %}
+            {% set row_exp = expiry_info(node.secret) %}
+            {% if row_exp.is_expired %}
+              <span class="w-1.5 h-1.5 rounded-full bg-error shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+            {% elif row_exp.is_expiring_soon %}
+              <span class="w-1.5 h-1.5 rounded-full bg-warning shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+            {% endif %}
+          {% endif %}
+          {% if nav_perms and nav_perms.can_delete_any %}
+          <div class="flex items-center shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 group-data-[active=true]:opacity-100" x-data="dialogOpener">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/70 hover:text-error"
+              title="Delete {{ node.full_path }}"
+              aria-label="Delete {{ node.full_path }}"
+              data-dialog-id="modal-global-delete"
+              data-delete-url="{{ url_for('web.delete_node_route', node_id=node.id) }}"
+              data-delete-path="{{ node.full_path }}"
+              data-delete-is-dir="false"
+              x-on:click="openById"
+            >
+              {{ icon('trash', 12) }}
+            </button>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% if tree %}
+  {{ render_tree_nodes(tree, selected_id, 0) }}
+{% else %}
+  <div class="p-4 text-center text-xs text-base-content/60">
+    No accessible directories or secrets yet.
+  </div>
+{% endif %}

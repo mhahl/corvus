@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+.env
+*.egg-info/
+dist/
+build/
+corvus/static/css/app.css
+corvus/static/js/htmx.min.js
+corvus/static/js/alpine-csp.min.js
+corvus/static/js/yaml-editor.min.js

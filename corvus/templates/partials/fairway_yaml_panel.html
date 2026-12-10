@@ -1,0 +1,52 @@
+{% from 'macros/icons.html' import icon %}
+{# Reusable Fairway-style interactive CRD YAML editor panel #}
+{# Expects: yaml_editor_id, yaml_content, yaml_filename, yaml_return_url #}
+<div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="copyWidget">
+  <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      {{ icon('file-code', 15, 'text-accent') }}
+      <span class="sg-heading text-xs font-semibold">Kubernetes CRD-style YAML</span>
+      <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
+        {{ icon('copy', 13) }}
+        <span x-show="notCopied">Copy</span>
+        <span x-show="copied" x-cloak>Copied</span>
+      </button>
+      <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
+        {{ icon('download', 13) }}
+        <span>Download .yaml</span>
+      </button>
+    </div>
+  </div>
+  <form
+    method="post"
+    action="{{ url_for('web.yaml_console') }}"
+    hx-post="{{ url_for('web.yaml_console') }}"
+    hx-target="#{{ yaml_editor_id }}-feedback"
+    hx-swap="innerHTML"
+    class="p-4 space-y-3"
+  >
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="return_url" value="{{ yaml_return_url }}" />
+    <div id="{{ yaml_editor_id }}-feedback" data-yaml-feedback="1"></div>
+    <textarea
+      id="{{ yaml_editor_id }}"
+      name="yaml_text"
+      aria-label="Kubernetes CRD YAML configuration"
+      data-yaml-editor
+      data-yaml-height="tall"
+      rows="28"
+      class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
+      spellcheck="false"
+    >{{ yaml_content }}</textarea>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-xs text-base-content/60">Declarative configuration only — plaintext secret values are never included in YAML.</span>
+      <div class="flex items-center gap-2">
+        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+      </div>
+    </div>
+  </form>
+</div>

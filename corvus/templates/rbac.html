@@ -1,0 +1,487 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}RBAC{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-6" x-data="viewMode">
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">Kubernetes-style RBAC</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Every Role and RoleBinding is evaluated directly by PostgreSQL Row-Level Security with Kubernetes anti-escalation enforcement.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100">
+        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass">
+          {{ icon('layout-grid', 13) }}
+          <span>GUI</span>
+        </button>
+        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showYaml" x-bind:class="yamlTabClass">
+          {{ icon('code-2', 13) }}
+          <span>YAML</span>
+        </button>
+      </div>
+      <div class="flex items-center gap-2" x-data="dialogOpener">
+        {% if can_create_role %}
+        <button type="button" class="btn btn-sm" data-dialog-id="modal-new-role" x-on:click="openById">
+          {{ icon('plus', 14) }}
+          <span>New role</span>
+        </button>
+        {% endif %}
+        {% if can_create_binding %}
+        <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-binding" x-on:click="openById">
+          {{ icon('shield-check', 14) }}
+          <span>New binding</span>
+        </button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- GUI View (Side-by-Side 6/6 on 2xl+, Stacked Below) -->
+  <div x-show="isGui" class="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
+    <!-- Roles & ClusterRoles -->
+    <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="sg-heading text-sm font-semibold">ClusterRoles &amp; Roles ({{ roles|length }})</h2>
+        <input type="search" aria-label="Filter roles" placeholder="Filter roles…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Kind</th>
+              <th>Rules</th>
+              <th>Source</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for role in roles %}
+            <tr x-data="dialogOpener" data-filter-row="{{ role.name }} {{ role.scope }} {{ role.description }}">
+              <td class="font-mono text-xs font-medium">
+                <div>{{ role.name }}</div>
+                {% if role.description %}
+                <div class="font-sans text-base-content/60 font-normal mt-0.5">{{ role.description }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge badge-soft {% if role.scope == 'cluster' %}badge-primary{% else %}badge-accent{% endif %} badge-xs">
+                  {% if role.scope == 'cluster' %}ClusterRole{% else %}Role{% endif %}
+                </span>
+              </td>
+              <td class="text-xs space-y-1">
+                {% for rule in role.rules %}
+                <div class="font-mono">
+                  <span class="text-base-content/70">{{ rule.resources|join(', ') }}</span>
+                  <span class="text-base-content/40">→</span>
+                  <span>{{ rule.verbs|join(', ') }}</span>
+                </div>
+                {% endfor %}
+              </td>
+              <td>
+                {% if role.is_builtin %}
+                <span class="badge badge-ghost badge-xs">Built-in YAML</span>
+                {% else %}
+                <span class="badge badge-soft badge-info badge-xs">Custom</span>
+                {% endif %}
+              </td>
+              <td class="text-right whitespace-nowrap">
+                <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-role-{{ role.id }}" x-on:click="openById">YAML</button>
+                {% if can_update_role and not role.is_builtin %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  data-dialog-id="modal-edit-role"
+                  data-edit-role="{{ roles_json_map[role.id|string] }}"
+                  x-on:click="openById"
+                >Edit</button>
+                {% endif %}
+                {% if not role.is_builtin %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs text-error"
+                  data-dialog-id="modal-confirm-action"
+                  data-confirm-url="{{ url_for('web.delete_role_route', role_id=role.id) }}"
+                  data-confirm-title="Delete role"
+                  data-confirm-message="Permanently delete custom role '{{ role.name }}'? Any RoleBindings referencing it must be removed first."
+                  data-confirm-label="Delete role"
+                  data-confirm-style="error"
+                  x-on:click="openById"
+                >Delete</button>
+                {% endif %}
+                <dialog id="yaml-role-{{ role.id }}" class="modal text-left">
+                  {% set modal_title = role.name ~ ' (CRD YAML)' %}
+                  {% set yaml_editor_id = 'yaml-role-editor-' ~ role.id %}
+                  {% set yaml_content = role_yamls[role.id|string] %}
+                  {% set yaml_filename = role.name ~ '-role.yaml' %}
+                  {% set yaml_return_url = url_for('web.rbac_view') %}
+                  {% set yaml_editable = can_update_role and not role.is_builtin %}
+                  {% include 'partials/yaml_modal_editor.html' %}
+                </dialog>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- RoleBindings & ClusterRoleBindings -->
+    <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="sg-heading text-sm font-semibold">ClusterRoleBindings &amp; RoleBindings ({{ bindings|length }})</h2>
+        <input type="search" aria-label="Filter role bindings" placeholder="Filter bindings…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Binding</th>
+              <th>Scope</th>
+              <th>Role</th>
+              <th>Subjects</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in bindings %}
+            <tr x-data="dialogOpener" data-filter-row="{{ b.name }} {{ b.role.name }} {{ b.scope_node.full_path if b.scope_node else 'cluster-wide' }} {% for s in b.subjects %}{{ s.kind }}:{{ s.name }} {% endfor %}">
+              <td class="font-mono text-xs font-medium">{{ b.name }}</td>
+              <td>
+                {% if b.scope_node %}
+                <a href="{{ url_for('web.node_detail', node_id=b.scope_node.id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ b.scope_node.full_path }}</a>
+                {% else %}
+                <span class="badge badge-ghost badge-xs">Cluster-wide</span>
+                {% endif %}
+              </td>
+              <td class="font-mono text-xs">{{ b.role.name }}</td>
+              <td class="text-xs">
+                {% for s in b.subjects %}
+                <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
+                {% endfor %}
+              </td>
+              <td class="text-right whitespace-nowrap">
+                <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-rb-{{ b.id }}" x-on:click="openById">YAML</button>
+                {% if can_update_binding %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  data-dialog-id="modal-edit-binding"
+                  data-edit-binding="{{ bindings_json_map[b.id|string] }}"
+                  x-on:click="openById"
+                >Edit</button>
+                {% endif %}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs text-error"
+                  data-dialog-id="modal-confirm-action"
+                  data-confirm-url="{{ url_for('web.delete_binding_route', binding_id=b.id) }}"
+                  data-confirm-title="Delete RoleBinding"
+                  data-confirm-message="Delete RoleBinding '{{ b.name }}'? Assigned subjects will immediately lose the permissions granted by this binding."
+                  data-confirm-label="Delete binding"
+                  data-confirm-style="error"
+                  x-on:click="openById"
+                >Delete</button>
+                <dialog id="yaml-rb-{{ b.id }}" class="modal text-left">
+                  {% set modal_title = b.name ~ ' (CRD YAML)' %}
+                  {% set yaml_editor_id = 'yaml-rb-editor-' ~ b.id %}
+                  {% set yaml_content = binding_yamls[b.id|string] %}
+                  {% set yaml_filename = b.name ~ '-binding.yaml' %}
+                  {% set yaml_return_url = url_for('web.rbac_view') %}
+                  {% set yaml_editable = can_update_binding %}
+                  {% include 'partials/yaml_modal_editor.html' %}
+                </dialog>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" class="text-center py-6 text-xs text-base-content/60">No visible RoleBindings.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Fairway YAML View -->
+  <div x-show="isYaml" x-cloak>
+    {% set yaml_editor_id = 'rbac-yaml-editor' %}
+    {% set yaml_content = rbac_all_yaml %}
+    {% set yaml_filename = 'corvus-rbac.yaml' %}
+    {% set yaml_return_url = url_for('web.rbac_view') %}
+    {% include 'partials/fairway_yaml_panel.html' %}
+  </div>
+</div>
+
+<!-- Modal: Create Role (Multi-Rule Builder) -->
+<dialog id="modal-new-role" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl" x-data="roleRulesBuilder">
+    <h3 class="sg-heading text-base font-semibold">Create custom Role</h3>
+    <form method="post" action="{{ url_for('web.create_role_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="rules_json" x-bind:value="serialized" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="role_name" class="label text-xs">Role name</label>
+          <input id="role_name" name="name" type="text" required placeholder="payments-operator" class="input input-sm w-full font-mono" />
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="role_scope" class="label text-xs">Scope</label>
+          <select id="role_scope" name="scope" class="select select-sm w-full">
+            <option value="directory">Role (Directory-scoped)</option>
+            <option value="cluster">ClusterRole (Global or directory)</option>
+          </select>
+        </fieldset>
+      </div>
+      <fieldset class="fieldset">
+        <label for="role_desc" class="label text-xs">Description</label>
+        <input id="role_desc" name="description" type="text" placeholder="Describe what this role permits" class="input input-sm w-full" />
+      </fieldset>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold">RBAC Rules</span>
+          <button type="button" class="btn btn-xs" x-on:click="addRule">
+            {{ icon('plus', 12) }}
+            <span>Add rule</span>
+          </button>
+        </div>
+
+        <template x-for="rule in rules" x-bind:key="rule._key">
+          <div class="p-3 rounded-md bg-base-200 border border-base-300 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-base-content/80" x-text="rule.title"></span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs text-error"
+                x-bind:data-rule-key="rule._key"
+                x-on:click="removeRule"
+              >Remove</button>
+            </div>
+            <div>
+              <div class="text-[11px] font-medium text-base-content/65 mb-1">Resources</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {% for res in all_resources %}
+                <label class="flex items-center gap-1.5 cursor-pointer font-mono">
+                  <input type="checkbox" x-model="rule.resMap.{{ res }}" x-on:change="sync" class="checkbox checkbox-xs" />
+                  <span>{{ res }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] font-medium text-base-content/65 mb-1">Verbs</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {% for v in all_verbs %}
+                <label class="flex items-center gap-1.5 cursor-pointer font-mono">
+                  <input type="checkbox" x-model="rule.verbMap.{{ v }}" x-on:change="sync" class="checkbox checkbox-xs" />
+                  <span>{{ v }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Create role</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal: Edit Custom Role (Multi-Rule Builder) -->
+<dialog id="modal-edit-role" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl" x-data="roleRulesBuilder" data-builder-mode="edit">
+    <h3 class="sg-heading text-base font-semibold">Edit role <code class="font-mono" x-text="roleName"></code></h3>
+    <form method="post" x-bind:action="updateUrl" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="rules_json" x-bind:value="serialized" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="edit_role_scope" class="label text-xs">Scope</label>
+          <select id="edit_role_scope" name="scope" x-model="roleScope" class="select select-sm w-full">
+            <option value="directory">Role (Directory-scoped)</option>
+            <option value="cluster">ClusterRole (Global or directory)</option>
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="edit_role_desc" class="label text-xs">Description</label>
+          <input id="edit_role_desc" name="description" type="text" x-model="roleDescription" class="input input-sm w-full" />
+        </fieldset>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold">RBAC Rules</span>
+          <button type="button" class="btn btn-xs" x-on:click="addRule">
+            {{ icon('plus', 12) }}
+            <span>Add rule</span>
+          </button>
+        </div>
+
+        <template x-for="rule in rules" x-bind:key="rule._key">
+          <div class="p-3 rounded-md bg-base-200 border border-base-300 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-base-content/80" x-text="rule.title"></span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs text-error"
+                x-bind:data-rule-key="rule._key"
+                x-on:click="removeRule"
+              >Remove</button>
+            </div>
+            <div>
+              <div class="text-[11px] font-medium text-base-content/65 mb-1">Resources</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {% for res in all_resources %}
+                <label class="flex items-center gap-1.5 cursor-pointer font-mono">
+                  <input type="checkbox" x-model="rule.resMap.{{ res }}" x-on:change="sync" class="checkbox checkbox-xs" />
+                  <span>{{ res }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] font-medium text-base-content/65 mb-1">Verbs</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {% for v in all_verbs %}
+                <label class="flex items-center gap-1.5 cursor-pointer font-mono">
+                  <input type="checkbox" x-model="rule.verbMap.{{ v }}" x-on:change="sync" class="checkbox checkbox-xs" />
+                  <span>{{ v }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Save role</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal: Create RoleBinding -->
+<dialog id="modal-new-binding" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg">
+    <h3 class="sg-heading text-base font-semibold">Create RoleBinding</h3>
+    <form method="post" action="{{ url_for('web.create_binding_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <fieldset class="fieldset">
+        <label for="rb_name" class="label text-xs">Binding name</label>
+        <input id="rb_name" name="name" type="text" required placeholder="dev-team-staging-editor" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="rb_role" class="label text-xs">Role</label>
+          <select id="rb_role" name="role_name" class="select select-sm w-full">
+            {% for r in roles %}
+            <option value="{{ r.name }}">{{ r.name }} ({{ r.scope }})</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="rb_scope" class="label text-xs">Directory scope</label>
+          <select id="rb_scope" name="scope_node_id" class="select select-sm w-full font-mono">
+            <option value="">Cluster-wide (ClusterRoleBinding)</option>
+            {% for d in dirs %}
+            <option value="{{ d.id }}">{{ d.full_path }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <fieldset class="fieldset">
+          <label for="rb_kind" class="label text-xs">Subject kind</label>
+          <select id="rb_kind" name="subject_kind" class="select select-sm w-full">
+            <option value="Group">Group</option>
+            <option value="User">User</option>
+            <option value="MachineAccount">MachineAccount</option>
+          </select>
+        </fieldset>
+        <fieldset class="fieldset sm:col-span-2">
+          <label for="rb_subjects" class="label text-xs">Subject name(s) (comma-separated)</label>
+          <input id="rb_subjects" name="subject_names" type="text" required placeholder="developers, ops" class="input input-sm w-full font-mono" />
+        </fieldset>
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Create binding</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal: Edit RoleBinding -->
+<dialog id="modal-edit-binding" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg" x-data="bindingEditor">
+    <h3 class="sg-heading text-base font-semibold">Edit RoleBinding <code class="font-mono" x-text="bindingName"></code></h3>
+    <form method="post" x-bind:action="updateUrl" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="subjects_json" x-bind:value="serialized" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="edit_rb_role" class="label text-xs">Role</label>
+          <select id="edit_rb_role" name="role_name" x-model="roleName" class="select select-sm w-full">
+            {% for r in roles %}
+            <option value="{{ r.name }}">{{ r.name }} ({{ r.scope }})</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="edit_rb_scope" class="label text-xs">Directory scope</label>
+          <select id="edit_rb_scope" name="scope_node_id" x-model="scopeNodeId" class="select select-sm w-full font-mono">
+            <option value="">Cluster-wide (ClusterRoleBinding)</option>
+            {% for d in dirs %}
+            <option value="{{ d.id }}">{{ d.full_path }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold">Subjects</span>
+          <button type="button" class="btn btn-xs" x-on:click="addSubject">
+            {{ icon('plus', 12) }}
+            <span>Add subject</span>
+          </button>
+        </div>
+        <template x-for="subj in subjects" x-bind:key="subj._key">
+          <div class="flex items-center gap-2">
+            <select aria-label="Subject kind" x-model="subj.kind" x-on:change="sync" class="select select-xs w-36 shrink-0">
+              <option value="Group">Group</option>
+              <option value="User">User</option>
+              <option value="MachineAccount">MachineAccount</option>
+            </select>
+            <input type="text" aria-label="Subject name" x-model="subj.name" x-on:input="sync" required placeholder="developers" class="input input-xs flex-1 font-mono" />
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-square text-error shrink-0"
+              x-bind:data-subj-key="subj._key"
+              x-on:click="removeSubject"
+              aria-label="Remove subject"
+              title="Remove subject"
+            >{{ icon('x', 13) }}</button>
+          </div>
+        </template>
+      </div>
+
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Save binding</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

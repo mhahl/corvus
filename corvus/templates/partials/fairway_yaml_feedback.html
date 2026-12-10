@@ -1,0 +1,19 @@
+{% from 'macros/icons.html' import icon %}
+{% if error_message %}
+<div role="alert" class="alert alert-soft alert-error py-2 text-xs flex items-start gap-2">
+  {{ icon('alert-triangle', 15, 'mt-0.5') }}
+  <span class="font-mono break-all">{{ error_message }}</span>
+</div>
+{% elif results is defined and results %}
+<div role="alert" class="alert alert-soft alert-success py-2 text-xs flex flex-col items-start gap-1">
+  <div class="flex items-center gap-1.5 font-semibold">
+    {{ icon('check', 14) }}
+    <span>Dry run passed — {{ results|length }} resource(s) validated (no changes committed):</span>
+  </div>
+  <ul class="pl-5 space-y-0.5 font-mono text-[11px]">
+    {% for r in results %}
+    <li>• {{ r.kind }}/{{ r.name }} → {{ r.action }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

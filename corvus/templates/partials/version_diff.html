@@ -1,0 +1,95 @@
+{% from 'macros/icons.html' import icon %}
+<div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+  <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      {{ icon('git-compare', 14, 'text-primary') }}
+      <span class="sg-heading font-semibold">
+        Comparing <code class="font-mono">v{{ diff.source_sv.version }}</code> → <code class="font-mono">v{{ diff.target_sv.version }}</code> (active)
+      </span>
+      {% if diff.changed_count > 0 %}
+      <span class="badge badge-soft badge-warning badge-xs font-mono">{{ diff.changed_count }} changed</span>
+      {% else %}
+      <span class="badge badge-soft badge-success badge-xs">Identical</span>
+      {% endif %}
+    </div>
+    <div class="flex items-center gap-1.5">
+      {% if not diff.reveal_secrets %}
+      <button
+        type="button"
+        class="btn btn-xs"
+        hx-post="{{ url_for('web.diff_secret_version_route', node_id=node_id, version=diff.source_sv.version) }}"
+        hx-vals='{"reveal": "1"}'
+        hx-target="#version-inspect-pane"
+        hx-swap="innerHTML"
+      >
+        {{ icon('eye', 13) }}
+        <span>Reveal secret values</span>
+      </button>
+      {% else %}
+      <span class="badge badge-soft badge-warning badge-xs font-mono">Plaintext (auto-masks in {{ timeout }}s)</span>
+      <button
+        type="button"
+        class="btn btn-xs"
+        hx-post="{{ url_for('web.diff_secret_version_route', node_id=node_id, version=diff.source_sv.version) }}"
+        hx-target="#version-inspect-pane"
+        hx-swap="innerHTML"
+      >
+        {{ icon('eye-off', 13) }}
+        <span>Mask values</span>
+      </button>
+      {% endif %}
+    </div>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="table table-xs">
+      <thead>
+        <tr>
+          <th>Field</th>
+          <th>Status</th>
+          <th>v{{ diff.source_sv.version }}</th>
+          <th>v{{ diff.target_sv.version }} (active)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in diff.rows %}
+        <tr class="{% if row.status == 'modified' %}bg-warning/5{% elif row.status == 'added' %}bg-success/5{% elif row.status == 'removed' %}bg-error/5{% endif %}">
+          <td class="whitespace-nowrap">
+            <span class="font-medium">{{ row.label }}</span>
+            <code class="text-[11px] font-mono text-base-content/55 ml-1">{{ row.id }}</code>
+            {% if row.is_secret %}
+            <span class="badge badge-soft badge-warning badge-xs ml-1">secret</span>
+            {% endif %}
+          </td>
+          <td class="whitespace-nowrap">
+            {% if row.status == 'modified' %}
+            <span class="badge badge-soft badge-warning badge-xs">Modified</span>
+            {% elif row.status == 'added' %}
+            <span class="badge badge-soft badge-success badge-xs">Added</span>
+            {% elif row.status == 'removed' %}
+            <span class="badge badge-soft badge-error badge-xs">Removed</span>
+            {% else %}
+            <span class="badge badge-ghost badge-xs">Unchanged</span>
+            {% endif %}
+          </td>
+          <td class="font-mono text-xs max-w-xs break-all">
+            <span
+              {% if row.is_secret and diff.reveal_secrets and row.old_display != '—' %}
+              data-automask-seconds="{{ timeout }}"
+              data-masked-html="••••••••••••"
+              {% endif %}
+            >{{ row.old_display }}</span>
+          </td>
+          <td class="font-mono text-xs max-w-xs break-all">
+            <span
+              {% if row.is_secret and diff.reveal_secrets and row.new_display != '—' %}
+              data-automask-seconds="{{ timeout }}"
+              data-masked-html="••••••••••••"
+              {% endif %}
+            >{{ row.new_display }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

@@ -1,0 +1,387 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Secrets Vault{% endblock %}
+
+{% block secondary_nav %}
+<!-- Column 2 (Secrets View Only): CyberArk-Style Vault Tree sitting RIGHT of App Side Nav -->
+<aside
+  id="vault-tree-pane"
+  class="relative bg-base-100/70 lg:border-r border-base-300 w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 flex flex-col lg:sticky lg:top-0 lg:h-screen"
+  aria-label="Vault secrets tree"
+  x-data="treeFilter"
+>
+  <div class="p-3 border-b border-base-300 space-y-2.5 bg-base-100">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="sg-heading text-xs font-semibold uppercase tracking-wider text-base-content/75">Vault tree</span>
+      </div>
+      <div class="flex items-center gap-0.5 shrink-0">
+        <button type="button" class="btn btn-ghost btn-xs px-1.5 gap-1 text-base-content/70 hover:text-base-content font-normal" title="Expand all folders" aria-label="Expand all folders" x-on:click="expandAll">
+          {{ icon('square-plus', 13) }}
+          <span class="text-[11px]">Expand</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-xs px-1.5 gap-1 text-base-content/70 hover:text-base-content font-normal" title="Collapse all folders" aria-label="Collapse all folders" x-on:click="collapseAll">
+          {{ icon('square-minus', 13) }}
+          <span class="text-[11px]">Collapse</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5" x-data="dialogOpener">
+      {% if nav_perms and nav_perms.can_create_any_secret %}
+      <button
+        type="button"
+        class="btn btn-xs flex-1"
+        title="New encrypted secret"
+        data-dialog-id="modal-global-new-secret"
+        data-tree-header-create="1"
+        data-parent-id="{{ selected_node.id if selected_node and selected_node.node_type == 'directory' else (selected_node.parent_id if selected_node and selected_node.parent_id else '') }}"
+        x-on:click="openById"
+      >
+        {{ icon('plus', 13) }}
+        <span>New secret</span>
+      </button>
+      {% endif %}
+      {% if nav_perms and nav_perms.can_create_any_dir %}
+      <button
+        type="button"
+        class="btn btn-xs"
+        title="New directory"
+        data-dialog-id="modal-global-new-dir"
+        data-tree-header-create="1"
+        data-parent-id="{{ selected_node.id if selected_node and selected_node.node_type == 'directory' else (selected_node.parent_id if selected_node and selected_node.parent_id else '') }}"
+        x-on:click="openById"
+      >
+        {{ icon('folder-plus', 13) }}
+        <span>New dir</span>
+      </button>
+      {% endif %}
+    </div>
+
+    <label class="input input-sm flex items-center gap-2 w-full">
+      {{ icon('search', 14, 'text-base-content/50') }}
+      <input
+        type="search"
+        placeholder="Filter paths…"
+        class="grow text-xs font-mono"
+        x-model="query"
+        x-on:input="applyFilter"
+        aria-label="Filter secrets tree"
+      />
+    </label>
+  </div>
+
+  <nav id="tree-sidebar" class="p-2 pl-3 overflow-y-auto flex-1">
+    {% set selected_id = selected_node.id if selected_node else '' %}
+    {% include 'partials/tree_sidebar.html' %}
+  </nav>
+
+  <div class="px-3 py-2 border-t border-base-300 bg-base-100 text-[11px] font-mono sg-tabular text-base-content/60 flex items-center justify-between">
+    <span>{{ secret_count|default(0) }} secret(s)</span>
+    <span>{{ all_dirs|length }} dir(s)</span>
+  </div>
+  <!-- Desktop Drag-to-Resize Handle (220px-480px, persisted in localStorage) -->
+  <div
+    data-tree-resizer="1"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize vault tree sidebar"
+    title="Drag to resize · Double-click to reset"
+    class="hidden lg:block absolute top-0 -right-1 bottom-0 w-2 cursor-col-resize z-20 hover:bg-primary/35 active:bg-primary/50 transition-colors"
+  ></div>
+</aside>
+{% endblock %}
+
+{% block content %}
+<section id="detail-pane" class="flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto">
+  {% if selected_node %}
+    {% if selected_node.node_type == 'directory' %}
+      {% include 'partials/directory_detail.html' %}
+    {% else %}
+      {% include 'partials/secret_detail.html' %}
+    {% endif %}
+  {% else %}
+    <div class="w-full space-y-6">
+      <!-- Primer PageHeader (matches Groups, RBAC, Audit, Secret Types) -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+        <div>
+          <h1 class="sg-heading text-xl font-semibold">Secrets Vault</h1>
+          <p class="text-xs text-base-content/70 mt-0.5">
+            Browse directories and manage encrypted secrets, versions, and scoped permissions.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2" x-data="dialogOpener">
+          {% if nav_perms and nav_perms.can_create_any_dir %}
+          <button type="button" class="btn btn-sm" data-dialog-id="modal-global-new-dir" data-parent-id="" x-on:click="openById">
+            {{ icon('folder-plus', 14) }}
+            <span>New directory</span>
+          </button>
+          {% endif %}
+          {% if nav_perms and nav_perms.can_create_any_secret %}
+          <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-global-new-secret" data-parent-id="" x-on:click="openById">
+            {{ icon('plus', 14) }}
+            <span>New secret</span>
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Unified Primer Vault Metric Strip -->
+      <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-base-300">
+          <div class="px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-base-content/60">Secrets</div>
+              <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ secret_count|default(0) }}</div>
+            </div>
+            <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-accent">{{ icon('key-round', 15) }}</span>
+          </div>
+          <div class="px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-base-content/60">Directories</div>
+              <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ all_dirs|length }}</div>
+            </div>
+            <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-primary">{{ icon('folder', 15) }}</span>
+          </div>
+          <a href="{{ url_for('web.expiring_view', window='30') }}" class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-base-200/40 transition-colors">
+            <div class="min-w-0">
+              <div class="text-xs text-base-content/60">Expiring / expired (≤{{ expiry_warning_days }}d)</div>
+              <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                <span class="text-xl font-semibold font-mono sg-tabular">{{ (expired_secrets_count|default(0)) + (expiring_secrets_count|default(0)) }}</span>
+                {% if expired_secrets_count|default(0) > 0 %}
+                <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ expired_secrets_count }} expired</span>
+                {% endif %}
+                {% if expiring_secrets_count|default(0) > 0 %}
+                <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ expiring_secrets_count }} expiring</span>
+                {% elif expired_secrets_count|default(0) == 0 %}
+                <span class="badge badge-soft badge-success badge-xs">All healthy</span>
+                {% endif %}
+              </div>
+            </div>
+            <span class="text-xs font-medium text-base-content/60 shrink-0">View →</span>
+          </a>
+        </div>
+      </div>
+
+      {% if tree %}
+      <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+        <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="sg-heading text-sm font-semibold">Top-level items ({{ tree|length }})</h2>
+          <input type="search" placeholder="Filter…" aria-label="Filter top-level items" class="input input-xs font-mono w-48" x-model="query" x-on:input="applyFilter" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Path</th>
+                <th>Type</th>
+                <th>Expiry</th>
+                <th>Modified</th>
+                <th>Last accessed</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in tree %}
+              {% set n = item.node %}
+              <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ n.node_type }}">
+                <td>
+                  <a
+                    href="{{ url_for('web.node_detail', node_id=n.id) }}"
+                    hx-get="{{ url_for('web.node_detail', node_id=n.id) }}"
+                    hx-target="#detail-pane"
+                    hx-push-url="true"
+                    data-tree-select-id="{{ n.id }}"
+                    class="flex items-center gap-2 font-medium hover:text-primary"
+                  >
+                    {% if n.node_type == 'directory' %}
+                      {{ icon('folder', 15, 'text-primary') }}
+                    {% else %}
+                      {{ icon('key-round', 15, 'text-accent') }}
+                    {% endif %}
+                    <span class="font-mono text-xs">{{ n.full_path }}</span>
+                  </a>
+                </td>
+                <td><span class="badge badge-ghost badge-xs">{{ n.node_type }}</span></td>
+                <td>
+                  {% if n.node_type == 'secret' and n.secret %}
+                    {% set item_exp = expiry_info(n.secret) %}
+                    {% if item_exp.is_expired %}
+                      <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                    {% elif item_exp.is_expiring_soon %}
+                      <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                    {% elif item_exp.has_expiry %}
+                      <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                    {% else %}
+                      <span class="text-xs text-base-content/40">—</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-xs text-base-content/40">—</span>
+                  {% endif %}
+                </td>
+                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.updated_at.strftime('%Y-%m-%d %H:%M') if n.updated_at else '—' }}</td>
+                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.last_accessed_at.strftime('%Y-%m-%d %H:%M') if n.last_accessed_at else 'Never' }}</td>
+                <td class="text-right whitespace-nowrap space-x-1" x-data="dialogOpener">
+                  <a
+                    href="{{ url_for('web.node_detail', node_id=n.id) }}"
+                    hx-get="{{ url_for('web.node_detail', node_id=n.id) }}"
+                    hx-target="#detail-pane"
+                    hx-push-url="true"
+                    data-tree-select-id="{{ n.id }}"
+                    class="btn btn-ghost btn-xs"
+                  >Open</a>
+                  {% if not item.is_traversal_only and nav_perms and nav_perms.can_delete_any %}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-error"
+                    data-dialog-id="modal-global-delete"
+                    data-delete-url="{{ url_for('web.delete_node_route', node_id=n.id) }}"
+                    data-delete-path="{{ n.full_path }}"
+                    data-delete-is-dir="{{ 'true' if n.node_type == 'directory' else 'false' }}"
+                    x-on:click="openById"
+                  >Delete</button>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% else %}
+      <div class="card card-border bg-base-100 border-base-300 sg-grid-bg py-12 px-6 text-center">
+        <div class="max-w-sm mx-auto space-y-2">
+          <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300">
+            {{ icon('lock', 20, 'text-base-content/60') }}
+          </div>
+          <h2 class="sg-heading text-sm font-semibold">Vault is empty</h2>
+          <p class="text-xs text-base-content/70">Create a directory or store your first encrypted secret using the buttons above.</p>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+
+<!-- Global Modal: Create Directory -->
+<dialog id="modal-global-new-dir" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
+    <h3 class="sg-heading text-base font-semibold">Create directory</h3>
+    <form method="post" action="{{ url_for('web.create_directory_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <fieldset class="fieldset">
+        <label for="global_dir_parent" class="label text-xs">Parent directory</label>
+        <select id="global_dir_parent" name="parent_id" class="select select-sm w-full font-mono">
+          {% if nav_perms and nav_perms.can_create_root_dir %}
+          <option value="">/ (Root)</option>
+          {% endif %}
+          {% for d in all_dirs %}
+          <option value="{{ d.id }}">{{ d.full_path }}</option>
+          {% endfor %}
+        </select>
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="global_dir_name" class="label text-xs">Directory name</label>
+        <input id="global_dir_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="production" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Create directory</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Global Modal: Create Secret -->
+<dialog id="modal-global-new-secret" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-xl">
+    <h3 class="sg-heading text-base font-semibold">Create encrypted secret</h3>
+    <form method="post" action="{{ url_for('web.create_secret_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <fieldset class="fieldset">
+        <label for="global_secret_parent" class="label text-xs">Directory</label>
+        <select id="global_secret_parent" name="parent_id" class="select select-sm w-full font-mono">
+          {% if nav_perms and nav_perms.can_create_root_secret %}
+          <option value="">/ (Root)</option>
+          {% endif %}
+          {% for d in all_dirs %}
+          <option value="{{ d.id }}">{{ d.full_path }}</option>
+          {% endfor %}
+        </select>
+      </fieldset>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="global_secret_name" class="label text-xs">Secret name</label>
+          <input id="global_secret_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="postgres-primary" class="input input-sm w-full font-mono" />
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="global_secret_type" class="label text-xs">Secret type</label>
+          <select
+            id="global_secret_type"
+            name="secret_type_id"
+            class="select select-sm w-full"
+            hx-get="{{ url_for('web.secret_fields_partial') }}?prefix=global_"
+            hx-target="#global-dynamic-secret-fields"
+            hx-trigger="change"
+          >
+            {% for st in secret_types %}
+            <option value="{{ st.id }}">{{ st.display_name }} ({{ st.name }})</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+      </div>
+      <div id="global-dynamic-secret-fields" class="space-y-2 border-t border-base-300 pt-3">
+        {% if default_secret_schema %}
+          {% set schema = default_secret_schema %}
+          {% set values = {} %}
+          {% set is_edit = false %}
+          {% set field_id_prefix = 'global_' %}
+          {% include 'partials/secret_type_fields.html' %}
+        {% endif %}
+      </div>
+      <fieldset class="fieldset border-t border-base-300 pt-3">
+        <label for="global_secret_change_note" class="label text-xs">Initial version note (optional)</label>
+        <input id="global_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Provisioned for production rollout" class="input input-sm w-full" />
+      </fieldset>
+      <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label for="global_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>
+          <div class="flex items-center gap-1">
+            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set30d">+30d</button>
+            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set90d">+90d</button>
+            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set365d">+1y</button>
+            <button type="button" class="btn btn-ghost btn-xs" x-on:click="clearExpiry">Clear</button>
+          </div>
+        </div>
+        <input id="global_secret_expires_at" name="expires_at" type="datetime-local" class="input input-sm w-full font-mono" />
+        <p class="text-[11px] text-base-content/60">Leave blank for no expiry (X.509 certificates automatically sync from certificate validity).</p>
+      </fieldset>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Create secret</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Global Modal: Soft-Delete Confirmation -->
+<dialog id="modal-global-delete" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
+    <h3 class="sg-heading text-base font-semibold text-error">Move item to Trash</h3>
+    <p class="text-xs text-base-content/75 mt-2">
+      Move <code class="font-mono font-semibold" data-delete-path-label></code> to Trash? Soft-deleted secrets are immediately inaccessible to External Secrets Operator.
+    </p>
+    <form method="post" action="#" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <label data-delete-recursive-wrap class="hidden flex items-center gap-2 text-xs cursor-pointer p-2.5 rounded-md bg-base-200 border border-base-300">
+        <input type="checkbox" name="recursive" value="true" class="checkbox checkbox-sm checkbox-error" />
+        <span>Also move any nested child directories and secrets to Trash</span>
+      </label>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-error">Move to Trash</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

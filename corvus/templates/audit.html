@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Audit logs{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">Security audit logs</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Append-only PostgreSQL audit trail capturing secret reveals, ESO fetches, mutations, RBAC changes, and auth denials.
+      </p>
+    </div>
+    <details class="dropdown dropdown-end" data-action-menu>
+      <summary class="btn btn-sm">
+        {{ icon('download', 14) }}
+        <span>Export</span>
+        {{ icon('chevron-down', 14) }}
+      </summary>
+      <ul class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box z-30 mt-1 w-44 p-1 shadow-sm">
+        <li>
+          <a href="{{ url_for('web.audit_export', format='csv', **filters) }}">
+            {{ icon('download', 14) }}
+            <span>Export CSV</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('web.audit_export', format='json', **filters) }}">
+            {{ icon('file-code', 14) }}
+            <span>Export JSON</span>
+          </a>
+        </li>
+      </ul>
+    </details>
+  </div>
+
+  <!-- Filter Bar (Single-Row Responsive Toolbar on xl+) -->
+  <form method="get" action="{{ url_for('web.audit_view') }}" class="card card-border bg-base-100 border-base-300 p-3">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2 items-end">
+      <fieldset class="fieldset">
+        <label for="f_actor" class="label text-xs">Actor</label>
+        <input id="f_actor" name="actor" type="text" value="{{ filters.actor }}" placeholder="email or machine" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="f_action" class="label text-xs">Action</label>
+        <select id="f_action" name="action" class="select select-sm w-full">
+          <option value="">All actions</option>
+          {% for act in ['read', 'reveal_secret', 'eso_fetch', 'create', 'update', 'update_expiry', 'delete', 'restore', 'purge', 'rotate_token', 'yaml_apply', 'yaml_dry_run', 'auth_failure', 'csrf_failure'] %}
+          <option value="{{ act }}" {% if filters.action == act %}selected{% endif %}>{{ act }}</option>
+          {% endfor %}
+        </select>
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="f_status" class="label text-xs">Status</label>
+        <select id="f_status" name="status" class="select select-sm w-full">
+          <option value="">All statuses</option>
+          <option value="allow" {% if filters.status == 'allow' %}selected{% endif %}>allow</option>
+          <option value="deny" {% if filters.status == 'deny' %}selected{% endif %}>deny</option>
+          <option value="error" {% if filters.status == 'error' %}selected{% endif %}>error</option>
+        </select>
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="f_path" class="label text-xs">Resource path</label>
+        <input id="f_path" name="path" type="text" value="{{ filters.path }}" placeholder="/prod/" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="f_date_from" class="label text-xs">From (UTC)</label>
+        <input id="f_date_from" name="date_from" type="date" value="{{ filters.date_from }}" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="f_date_to" class="label text-xs">To (UTC)</label>
+        <input id="f_date_to" name="date_to" type="date" value="{{ filters.date_to }}" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <div class="flex gap-2 sm:col-span-2 lg:col-span-2 xl:col-span-1">
+        <a href="{{ url_for('web.audit_view') }}" class="btn btn-sm">Reset</a>
+        <button type="submit" class="btn btn-sm btn-primary flex-1">Filter</button>
+      </div>
+    </div>
+  </form>
+
+  <!-- Table -->
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+    <div class="sg-table-bar px-4 py-2 border-b border-base-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span class="font-mono sg-tabular text-base-content/75">
+        {% if total_count > 0 %}
+          Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} record(s)
+        {% else %}
+          0 records matched
+        {% endif %}
+      </span>
+      {% if total_pages > 1 %}
+      <div class="flex items-center gap-1.5">
+        <span class="font-mono sg-tabular text-base-content/60">Page {{ page }} / {{ total_pages }}</span>
+        {% if page > 1 %}
+        <a href="{{ url_for('web.audit_view', page=page-1, **filters) }}" class="btn btn-xs">Previous</a>
+        {% else %}
+        <button type="button" class="btn btn-xs" disabled>Previous</button>
+        {% endif %}
+        {% if page < total_pages %}
+        <a href="{{ url_for('web.audit_view', page=page+1, **filters) }}" class="btn btn-xs">Next</a>
+        {% else %}
+        <button type="button" class="btn btn-xs" disabled>Next</button>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr>
+            <th>Timestamp (UTC)</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Resource</th>
+            <th>Status</th>
+            <th>Source IP</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in logs %}
+          <tr>
+            <td class="font-mono text-xs sg-tabular whitespace-nowrap">{{ row.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="font-mono text-xs">
+              <span class="badge badge-ghost badge-xs mr-1">{{ row.actor_type }}</span>
+              <span>{{ row.actor_id }}</span>
+            </td>
+            <td class="font-mono text-xs">{{ row.action }}</td>
+            <td class="font-mono text-xs">{{ row.resource_path or row.resource_type }}</td>
+            <td>
+              <span class="badge badge-soft badge-xs {% if row.status == 'allow' %}badge-success{% elif row.status == 'deny' %}badge-error{% else %}badge-warning{% endif %}">
+                {{ row.status }}
+              </span>
+            </td>
+            <td class="font-mono text-xs sg-tabular text-base-content/70">{{ row.source_ip or '—' }}</td>
+            <td class="font-mono text-xs text-base-content/70 max-w-xs xl:max-w-md 2xl:max-w-xl truncate" title="{{ row.details }}">{{ row.details }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="text-center py-8 text-xs text-base-content/60">No audit records matched the filter.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_pages > 1 %}
+    <div class="px-4 py-2.5 border-t border-base-300 flex items-center justify-between text-xs">
+      <span class="font-mono sg-tabular text-base-content/60">Page {{ page }} of {{ total_pages }} ({{ total_count }} total)</span>
+      <div class="flex items-center gap-1.5">
+        {% if page > 1 %}
+        <a href="{{ url_for('web.audit_view', page=page-1, **filters) }}" class="btn btn-xs">Previous</a>
+        {% endif %}
+        {% if page < total_pages %}
+        <a href="{{ url_for('web.audit_view', page=page+1, **filters) }}" class="btn btn-xs">Next</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

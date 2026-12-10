@@ -1,0 +1,36 @@
+{% from 'macros/icons.html' import icon %}
+<div class="card card-border bg-base-100 border-base-300 p-4 space-y-3">
+  <div class="flex items-center justify-between gap-2 pb-2 border-b border-base-300">
+    <div class="flex items-center gap-2">
+      {{ icon('history', 15, 'text-accent') }}
+      <span class="sg-heading text-sm font-semibold">Version <code class="font-mono">v{{ version }}</code> snapshot</span>
+      <span class="badge badge-soft badge-accent badge-xs font-mono sg-tabular">Auto-masks in {{ timeout }}s</span>
+    </div>
+  </div>
+  <div class="space-y-2">
+    {% for fid, fval in payload.items() %}
+    <div class="flex items-start justify-between gap-2 bg-base-200 border border-base-300 rounded-md p-2.5" x-data="copyWidget">
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] font-mono text-base-content/60 mb-0.5">{{ fid }}</div>
+        <pre
+          id="hist-{{ node_id }}-v{{ version }}-{{ fid }}"
+          class="font-mono text-xs whitespace-pre-wrap break-all text-base-content"
+          data-automask-seconds="{{ timeout }}"
+          data-masked-html="1"
+        >{{ fval }}</pre>
+      </div>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs shrink-0"
+        data-copy-target="hist-{{ node_id }}-v{{ version }}-{{ fid }}"
+        data-copy-sensitive="1"
+        x-on:click="copyFromTarget"
+        title="Copy field value"
+      >
+        <span x-show="notCopied">{{ icon('copy', 13) }}</span>
+        <span x-show="copied" x-cloak class="text-success">{{ icon('check', 13) }}</span>
+      </button>
+    </div>
+    {% endfor %}
+  </div>
+</div>

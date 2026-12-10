@@ -1,0 +1,45 @@
+# oauth2-proxy alpha configuration — injects X-Corvus-Proxy-Secret and forwards OIDC identity + groups headers
+server:
+  BindAddress: "0.0.0.0:4180"
+
+upstreamConfig:
+  upstreams:
+    - id: corvus
+      path: /
+      uri: http://corvus:8080
+
+injectRequestHeaders:
+  - name: X-Corvus-Proxy-Secret
+    values:
+      # base64("dev-proxy-secret-change-in-production")
+      - value: "ZGV2LXByb3h5LXNlY3JldC1jaGFuZ2UtaW4tcHJvZHVjdGlvbg=="
+  - name: X-Forwarded-User
+    values:
+      - claim: user
+  - name: X-Forwarded-Email
+    values:
+      - claim: email
+  - name: X-Forwarded-Preferred-Username
+    values:
+      - claim: preferred_username
+  - name: X-Forwarded-Groups
+    values:
+      - claim: groups
+
+providers:
+  - id: corvus-dev-oidc
+    provider: oidc
+    clientID: corvus-oauth2-proxy
+    clientSecret: corvus-dev-oidc-client-secret
+    loginURL: http://localhost:5556/oidc/auth
+    redeemURL: http://oidc:5556/oidc/token
+    oidcConfig:
+      issuerURL: http://localhost:5556/oidc
+      jwksURL: http://oidc:5556/oidc/keys
+      skipDiscovery: true
+      emailClaim: email
+      groupsClaim: groups
+      audienceClaims:
+        - aud
+      insecureAllowUnverifiedEmail: true
+    scope: "openid email profile groups"

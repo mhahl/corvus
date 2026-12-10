@@ -1,0 +1,117 @@
+{% macro icon(name, size=16, cls='') %}
+<svg xmlns="http://www.w3.org/2000/svg" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 {{ cls }}" aria-hidden="true">
+  {% if name == 'folder' %}
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+  {% elif name == 'folder-open' %}
+    <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>
+  {% elif name == 'folder-plus' %}
+    <path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+  {% elif name == 'key-round' %}
+    <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>
+  {% elif name == 'lock' %}
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+  {% elif name == 'shield' %}
+    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+  {% elif name == 'shield-check' %}
+    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>
+  {% elif name == 'file-code' %}
+    <path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>
+  {% elif name == 'code-2' %}
+    <path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>
+  {% elif name == 'layout-grid' %}
+    <rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>
+  {% elif name == 'layers' %}
+    <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+  {% elif name == 'bot' %}
+    <path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>
+  {% elif name == 'scroll-text' %}
+    <path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>
+  {% elif name == 'trash' %}
+    <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+  {% elif name == 'settings' %}
+    <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  {% elif name == 'eye' %}
+    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>
+  {% elif name == 'eye-off' %}
+    <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>
+  {% elif name == 'copy' %}
+    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+  {% elif name == 'check' %}
+    <path d="M20 6 9 17l-5-5"/>
+  {% elif name == 'plus' %}
+    <path d="M5 12h14"/><path d="M12 5v14"/>
+  {% elif name == 'chevron-right' %}
+    <path d="m9 18 6-6-6-6"/>
+  {% elif name == 'chevron-down' %}
+    <path d="m6 9 6 6 6-6"/>
+  {% elif name == 'sun' %}
+    <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+  {% elif name == 'moon' %}
+    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+  {% elif name == 'download' %}
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+  {% elif name == 'rotate-ccw' %}
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+  {% elif name == 'pencil' %}
+    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
+  {% elif name == 'search' %}
+    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+  {% elif name == 'user' %}
+    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+  {% elif name == 'users' %}
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  {% elif name == 'panel-left-close' %}
+    <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>
+  {% elif name == 'panel-left-open' %}
+    <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>
+  {% elif name == 'unfold-vertical' %}
+    <path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3 3-3-3"/><path d="m15 5-3-3-3 3"/>
+  {% elif name == 'fold-vertical' %}
+    <path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/>
+  {% elif name == 'square-plus' %}
+    <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>
+  {% elif name == 'square-minus' %}
+    <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/>
+  {% elif name == 'menu' %}
+    <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
+  {% elif name == 'x' %}
+    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+  {% elif name == 'history' %}
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>
+  {% elif name == 'refresh-cw' %}
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+  {% elif name == 'clock' %}
+    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+  {% elif name == 'alert-triangle' %}
+    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>
+  {% elif name == 'more-horizontal' %}
+    <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
+  {% elif name == 'log-out' %}
+    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>
+  {% elif name == 'monitor' %}
+    <rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>
+  {% elif name == 'sliders' %}
+    <line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="14" y2="14"/><line x1="4" x2="20" y1="7" y2="7"/><line x1="9" x2="9" y1="2" y2="6"/><line x1="15" x2="15" y1="12" y2="16"/><line x1="11" x2="11" y1="19" y2="23"/>
+  {% elif name == 'upload' %}
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>
+  {% elif name == 'wand' %}
+    <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>
+  {% elif name == 'arrow-up' %}
+    <path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>
+  {% elif name == 'arrow-down' %}
+    <path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>
+  {% elif name == 'git-compare' %}
+    <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/>
+  {% elif name == 'terminal' %}
+    <polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>
+  {% else %}
+    <circle cx="12" cy="12" r="9"/>
+  {% endif %}
+</svg>
+{% endmacro %}
+
+{% macro corvus_logo(size=24, cls='text-base-content') %}
+<svg xmlns="http://www.w3.org/2000/svg" width="{{ size }}" height="{{ size }}" viewBox="0 0 500 474" fill="currentColor" class="shrink-0 {{ cls }}" aria-hidden="true">
+  <path fill-rule="evenodd" d="M158.0 13.1 L182.9 18.1 L207.0 34.7 L225.3 60.5 L231.3 76.9 L240.5 89.4 L286.2 123.7 L307.7 144.4 L333.2 178.1 L334.5 185.0 L378.1 232.8 L378.4 235.3 L372.9 235.7 L405.3 271.8 L403.3 273.9 L391.8 270.6 L390.0 273.2 L421.3 305.4 L414.5 306.7 L443.4 333.2 L458.5 354.3 L396.2 320.7 L424.5 362.6 L431.9 365.5 L486.9 368.6 L483.1 373.0 L484.4 377.7 L435.6 378.1 L472.3 433.4 L461.8 434.6 L476.6 460.9 L441.3 447.1 L417.0 423.8 L416.3 433.3 L396.9 420.0 L365.0 375.3 L322.3 376.1 L258.9 371.4 L252.5 384.5 L257.2 394.0 L254.4 394.9 L245.9 384.0 L245.1 373.9 L250.0 361.8 L248.0 359.8 L242.9 362.9 L245.1 365.9 L242.2 371.7 L233.0 374.3 L232.9 380.0 L226.3 369.8 L192.3 370.4 L187.2 376.9 L192.5 384.1 L189.8 385.1 L184.0 381.2 L178.7 369.8 L173.2 378.8 L176.1 389.2 L170.0 384.3 L165.0 368.1 L160.5 371.2 L156.4 368.7 L113.9 367.9 L69.7 371.2 L13.1 368.1 L18.1 360.6 L72.2 358.9 L96.6 354.8 L157.5 358.1 L168.3 347.6 L181.0 348.3 L190.5 344.8 L218.9 314.7 L217.3 301.0 L204.9 276.3 L179.2 252.2 L153.7 220.1 L135.6 186.4 L128.0 159.4 L122.5 159.2 L121.6 140.1 L126.9 124.7 L133.0 130.8 L135.4 141.2 L142.5 130.5 L148.8 148.6 L156.2 126.5 L160.7 132.3 L163.2 130.9 L166.9 112.6 L174.7 116.2 L172.1 102.9 L162.2 99.3 L160.8 113.7 L154.9 109.0 L149.6 123.2 L143.9 108.2 L136.6 118.0 L134.5 104.7 L123.1 117.5 L124.9 86.9 L111.4 67.4 L103.4 63.0 L57.9 59.4 L68.1 44.5 L80.8 37.7 L118.2 29.4 L133.1 18.9 Z M298.6 306.1 L334.1 335.9 L336.7 336.7 L338.7 333.1 L355.1 360.9 L291.1 359.7 L285.2 351.7 L273.4 350.4 L272.1 344.4 L278.7 330.3 L288.1 317.6 L293.1 316.7 Z M247.1 294.3 L261.3 303.1 L265.5 301.8 L272.0 319.5 L260.3 342.1 L249.9 350.7 L236.8 353.4 L227.4 366.3 L229.3 357.0 L218.9 347.6 L210.6 348.1 L208.3 342.7 L229.2 319.2 L242.4 311.8 Z M155.4 36.4 L154.7 33.0 L152.7 30.0 L149.8 28.1 L146.4 27.4 L142.9 28.1 L140.0 30.0 L138.1 33.0 L137.4 36.4 L138.1 39.8 L140.0 42.8 L142.9 44.7 L146.4 45.4 L149.8 44.7 L152.7 42.8 L154.7 39.8 Z"/>
+</svg>
+{% endmacro %}

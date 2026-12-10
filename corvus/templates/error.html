@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="flex-1 flex items-center justify-center p-6 sg-grid-bg">
+  <div class="card card-border bg-base-100 border-base-300 max-w-md w-full sg-accent-top">
+    <div class="card-body gap-3">
+      <div class="flex items-center gap-2">
+        <span class="badge badge-soft badge-error font-mono sg-tabular">{{ code }}</span>
+        <h1 class="sg-heading text-lg font-semibold">{{ title }}</h1>
+      </div>
+      <p class="text-sm text-base-content/70">{{ message }}</p>
+      <div class="card-actions justify-end pt-2">
+        <a href="{{ url_for('web.index') }}" class="btn btn-sm btn-primary">Return to secrets</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

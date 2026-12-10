@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: corvus-config
+  namespace: corvus
+data:
+  CORVUS_ENV: "production"
+  CORVUS_REQUIRE_PROXY_SECRET: "true"
+  CORVUS_CSRF_COOKIE_SECURE: "true"
+  CORVUS_REVEAL_TIMEOUT_SECONDS: "60"
+  CORVUS_LOG_LEVEL: "INFO"
+  CORVUS_BOOTSTRAP_ADMIN_GROUP: "admins"
+  CORVUS_ESO_BASE_URL: "http://corvus.corvus.svc.cluster.local:8080"

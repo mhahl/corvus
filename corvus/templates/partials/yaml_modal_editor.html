@@ -1,0 +1,70 @@
+{% from 'macros/icons.html' import icon %}
+{# Reusable CodeMirror 6 YAML modal body (editable or read-only) #}
+{# Expects: modal_title, yaml_editor_id, yaml_content, yaml_filename, yaml_return_url, yaml_editable #}
+<div class="modal-box bg-base-100 border border-base-300 max-w-3xl space-y-3" x-data="copyWidget">
+  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      {{ icon('file-code', 15, 'text-accent') }}
+      <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
+      <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+      {% if not yaml_editable %}
+      <span class="badge badge-ghost badge-xs">Read-only</span>
+      {% endif %}
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
+        {{ icon('copy', 13) }}
+        <span x-show="notCopied">Copy</span>
+        <span x-show="copied" x-cloak>Copied</span>
+      </button>
+      <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
+        {{ icon('download', 13) }}
+        <span>Download .yaml</span>
+      </button>
+    </div>
+  </div>
+
+  {% if yaml_editable %}
+  <form
+    method="post"
+    action="{{ url_for('web.yaml_console') }}"
+    hx-post="{{ url_for('web.yaml_console') }}"
+    hx-target="#{{ yaml_editor_id }}-feedback"
+    hx-swap="innerHTML"
+    class="space-y-3"
+  >
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="return_url" value="{{ yaml_return_url }}" />
+    <div id="{{ yaml_editor_id }}-feedback" data-yaml-feedback="1"></div>
+    <textarea
+      id="{{ yaml_editor_id }}"
+      name="yaml_text"
+      aria-label="{{ modal_title }}"
+      data-yaml-editor
+      rows="18"
+      spellcheck="false"
+      class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
+    >{{ yaml_content }}</textarea>
+    <div class="modal-action mt-2 flex flex-wrap items-center justify-between gap-2">
+      <button type="button" class="btn btn-sm" x-on:click="closeParent">Close</button>
+      <div class="flex items-center gap-2">
+        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+      </div>
+    </div>
+  </form>
+  {% else %}
+  <textarea
+    id="{{ yaml_editor_id }}"
+    aria-label="{{ modal_title }}"
+    data-yaml-editor
+    readonly
+    rows="18"
+    spellcheck="false"
+    class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
+  >{{ yaml_content }}</textarea>
+  <div class="modal-action mt-2">
+    <button type="button" class="btn btn-sm" x-on:click="closeParent">Close</button>
+  </div>
+  {% endif %}
+</div>

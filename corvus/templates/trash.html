@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Trash{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">Trash (soft-deleted items)</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Soft-deleted secrets are hidden from the tree and blocked from External Secrets Operator. Restore or permanently purge items below.
+      </p>
+    </div>
+    {% if deleted_nodes and nav_perms and nav_perms.can_purge_any %}
+    <div x-data="dialogOpener">
+      <button
+        type="button"
+        class="btn btn-sm btn-error"
+        data-dialog-id="modal-confirm-action"
+        data-confirm-url="{{ url_for('web.empty_trash_route') }}"
+        data-confirm-title="Empty Trash permanently"
+        data-confirm-message="Permanently destroy all {{ deleted_nodes|length }} soft-deleted item(s) you have purge permission on, including all encrypted secret versions? This cannot be undone."
+        data-confirm-label="Empty Trash"
+        data-confirm-style="error"
+        x-on:click="openById"
+      >
+        {{ icon('trash', 14) }}
+        <span>Empty trash ({{ deleted_nodes|length }})</span>
+      </button>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+    {% if deleted_nodes %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr>
+            <th>Path</th>
+            <th>Type</th>
+            <th>Deleted by</th>
+            <th>Deleted at (UTC)</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for n in deleted_nodes %}
+          <tr x-data="dialogOpener">
+            <td class="font-mono text-xs">{{ n.full_path }}</td>
+            <td><span class="badge badge-ghost badge-xs">{{ n.node_type }}</span></td>
+            <td class="font-mono text-xs">{{ n.deleted_by or '—' }}</td>
+            <td class="font-mono text-xs sg-tabular">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S') if n.deleted_at else '—' }}</td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <form method="post" action="{{ url_for('web.restore_node_route', node_id=n.id) }}" class="inline">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn btn-xs">
+                  {{ icon('rotate-ccw', 13) }}
+                  <span>Restore</span>
+                </button>
+              </form>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs text-error"
+                data-dialog-id="modal-confirm-action"
+                data-confirm-url="{{ url_for('web.purge_node_route', node_id=n.id) }}"
+                data-confirm-title="Permanently purge item"
+                data-confirm-message="Permanently destroy '{{ n.full_path }}' and all encrypted secret versions? This cannot be undone."
+                data-confirm-label="Purge permanently"
+                data-confirm-style="error"
+                x-on:click="openById"
+              >Purge permanently</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="p-10 text-center sg-grid-bg">
+      <div class="inline-flex p-3 rounded-lg bg-base-100 border border-base-300 mb-3">
+        {{ icon('trash', 22, 'text-base-content/60') }}
+      </div>
+      <h2 class="sg-heading text-base font-semibold">Trash is empty</h2>
+      <p class="text-xs text-base-content/70 mt-1">Soft-deleted directories and secrets you have permission to restore will appear here.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

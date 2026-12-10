@@ -1,0 +1,496 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Settings & Identity{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-5" x-data="settingsTabs">
+  <!-- Primer PageHeader -->
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">Settings &amp; identity</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Inspect your OIDC session, effective RBAC grants, recent personal activity, and security workspace preferences.
+      </p>
+    </div>
+    <a href="{{ sign_out_url }}" class="btn btn-sm">
+      {{ icon('log-out', 14) }}
+      <span>Sign out</span>
+    </a>
+  </div>
+
+  <!-- Primer Underline Tabs -->
+  <div role="tablist" class="tabs tabs-border border-b border-base-300">
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showIdentity" x-bind:class="identityTabClass">
+      {{ icon('user', 14) }}
+      <span>Identity &amp; access</span>
+    </button>
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showAppearance" x-bind:class="appearanceTabClass">
+      {{ icon('sliders', 14) }}
+      <span>Appearance &amp; workspace</span>
+    </button>
+    {% if show_platform_tab %}
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showPlatform" x-bind:class="platformTabClass">
+      {{ icon('shield-check', 14) }}
+      <span>Platform &amp; security</span>
+    </button>
+    {% endif %}
+  </div>
+
+  <!-- Tab 1: Identity & Access -->
+  <div x-show="isIdentity" class="space-y-5">
+    <!-- Unified Primer Metric Strip -->
+    <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-base-300">
+        <a href="{{ url_for('web.index') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+          <div class="text-xs text-base-content/60">Accessible secrets</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.secrets_count }}</div>
+        </a>
+        <a href="{{ url_for('web.index') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+          <div class="text-xs text-base-content/60">Accessible directories</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.dirs_count }}</div>
+        </a>
+        <div class="px-4 py-3">
+          <div class="text-xs text-base-content/60">Effective role bindings</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.bindings_count }}</div>
+        </div>
+        <a href="{{ url_for('web.groups_view') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
+          <div class="text-xs text-base-content/60">Synced OIDC groups</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.groups_count }}</div>
+        </a>
+      </div>
+    </div>
+
+    <!-- Split Identity Workspace: 4-col Sticky Profile & Groups | 8-col Access & Activity -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <!-- Left: Profile & Session Card -->
+      <section class="xl:col-span-4 xl:sticky xl:top-4 card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-base-200 border border-base-300 font-semibold text-xs uppercase shrink-0">
+              {{ (ctx.display_name or ctx.subject_id)[:2] }}
+            </span>
+            <div class="min-w-0">
+              <h2 class="sg-heading text-sm font-semibold truncate">{{ ctx.display_name or ctx.subject_id }}</h2>
+              <div class="text-xs font-mono text-base-content/60 truncate">{{ ctx.subject_id }}</div>
+            </div>
+          </div>
+          <span class="badge badge-soft badge-success badge-xs">OIDC active</span>
+        </div>
+        <dl class="p-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+          <div class="col-span-2">
+            <dt class="text-base-content/60">Email</dt>
+            <dd class="font-mono mt-0.5 truncate">{{ oidc_user.email if oidc_user and oidc_user.email else ctx.subject_id }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Source IP</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ ctx.source_ip }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">First seen</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ oidc_user.first_seen_at.strftime('%Y-%m-%d %H:%M UTC') if oidc_user and oidc_user.first_seen_at else 'This session' }}</dd>
+          </div>
+          <div class="col-span-2">
+            <dt class="text-base-content/60">Last synced</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ oidc_user.last_seen_at.strftime('%Y-%m-%d %H:%M UTC') if oidc_user and oidc_user.last_seen_at else 'Just now' }}</dd>
+          </div>
+          <div class="col-span-2 border-t border-base-300 pt-3">
+            <dt class="text-base-content/60 mb-1.5">OIDC group memberships</dt>
+            <dd class="flex flex-wrap gap-1.5">
+              {% for grp in ctx.groups %}
+              <a href="{{ url_for('web.groups_view') }}" class="badge badge-ghost badge-sm font-mono hover:border-base-content/40">{{ grp }}</a>
+              {% else %}
+              <span class="text-base-content/60">No group claims presented by identity provider.</span>
+              {% endfor %}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Right: Effective RBAC Grants & Recent Activity -->
+      <div class="xl:col-span-8 space-y-5">
+      <!-- My Effective Access (PostgreSQL RLS Self-Introspection) -->
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="sg-heading text-sm font-semibold">My effective access ({{ effective_bindings|length }})</h2>
+          <p class="text-[11px] text-base-content/60">
+            Live RBAC roles and directory scopes enforced by PostgreSQL Row-Level Security for your current identity.
+          </p>
+        </div>
+        {% if nav_perms and nav_perms.can_view_rbac %}
+        <a href="{{ url_for('web.rbac_view') }}" class="btn btn-xs">Manage RBAC →</a>
+        {% endif %}
+      </div>
+      {% if effective_bindings %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Scope</th>
+              <th>Granted via</th>
+              <th>Binding</th>
+              <th>Permissions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for eb in effective_bindings %}
+            <tr>
+              <td>
+                <span class="badge badge-ghost badge-xs font-mono">{{ eb.role_name }}</span>
+              </td>
+              <td>
+                {% if eb.scope_node_id and eb.scope_path %}
+                <a href="{{ url_for('web.node_detail', node_id=eb.scope_node_id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ eb.scope_path }}</a>
+                {% else %}
+                <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
+                {% endif %}
+              </td>
+              <td class="text-xs">
+                {% for s in eb.matched_via %}
+                <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
+                {% endfor %}
+              </td>
+              <td class="font-mono text-xs text-base-content/75">{{ eb.binding_name }}</td>
+              <td class="font-mono text-[11px] text-base-content/70">
+                {% for rule in eb.rules %}
+                  <div>{{ rule.resources|join(', ') }}: {{ rule.verbs|join(', ') }}</div>
+                {% endfor %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-xs text-base-content/60">
+        No active RoleBindings currently match your user or OIDC groups. Ask a vault administrator to bind a role to one of your groups.
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- My Recent Activity (Self-Read Security Bridge) -->
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="sg-heading text-sm font-semibold">My recent activity ({{ recent_activity|length }})</h2>
+          <p class="text-[11px] text-base-content/60">Your latest 10 audited actions in Corvus.</p>
+        </div>
+        {% if nav_perms and nav_perms.can_view_audit %}
+        <a href="{{ url_for('web.audit_view', actor=ctx.subject_id) }}" class="btn btn-xs">View full audit log →</a>
+        {% endif %}
+      </div>
+      {% if recent_activity %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Timestamp (UTC)</th>
+              <th>Action</th>
+              <th>Resource</th>
+              <th>Status</th>
+              <th>Source IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in recent_activity %}
+            <tr>
+              <td class="font-mono text-xs sg-tabular whitespace-nowrap">{{ ev.event_timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+              <td class="font-mono text-xs">{{ ev.action }}</td>
+              <td class="font-mono text-xs">{{ ev.resource_path or ev.resource_type }}</td>
+              <td>
+                <span class="badge badge-soft badge-xs {% if ev.status == 'allow' %}badge-success{% elif ev.status == 'deny' %}badge-error{% else %}badge-warning{% endif %}">
+                  {{ ev.status }}
+                </span>
+              </td>
+              <td class="font-mono text-xs sg-tabular text-base-content/70">{{ ev.source_ip or '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="p-6 text-center text-xs text-base-content/60">No recorded audit events for your account yet.</div>
+      {% endif %}
+    </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: Appearance & Workspace (Split: 7-col 2x2 Theme Cards | 5-col Security & Workspace Preferences) -->
+  <div x-show="isAppearance" x-cloak class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+    <!-- Sigaint 4-Theme Visual Preview Selector + System Auto -->
+    <section class="xl:col-span-7 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="themeControl">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
+        <div>
+          <h2 class="sg-heading text-sm font-semibold">Visual theme (Sigaint Design System v3.0)</h2>
+          <p class="text-xs text-base-content/60">Stored locally in this browser with zero-flash theme initialization.</p>
+        </div>
+        <button type="button" class="btn btn-sm" x-bind:class="autoBtnClass" x-on:click="setAuto">
+          {{ icon('monitor', 14) }}
+          <span>System (Auto)</span>
+          <span class="badge badge-ghost badge-xs" x-show="isAuto" x-cloak>Active</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- Theme Card: Sigaint Dark -->
+        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkBtnClass" x-on:click="setSigaintDark">
+          <div data-theme="sigaint-dark" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+              <span class="h-1.5 w-3 rounded bg-primary"></span>
+              <span class="h-1 w-4 rounded bg-base-content/30"></span>
+              <span class="h-1 w-3 rounded bg-base-content/20"></span>
+            </div>
+            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
+                <span class="h-2.5 w-6 rounded bg-primary"></span>
+              </div>
+              <div class="space-y-1">
+                <span class="block h-1 w-full rounded bg-base-content/25"></span>
+                <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold">Sigaint Dark</div>
+              <div class="text-[11px] text-base-content/60">Obsidian · AA</div>
+            </div>
+            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDark" x-cloak>Active</span>
+          </div>
+        </button>
+
+        <!-- Theme Card: Sigaint Light -->
+        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightBtnClass" x-on:click="setSigaintLight">
+          <div data-theme="sigaint-light" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+              <span class="h-1.5 w-3 rounded bg-primary"></span>
+              <span class="h-1 w-4 rounded bg-base-content/30"></span>
+              <span class="h-1 w-3 rounded bg-base-content/20"></span>
+            </div>
+            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
+                <span class="h-2.5 w-6 rounded bg-primary"></span>
+              </div>
+              <div class="space-y-1">
+                <span class="block h-1 w-full rounded bg-base-content/25"></span>
+                <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold">Sigaint Light</div>
+              <div class="text-[11px] text-base-content/60">Primer · AA</div>
+            </div>
+            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLight" x-cloak>Active</span>
+          </div>
+        </button>
+
+        <!-- Theme Card: Sigaint Dark HC -->
+        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkHcBtnClass" x-on:click="setSigaintDarkHc">
+          <div data-theme="sigaint-dark-hc" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+              <span class="h-1.5 w-3 rounded bg-primary"></span>
+              <span class="h-1 w-4 rounded bg-base-content/40"></span>
+              <span class="h-1 w-3 rounded bg-base-content/30"></span>
+            </div>
+            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
+                <span class="h-2.5 w-6 rounded bg-primary"></span>
+              </div>
+              <div class="space-y-1">
+                <span class="block h-1 w-full rounded bg-base-content/35"></span>
+                <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold">Sigaint Dark HC</div>
+              <div class="text-[11px] text-base-content/60">Obsidian · AAA</div>
+            </div>
+            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDarkHc" x-cloak>Active</span>
+          </div>
+        </button>
+
+        <!-- Theme Card: Sigaint Light HC -->
+        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightHcBtnClass" x-on:click="setSigaintLightHc">
+          <div data-theme="sigaint-light-hc" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+              <span class="h-1.5 w-3 rounded bg-primary"></span>
+              <span class="h-1 w-4 rounded bg-base-content/40"></span>
+              <span class="h-1 w-3 rounded bg-base-content/30"></span>
+            </div>
+            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
+                <span class="h-2.5 w-6 rounded bg-primary"></span>
+              </div>
+              <div class="space-y-1">
+                <span class="block h-1 w-full rounded bg-base-content/35"></span>
+                <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold">Sigaint Light HC</div>
+              <div class="text-[11px] text-base-content/60">Primer · AAA</div>
+            </div>
+            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLightHc" x-cloak>Active</span>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Browser-Local Security & Workspace Controls -->
+    <section class="xl:col-span-5 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="workspacePrefs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
+        <div>
+          <h2 class="sg-heading text-sm font-semibold">Security &amp; workspace preferences</h2>
+          <p class="text-xs text-base-content/60">Browser-local controls applied immediately without weakening server security policies.</p>
+        </div>
+        <span class="badge badge-soft badge-success badge-xs" x-show="isSaved" x-cloak>Saved in browser</span>
+      </div>
+
+      <div class="divide-y divide-base-300 text-xs">
+        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="font-medium">Revealed secret auto-mask timeout</div>
+            <div class="text-base-content/60 mt-0.5">
+              Choose a stricter personal timer to re-mask revealed secret values (capped by server ceiling of {{ reveal_timeout_seconds }}s).
+            </div>
+          </div>
+          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Auto-mask timeout">
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomask15" x-bind:class="automask15Class">15s</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomask30" x-bind:class="automask30Class">30s</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomaskServer" x-bind:class="automaskServerClass">Server max ({{ reveal_timeout_seconds }}s)</button>
+          </div>
+        </div>
+
+        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="font-medium">Sensitive clipboard auto-clear</div>
+            <div class="text-base-content/60 mt-0.5">
+              Automatically wipes the browser clipboard after copying a revealed secret field or one-time machine token (while tab is focused).
+            </div>
+          </div>
+          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Clipboard auto-clear timer">
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setClipOff" x-bind:class="clipOffClass">Off</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip15" x-bind:class="clip15Class">15s</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip30" x-bind:class="clip30Class">30s</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip60" x-bind:class="clip60Class">60s</button>
+          </div>
+        </div>
+
+        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="font-medium">Navigation rail layout</div>
+            <div class="text-base-content/60 mt-0.5">
+              Switch between the full labeled navigation rail (224px) and compact icon-only mode (60px).
+            </div>
+          </div>
+          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Navigation rail layout">
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setNavExpanded" x-bind:class="navExpandedClass">Expanded</button>
+            <button type="button" role="tab" class="tab text-xs" x-on:click="setNavCollapsed" x-bind:class="navCollapsedClass">Collapsed rail</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Tab 3: Platform & Security (Admin / RBAC / Audit Only — Read-Only Diagnostics) -->
+  {% if show_platform_tab and platform_info %}
+  <div x-show="isPlatform" x-cloak class="space-y-5">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- Envelope Encryption & KEK Rotation Status -->
+      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+          <h2 class="sg-heading text-sm font-semibold">Envelope encryption &amp; key versions</h2>
+          {% if platform_info.versions_needing_rewrap > 0 %}
+          <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ platform_info.versions_needing_rewrap }} pending re-wrap</span>
+          {% else %}
+          <span class="badge badge-soft badge-success badge-xs">All DEKs on active KEK</span>
+          {% endif %}
+        </div>
+        <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <dt class="text-base-content/60">Envelope cipher</dt>
+            <dd class="font-mono mt-0.5">{{ platform_info.cipher }} (per-version DEK)</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Active Master KEK</dt>
+            <dd class="font-mono sg-tabular mt-0.5">kek-v{{ platform_info.active_key_version }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Loaded KEK versions</dt>
+            <dd class="flex flex-wrap gap-1 mt-0.5">
+              {% for kv in platform_info.loaded_key_versions %}
+              <span class="badge badge-ghost badge-xs font-mono">kek-v{{ kv }}</span>
+              {% endfor %}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Stored SecretVersions</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.total_versions }} total</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Runtime Security Policy & ESO Endpoint -->
+      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+          <h2 class="sg-heading text-sm font-semibold">Runtime security policy</h2>
+          <span class="badge badge-ghost badge-xs font-mono">{{ platform_info.environment }}</span>
+        </div>
+        <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <dt class="text-base-content/60">Reveal ceiling</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.reveal_timeout_seconds }}s</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Expiry warning window</dt>
+            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.expiry_warning_days }} day(s)</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Proxy shared secret</dt>
+            <dd class="mt-0.5">
+              {% if platform_info.require_proxy_secret %}
+              <span class="badge badge-soft badge-success badge-xs">Enforced</span>
+              {% else %}
+              <span class="badge badge-soft badge-warning badge-xs">Disabled</span>
+              {% endif %}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base-content/60">Schema revision</dt>
+            <dd class="font-mono sg-tabular mt-0.5 truncate">{{ platform_info.schema_revision }}</dd>
+          </div>
+          <div class="sm:col-span-2 border-t border-base-300 pt-3 flex flex-wrap items-center justify-between gap-2" x-data="copyWidget">
+            <div class="min-w-0 flex-1">
+              <div class="text-base-content/60">External Secrets Operator webhook base URL</div>
+              <div id="settings-eso-url" class="font-mono text-xs truncate mt-0.5">{{ platform_info.eso_base_url }}/api/v1/eso/webhook</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" class="btn btn-xs" data-copy-target="settings-eso-url" x-on:click="copyFromTarget">
+                {{ icon('copy', 13) }}
+                <span x-show="notCopied">Copy</span>
+                <span x-show="copied" x-cloak>Copied</span>
+              </button>
+              {% if nav_perms and nav_perms.can_view_machine_accounts %}
+              <a href="{{ url_for('web.machine_accounts_view') }}" class="btn btn-xs">Machine accounts →</a>
+              {% endif %}
+            </div>
+          </div>
+        </dl>
+      </section>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

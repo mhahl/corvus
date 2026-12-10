@@ -1,0 +1,34 @@
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: corvus-oauth2-proxy
+    redirectURIs:
+      - http://localhost:4180/oauth2/callback
+    name: Corvus Secrets Management
+    secret: corvus-dev-oidc-client-secret
+enablePasswordDB: true
+# Local development password for all sample users below is: password
+staticPasswords:
+  - email: admin@corvus.local
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: admin
+    userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"
+    groups:
+      - admins
+  - email: dev@corvus.local
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: developer
+    userID: "37e4a0c1-125b-4079-b4a1-289d7cc8ab01"
+    groups:
+      - developers
+  - email: auditor@corvus.local
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: auditor
+    userID: "f48a1bc2-910c-43b5-9c10-2e3f0f15a902"
+    groups:
+      - auditors

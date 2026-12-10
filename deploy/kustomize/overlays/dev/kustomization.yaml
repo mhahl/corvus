@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: corvus
+resources:
+  - ../../base
+  - secret-dev.yaml
+  - postgres-statefulset.yaml
+configMapGenerator:
+  - name: corvus-postgres-init
+    files:
+      - 01-init-db.sql
+patches:
+  - target:
+      kind: Deployment
+      name: corvus
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      kind: ConfigMap
+      name: corvus-config
+    patch: |-
+      - op: replace
+        path: /data/CORVUS_ENV
+        value: development
+      - op: replace
+        path: /data/CORVUS_CSRF_COOKIE_SECURE
+        value: "false"

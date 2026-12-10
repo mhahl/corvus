@@ -1,0 +1,274 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Groups{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-6 space-y-6" x-data="viewMode">
+  <!-- PageHeader with Fairway-style GUI | YAML toggle -->
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">OIDC Groups &amp; Access</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Groups and member rosters are automatically synced from OIDC (<code class="font-mono">oauth2-proxy</code>) and mapped to Kubernetes-style RoleBindings under PostgreSQL RLS.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100">
+        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass">
+          {{ icon('layout-grid', 13) }}
+          <span>GUI</span>
+        </button>
+        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showYaml" x-bind:class="yamlTabClass">
+          {{ icon('code-2', 13) }}
+          <span>YAML</span>
+        </button>
+      </div>
+      {% if can_manage_bindings %}
+      <div x-data="dialogOpener">
+        <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-group-binding" data-group-name="" x-on:click="openById">
+          {{ icon('plus', 14) }}
+          <span>Assign group access</span>
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Unified Primer Groups Metric Strip -->
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+    <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-base-300">
+      <div class="px-4 py-3 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs text-base-content/60">Visible OIDC groups</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ groups_data|length }}</div>
+        </div>
+        <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-primary">{{ icon('users', 15) }}</span>
+      </div>
+      <div class="px-4 py-3 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs text-base-content/60">Synced OIDC users</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ total_synced_users }}</div>
+        </div>
+        <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-base-content/70">{{ icon('user', 15) }}</span>
+      </div>
+      <div class="px-4 py-3 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs text-base-content/60">Group RoleBindings</div>
+          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ total_group_bindings }}</div>
+        </div>
+        <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-accent">{{ icon('shield-check', 15) }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GUI Mode -->
+  <div x-show="isGui" class="space-y-4" x-data="tableFilter">
+    <div class="flex items-center justify-between gap-2">
+      <label class="input input-sm flex items-center gap-2 w-full max-w-sm">
+        {{ icon('search', 14, 'text-base-content/50') }}
+        <input type="search" aria-label="Filter groups, members, or paths" placeholder="Filter groups, members, or paths…" class="grow text-xs font-mono" x-model="query" x-on:input="applyFilter" />
+      </label>
+    </div>
+
+    {% if groups_data %}
+    <div class="space-y-4">
+      {% for grp in groups_data %}
+      <section
+        class="card card-border bg-base-100 border-base-300 overflow-hidden"
+        data-filter-row="{{ grp.name }} {% for m in grp.members %}{{ m.subject_id }} {{ m.display_name }} {% endfor %}{% for b in grp.bindings %}{{ b.role.name }} {{ b.scope_node.full_path if b.scope_node else 'cluster-wide' }} {% endfor %}"
+      >
+        <div class="sg-box-bar px-4 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            {{ icon('users', 16, 'text-primary') }}
+            <h2 class="sg-heading text-sm font-semibold font-mono">{{ grp.name }}</h2>
+            {% if grp.is_member %}
+            <span class="badge badge-ghost badge-xs">Your group</span>
+            {% endif %}
+            {% if grp.synced_from_oidc %}
+            <span class="badge badge-soft badge-success badge-xs">OIDC synced</span>
+            {% else %}
+            <span class="badge badge-ghost badge-xs">Referenced in RBAC</span>
+            {% endif %}
+            <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ grp.members|length }} member(s)</span>
+            <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ grp.bindings|length }} binding(s)</span>
+          </div>
+          <div class="flex items-center gap-2" x-data="dialogOpener">
+            {% if grp.last_seen_at %}
+            <span class="text-[11px] font-mono sg-tabular text-base-content/60">Synced {{ grp.last_seen_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+            {% endif %}
+            {% if can_manage_bindings %}
+            <button
+              type="button"
+              class="btn btn-xs"
+              data-dialog-id="modal-group-binding"
+              data-group-name="{{ grp.name }}"
+              x-on:click="openById"
+            >
+              {{ icon('plus', 13) }}
+              <span>Bind role</span>
+            </button>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-base-300">
+          <!-- Left: Synced Members -->
+          <div class="lg:col-span-4 p-4 space-y-2">
+            <div class="text-xs font-semibold text-base-content/70 uppercase tracking-wider">OIDC Members ({{ grp.members|length }})</div>
+            {% if grp.members %}
+            <div class="overflow-x-auto">
+              <table class="table table-xs">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Last seen (UTC)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for m in grp.members %}
+                  <tr>
+                    <td>
+                      <div class="font-medium text-xs">{{ m.display_name or m.subject_id }}</div>
+                      <div class="font-mono text-[11px] text-base-content/60">{{ m.email or m.subject_id }}</div>
+                    </td>
+                    <td class="font-mono text-[11px] sg-tabular text-base-content/70 whitespace-nowrap">
+                      {{ m.last_seen_at.strftime('%Y-%m-%d %H:%M') if m.last_seen_at else '—' }}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="text-xs text-base-content/60 py-2">
+              No OIDC members have logged in with this group claim yet. Memberships sync automatically on OIDC sign-in.
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- Right: Effective Access & RoleBindings -->
+          <div class="lg:col-span-8 p-4 space-y-2">
+            <div class="text-xs font-semibold text-base-content/70 uppercase tracking-wider">Access &amp; RoleBindings ({{ grp.bindings|length }})</div>
+            {% if grp.bindings %}
+            <div class="overflow-x-auto">
+              <table class="table table-xs">
+                <thead>
+                  <tr>
+                    <th>Binding</th>
+                    <th>Role</th>
+                    <th>Scope</th>
+                    <th>Permissions</th>
+                    {% if can_manage_bindings %}<th class="text-right">Action</th>{% endif %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for b in grp.bindings %}
+                  <tr>
+                    <td class="font-mono text-xs">{{ b.name }}</td>
+                    <td><span class="badge badge-ghost badge-xs font-mono">{{ b.role.name }}</span></td>
+                    <td>
+                      {% if b.scope_node %}
+                      <a href="{{ url_for('web.node_detail', node_id=b.scope_node.id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ b.scope_node.full_path }}</a>
+                      {% else %}
+                      <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
+                      {% endif %}
+                    </td>
+                    <td class="font-mono text-[11px] text-base-content/70">
+                      {% for rule in b.role.rules %}
+                        <div>{{ rule.resources|join(', ') }}: {{ rule.verbs|join(', ') }}</div>
+                      {% endfor %}
+                    </td>
+                    {% if can_manage_bindings %}
+                    <td class="text-right" x-data="dialogOpener">
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-xs text-error"
+                        data-dialog-id="modal-confirm-action"
+                        data-confirm-url="{{ url_for('web.delete_binding_route', binding_id=b.id) }}"
+                        data-confirm-redirect-to="groups"
+                        data-confirm-title="Remove group binding"
+                        data-confirm-message="Remove RoleBinding '{{ b.name }}' from group '{{ grp.name }}'?"
+                        data-confirm-label="Remove binding"
+                        data-confirm-style="error"
+                        x-on:click="openById"
+                      >Remove</button>
+                    </td>
+                    {% endif %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="text-xs text-base-content/60 py-2">
+              No RoleBindings are assigned to this group yet. Members currently have no vault access through this group.
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="card card-border bg-base-100 border-base-300 sg-grid-bg p-10 text-center">
+      <h2 class="sg-heading text-base font-semibold">No OIDC groups synced yet</h2>
+      <p class="text-xs text-base-content/70 mt-1">Groups appear automatically as users authenticate through OIDC or when RoleBindings reference Group subjects.</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Fairway YAML Mode -->
+  <div x-show="isYaml" x-cloak>
+    {% set yaml_editor_id = 'groups-yaml-editor' %}
+    {% set yaml_content = groups_yaml %}
+    {% set yaml_filename = 'corvus-group-bindings.yaml' %}
+    {% set yaml_return_url = url_for('web.groups_view') %}
+    {% include 'partials/fairway_yaml_panel.html' %}
+  </div>
+</div>
+
+<!-- Modal: Assign RoleBinding to an OIDC Group -->
+{% if can_manage_bindings %}
+<dialog id="modal-group-binding" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg">
+    <h3 class="sg-heading text-base font-semibold">Assign access to OIDC group</h3>
+    <form method="post" action="{{ url_for('web.create_binding_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="subject_kind" value="Group" />
+      <input type="hidden" name="redirect_to" value="groups" />
+      <fieldset class="fieldset">
+        <label for="grp_rb_subjects" class="label text-xs">OIDC Group name(s) (comma-separated)</label>
+        <input id="grp_rb_subjects" name="subject_names" type="text" required placeholder="developers" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="grp_rb_name" class="label text-xs">RoleBinding name</label>
+        <input id="grp_rb_name" name="name" type="text" required placeholder="developers-prod-viewer" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <fieldset class="fieldset">
+          <label for="grp_rb_role" class="label text-xs">Role</label>
+          <select id="grp_rb_role" name="role_name" class="select select-sm w-full">
+            {% for r in roles %}
+            <option value="{{ r.name }}">{{ r.name }} ({{ r.scope }})</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="grp_rb_scope" class="label text-xs">Directory scope</label>
+          <select id="grp_rb_scope" name="scope_node_id" class="select select-sm w-full font-mono">
+            <option value="">Cluster-wide (ClusterRoleBinding)</option>
+            {% for d in dirs %}
+            <option value="{{ d.id }}">{{ d.full_path }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Save binding</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
