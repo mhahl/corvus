@@ -62,7 +62,7 @@
       {{ icon('search', 14, 'text-base-content/50') }}
       <input
         type="search"
-        placeholder="Filter paths…"
+        placeholder="Filter paths or labels…"
         class="grow text-xs font-mono"
         x-model="query"
         x-on:input="applyFilter"
@@ -105,9 +105,9 @@
       <!-- Primer PageHeader (matches Groups, RBAC, Audit, Secret Types) -->
       <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
         <div>
-          <h1 class="sg-heading text-xl font-semibold">Secrets Vault</h1>
+          <h1 class="sg-heading text-xl font-semibold">Secrets</h1>
           <p class="text-xs text-base-content/70 mt-0.5">
-            Browse directories and manage encrypted secrets, versions, and scoped permissions.
+            Browse directories, encrypted secrets, versions, and permissions.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2" x-data="dialogOpener">
@@ -184,7 +184,8 @@
             <tbody>
               {% for item in tree %}
               {% set n = item.node %}
-              <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ n.node_type }}">
+              {% set item_labels = (n.secret.custom_metadata or {}) if (n.node_type == 'secret' and n.secret) else {} %}
+              <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ n.node_type }} {% for lk, lv in item_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}">
                 <td>
                   <a
                     href="{{ url_for('web.node_detail', node_id=n.id) }}"
@@ -213,13 +214,13 @@
                     {% elif item_exp.has_expiry %}
                       <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
                     {% else %}
-                      <span class="text-xs text-base-content/40">—</span>
+                      <span class="text-xs text-base-content/40">-</span>
                     {% endif %}
                   {% else %}
-                    <span class="text-xs text-base-content/40">—</span>
+                    <span class="text-xs text-base-content/40">-</span>
                   {% endif %}
                 </td>
-                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.updated_at.strftime('%Y-%m-%d %H:%M') if n.updated_at else '—' }}</td>
+                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.updated_at.strftime('%Y-%m-%d %H:%M') if n.updated_at else '-' }}</td>
                 <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.last_accessed_at.strftime('%Y-%m-%d %H:%M') if n.last_accessed_at else 'Never' }}</td>
                 <td class="text-right whitespace-nowrap space-x-1" x-data="dialogOpener">
                   <a
@@ -343,6 +344,19 @@
         <label for="global_secret_change_note" class="label text-xs">Initial version note (optional)</label>
         <input id="global_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Provisioned for production rollout" class="input input-sm w-full" />
       </fieldset>
+      <details class="border-t border-base-300 pt-3 group">
+        <summary class="flex items-center justify-between gap-2 text-xs font-medium cursor-pointer select-none text-base-content/85 hover:text-base-content">
+          <span class="inline-flex items-center gap-1.5">
+            {{ icon('tag', 13, 'text-base-content/65') }}
+            <span>Metadata labels (optional)</span>
+          </span>
+          <span class="text-[11px] text-base-content/55 group-open:hidden">Expand</span>
+        </summary>
+        <div class="mt-2.5">
+          {% set initial_metadata = {} %}
+          {% include 'partials/metadata_kv_editor.html' %}
+        </div>
+      </details>
       <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label for="global_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>

@@ -6,9 +6,9 @@
 <div class="w-full p-4 lg:p-6 space-y-6" x-data="viewMode">
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">Kubernetes-style RBAC</h1>
+      <h1 class="sg-heading text-xl font-semibold">Roles &amp; permissions</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Every Role and RoleBinding is evaluated directly by PostgreSQL Row-Level Security with Kubernetes anti-escalation enforcement.
+        Manage roles and directory-scoped access bindings.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -44,7 +44,7 @@
     <!-- Roles & ClusterRoles -->
     <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
       <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">ClusterRoles &amp; Roles ({{ roles|length }})</h2>
+        <h2 class="sg-heading text-sm font-semibold">Roles ({{ roles|length }})</h2>
         <input type="search" aria-label="Filter roles" placeholder="Filter roles…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
       </div>
       <div class="overflow-x-auto">
@@ -132,7 +132,7 @@
     <!-- RoleBindings & ClusterRoleBindings -->
     <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
       <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">ClusterRoleBindings &amp; RoleBindings ({{ bindings|length }})</h2>
+        <h2 class="sg-heading text-sm font-semibold">Role bindings ({{ bindings|length }})</h2>
         <input type="search" aria-label="Filter role bindings" placeholder="Filter bindings…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
       </div>
       <div class="overflow-x-auto">

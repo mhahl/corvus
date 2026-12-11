@@ -55,6 +55,21 @@ from corvus.db.models import (
     SecretVersion,
 )
 from corvus.db.rls import RLSContext, rls_session
+from corvus.eso.manifests import (
+    ESOWizardOptions,
+    VALID_REFRESH_INTERVALS,
+    parse_allowed_namespaces,
+    render_default_secret_store_yaml,
+    render_eso_manifests,
+    render_single_secret_external_secret_yaml,
+    sanitize_k8s_name,
+)
+from corvus.eso.service import (
+    list_eso_integrations,
+    list_eso_readable_roles,
+    provision_eso_wizard,
+    simulate_eso_access,
+)
 from corvus.rbac.service import (
     ALL_RESOURCES,
     ALL_VERBS,
@@ -66,6 +81,11 @@ from corvus.rbac.service import (
     update_role_by_id,
 )
 from corvus.secrets.expiry import evaluate_expiry, parse_expiry_input
+from corvus.secrets.metadata import (
+    diff_custom_metadata,
+    has_metadata_diff,
+    parse_metadata_form_json,
+)
 from corvus.secrets.schemas import SecretTypeSchemaSpec
 from corvus.secrets.service import (
     CorvusError,
@@ -89,6 +109,7 @@ from corvus.secrets.service import (
     search_vault,
     soft_delete_node,
     update_secret_expiry,
+    update_secret_metadata,
     update_secret_value,
 )
 from corvus.security.headers import CSRFError, validate_csrf_request
@@ -196,6 +217,13 @@ def _extract_secret_form_payload(form) -> dict[str, Any]:
             vals = form.getlist(key)
             raw_payload[key[6:]] = vals[-1] if vals else ""
     return raw_payload
+
+
+def _extract_metadata_form(form) -> tuple[bool, dict[str, str]]:
+    """Extract and validate custom_metadata_json from a form submission if present."""
+    if "custom_metadata_json" not in form:
+        return False, {}
+    return True, parse_metadata_form_json(form.get("custom_metadata_json"))
 
 
 def _ctx() -> RLSContext:
@@ -318,6 +346,14 @@ def _load_node_detail_context(session, node_id: uuid.UUID) -> dict[str, Any]:
             )
         )
 
+    eso_base_url = current_app.extensions["corvus_config"].eso_base_url
+    eso_secret_yaml = render_single_secret_external_secret_yaml(
+        eso_base_url,
+        node_name=node.name,
+        full_path=node.full_path,
+        field_ids=[f["id"] for f in fields],
+    )
+
     return {
         "selected_node": node,
         "secret": node.secret,
@@ -331,6 +367,7 @@ def _load_node_detail_context(session, node_id: uuid.UUID) -> dict[str, Any]:
         "secret_types": secret_types,
         "default_secret_schema": default_secret_schema,
         "yaml_preview": export_secret_redacted_yaml(node, node.secret),
+        "eso_secret_yaml": eso_secret_yaml,
         "perms": {
             "reveal": can_reveal,
             "update": has_permission(session, node.ancestor_ltree, "secrets", "update"),
@@ -575,6 +612,7 @@ def create_secret_route():
 
     try:
         expires_at = parse_expiry_input(request.form.get("expires_at"))
+        _has_meta, custom_metadata = _extract_metadata_form(request.form)
         with rls_session(sf, _ctx()) as session:
             node = create_secret(
                 session,
@@ -586,17 +624,21 @@ def create_secret_route():
                 created_by=_ctx().subject_id,
                 expires_at=expires_at,
                 change_note=change_note,
+                custom_metadata=custom_metadata,
             )
             effective_exp = node.secret.expires_at if node.secret else None
+            audit_details: dict[str, Any] = {
+                "expires_at": effective_exp.isoformat() if effective_exp else None,
+                "change_note": change_note,
+            }
+            if custom_metadata:
+                audit_details["labels"] = custom_metadata
             _audit(
                 "create",
                 "secrets",
                 resource_id=str(node.id),
                 resource_path=node.full_path,
-                details={
-                    "expires_at": effective_exp.isoformat() if effective_exp else None,
-                    "change_note": change_note,
-                },
+                details=audit_details,
             )
             flash(f"Secret '{node.full_path}' created and encrypted.", "success")
             return redirect(url_for("web.node_detail", node_id=node.id))
@@ -619,7 +661,10 @@ def update_secret_route(node_id: uuid.UUID):
 
     try:
         expires_at = None if clear_expiry else parse_expiry_input(raw_expires)
+        has_meta, custom_metadata = _extract_metadata_form(request.form)
         with rls_session(sf, _ctx()) as session:
+            existing_sec = session.get(Secret, node_id)
+            old_meta = dict(existing_sec.custom_metadata or {}) if existing_sec else {}
             sv = update_secret_value(
                 session,
                 crypto,
@@ -631,19 +676,26 @@ def update_secret_route(node_id: uuid.UUID):
                 update_expiry=bool(raw_expires) and not clear_expiry,
                 clear_expiry=clear_expiry,
                 change_note=change_note,
+                custom_metadata=custom_metadata,
+                update_metadata=has_meta,
             )
             node = session.get(Node, node_id)
             effective_exp = node.secret.expires_at if (node and node.secret) else None
+            audit_details: dict[str, Any] = {
+                "version": sv.version,
+                "expires_at": effective_exp.isoformat() if effective_exp else None,
+                "change_note": change_note,
+            }
+            if has_meta:
+                meta_diff = diff_custom_metadata(old_meta, custom_metadata)
+                if has_metadata_diff(meta_diff):
+                    audit_details["metadata_diff"] = meta_diff
             _audit(
                 "update",
                 "secrets",
                 resource_id=str(node_id),
                 resource_path=node.full_path if node else None,
-                details={
-                    "version": sv.version,
-                    "expires_at": effective_exp.isoformat() if effective_exp else None,
-                    "change_note": change_note,
-                },
+                details=audit_details,
             )
             flash(f"Saved new secret version v{sv.version}.", "success")
     except (CorvusError, ValueError) as exc:
@@ -693,6 +745,54 @@ def update_secret_expiry_route(node_id: uuid.UUID):
             status="deny" if isinstance(exc, PermissionDeniedError) else "error",
             details={"error": msg},
         )
+        flash(msg, "error")
+    return redirect(url_for("web.node_detail", node_id=node_id))
+
+
+@web_bp.route("/secrets/<uuid:node_id>/metadata", methods=["POST"])
+def update_secret_metadata_route(node_id: uuid.UUID):
+    """Update secret KV metadata labels in-place without creating a new encrypted version."""
+    sf = current_app.extensions["corvus_session_factory"]
+    try:
+        new_meta = parse_metadata_form_json(request.form.get("custom_metadata_json"))
+        with rls_session(sf, _ctx()) as session:
+            node, old_meta = update_secret_metadata(
+                session,
+                node_id=node_id,
+                custom_metadata=new_meta,
+            )
+            diff = diff_custom_metadata(old_meta, new_meta)
+            _audit(
+                "update_metadata",
+                "secrets",
+                resource_id=str(node.id),
+                resource_path=node.full_path,
+                details={
+                    "added": diff["added"],
+                    "updated": diff["updated"],
+                    "removed": diff["removed"],
+                    "count": len(new_meta),
+                },
+            )
+            if has_metadata_diff(diff):
+                flash(
+                    f"Updated metadata labels for '{node.full_path}' ({len(new_meta)} label(s)).",
+                    "success",
+                )
+            else:
+                flash(f"No metadata label changes for '{node.full_path}'.", "success")
+    except (CorvusError, ValueError) as exc:
+        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
+        status_code = exc.status_code if isinstance(exc, CorvusError) else 400
+        _audit(
+            "update_metadata",
+            "secrets",
+            resource_id=str(node_id),
+            status="deny" if isinstance(exc, PermissionDeniedError) else "error",
+            details={"error": msg},
+        )
+        if _is_htmx():
+            return render_template("error.html", code=status_code, title="Metadata update error", message=msg), status_code
         flash(msg, "error")
     return redirect(url_for("web.node_detail", node_id=node_id))
 
@@ -799,7 +899,10 @@ def apply_secret_yaml_route(node_id: uuid.UUID):
                 "changed_fields": summary.changed_fields,
                 "preserved_secret_fields": summary.preserved_secret_fields,
                 "expiry_changed": summary.expiry_changed,
+                "metadata_changed": summary.metadata_changed,
             }
+            if summary.metadata_changed:
+                audit_details["metadata_diff"] = summary.metadata_diff
             if summary.new_version is not None:
                 audit_details["version"] = summary.new_version
             if summary.renamed_to is not None:
@@ -824,6 +927,8 @@ def apply_secret_yaml_route(node_id: uuid.UUID):
                 parts.append(f"saved as v{summary.new_version}")
             if summary.expiry_changed:
                 parts.append("updated expiry" if summary.new_expires_at else "cleared expiry")
+            if summary.metadata_changed:
+                parts.append("updated metadata labels")
             if parts:
                 flash("Applied Secret YAML: " + ", ".join(parts) + ".", "success")
             else:
@@ -1626,6 +1731,7 @@ def machine_accounts_view():
             accounts=accounts,
             account_yamls=yamls,
             machine_accounts_all_yaml=ma_all_yaml,
+            eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
             generated_token=None,
             generated_account_name=None,
             can_create=has_permission(session, None, "machineAccounts", "create"),
@@ -1678,6 +1784,7 @@ def create_machine_account_route():
                 accounts=accounts,
                 account_yamls=yamls,
                 machine_accounts_all_yaml=ma_all_yaml,
+                eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
                 generated_token=full_token,
                 generated_account_name=ma.name,
                 can_create=True,
@@ -1729,6 +1836,7 @@ def rotate_machine_account_token(ma_id: uuid.UUID):
                 accounts=accounts,
                 account_yamls=yamls,
                 machine_accounts_all_yaml=ma_all_yaml,
+                eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
                 generated_token=full_token,
                 generated_account_name=ma.name,
                 can_create=has_permission(session, None, "machineAccounts", "create"),
@@ -2183,6 +2291,112 @@ def settings_view():
             "groups_count": len(ctx.groups),
         }
 
+        # External Secrets Operator (ESO) Hub & Setup Wizard context
+        can_view_ma = bool(nav_perms["can_view_machine_accounts"])
+        can_create_ma = has_permission(session, None, "machineAccounts", "create")
+        can_create_binding = _has_any_permission(session, "roleBindings", "create")
+
+        eso_integrations = list_eso_integrations(session) if can_view_ma else []
+        eso_roles = list_eso_readable_roles(session) if can_create_binding else []
+        eso_dirs = list(
+            session.scalars(
+                select(Node)
+                .where(Node.node_type == "directory", Node.deleted_at.is_(None))
+                .order_by(Node.full_path.asc())
+            )
+        )
+        eso_secret_nodes = list(
+            session.scalars(
+                select(Node)
+                .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+                .where(Node.node_type == "secret", Node.deleted_at.is_(None))
+                .order_by(Node.full_path.asc())
+                .limit(250)
+            )
+        )
+        eso_secrets_list: list[dict[str, Any]] = []
+        for sn in eso_secret_nodes:
+            if not sn.secret:
+                continue
+            schema = SecretTypeSchemaSpec.model_validate(sn.secret.secret_type.schema_spec)
+            eso_secrets_list.append(
+                {
+                    "id": str(sn.id),
+                    "name": sn.name,
+                    "path": sn.full_path,
+                    "parent_id": str(sn.parent_id) if sn.parent_id else "",
+                    "type_name": sn.secret.secret_type.display_name,
+                    "fields": [f.id for f in schema.inputs.fields],
+                    "labels": sn.secret.custom_metadata or {},
+                }
+            )
+
+        # Deep-link pre-selection (?eso_secret=, ?eso_dir=, ?eso_ma=)
+        prefill_secret_id = request.args.get("eso_secret", "").strip()
+        prefill_dir_id = request.args.get("eso_dir", "").strip()
+        prefill_ma_id = request.args.get("eso_ma", "").strip()
+        has_eso_deeplink = bool(prefill_secret_id or prefill_dir_id or prefill_ma_id)
+        initial_settings_tab = "eso" if has_eso_deeplink else "identity"
+
+        prefill_sync_mode = "single_data"
+        prefill_scope_dir_id = prefill_dir_id
+        prefill_secret_path = eso_secrets_list[0]["path"] if eso_secrets_list else "/production/example"
+        prefill_prefix_path = (eso_dirs[0].full_path + "/") if eso_dirs else "/production/"
+        if prefill_secret_id:
+            for item in eso_secrets_list:
+                if item["id"] == prefill_secret_id:
+                    prefill_secret_path = item["path"]
+                    if not prefill_scope_dir_id and item["parent_id"]:
+                        prefill_scope_dir_id = item["parent_id"]
+                    break
+        elif prefill_dir_id:
+            prefill_sync_mode = "prefix_extract"
+            for d in eso_dirs:
+                if str(d.id) == prefill_dir_id:
+                    prefill_prefix_path = d.full_path.rstrip("/") + "/"
+                    break
+
+        if can_create_ma and not prefill_ma_id:
+            default_identity_mode = "create"
+        elif can_view_ma and eso_integrations:
+            default_identity_mode = "existing"
+        else:
+            default_identity_mode = "manifest_only"
+
+        if prefill_ma_id and can_view_ma:
+            default_identity_mode = "existing"
+
+        eso_active_ma_count = sum(1 for item in eso_integrations if item["is_active"])
+        eso_bound_scopes_count = sum(
+            1 for item in eso_integrations for b in item["bindings"] if b["grants_secret_read"]
+        )
+
+        eso_ctx = {
+            "base_url": cfg.eso_base_url,
+            "integrations": eso_integrations,
+            "active_ma_count": eso_active_ma_count,
+            "total_ma_count": len(eso_integrations),
+            "bound_scopes_count": eso_bound_scopes_count,
+            "dirs": eso_dirs,
+            "secrets": eso_secrets_list,
+            "roles": eso_roles,
+            "refresh_intervals": VALID_REFRESH_INTERVALS,
+            "perms": {
+                "can_view_ma": can_view_ma,
+                "can_create_ma": can_create_ma,
+                "can_create_binding": can_create_binding,
+            },
+            "prefill": {
+                "identity_mode": default_identity_mode,
+                "ma_id": prefill_ma_id or (str(eso_integrations[0]["account"].id) if eso_integrations else ""),
+                "secret_id": prefill_secret_id or (eso_secrets_list[0]["id"] if eso_secrets_list else ""),
+                "secret_path": prefill_secret_path,
+                "dir_id": prefill_scope_dir_id or (str(eso_dirs[0].id) if eso_dirs else ""),
+                "prefix_path": prefill_prefix_path,
+                "sync_mode": prefill_sync_mode,
+            },
+        }
+
         return render_template(
             "settings.html",
             active_nav="settings",
@@ -2194,5 +2408,263 @@ def settings_view():
             access_summary=access_summary,
             show_platform_tab=show_platform_tab,
             platform_info=platform_info,
+            eso_ctx=eso_ctx,
+            initial_settings_tab=initial_settings_tab,
             sign_out_url=cfg.sign_out_url,
+        )
+
+
+@web_bp.route("/settings/eso/wizard/provision", methods=["POST"])
+def eso_wizard_provision_route():
+    """HTMX endpoint for the Settings -> External Secrets Setup Wizard.
+
+    Atomically provisions optional MachineAccount + directory RoleBindings under PostgreSQL RLS
+    and renders spec-accurate ESO v1/v1beta1 manifests (redacted by default, with live token toggle).
+    """
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+
+    identity_mode = (request.form.get("identity_mode") or "manifest_only").strip()
+    existing_ma_raw = (request.form.get("existing_ma_id") or "").strip()
+    new_ma_name = (request.form.get("new_ma_name") or "").strip()
+    new_ma_desc = (request.form.get("new_ma_description") or "").strip()
+    new_ma_exp_raw = (request.form.get("new_ma_expires_days") or "").strip()
+    role_name = (request.form.get("role_name") or "eso-reader").strip() or "eso-reader"
+    raw_dir_ids = [v.strip() for v in request.form.getlist("scope_dir_ids") if v.strip()]
+
+    store_kind = (request.form.get("store_kind") or "SecretStore").strip()
+    api_version = (request.form.get("api_version") or "external-secrets.io/v1").strip()
+    store_name = (request.form.get("store_name") or "corvus-webhook").strip()
+    namespace = (request.form.get("namespace") or "default").strip()
+    auth_secret_name = (request.form.get("auth_secret_name") or "corvus-eso-token").strip()
+    auth_secret_namespace = (request.form.get("auth_secret_namespace") or "").strip()
+    allowed_namespaces_raw = (request.form.get("allowed_namespaces") or "").strip()
+    refresh_interval = (request.form.get("refresh_interval") or "1h").strip()
+    sync_mode = (request.form.get("sync_mode") or "single_data").strip()
+    secret_id_raw = (request.form.get("secret_id") or "").strip()
+    secret_path_raw = (request.form.get("secret_path") or "").strip()
+    secret_version_raw = (request.form.get("secret_version") or "").strip()
+    prefix_dir_id_raw = (request.form.get("prefix_dir_id") or "").strip()
+    prefix_path_raw = (request.form.get("prefix_path") or "").strip()
+    label_selector = (request.form.get("label_selector") or "").strip()
+    external_secret_name = (request.form.get("external_secret_name") or "").strip()
+    target_secret_name = (request.form.get("target_secret_name") or "").strip()
+    ca_provider_type = (request.form.get("ca_provider_type") or "none").strip()
+    ca_provider_name = (request.form.get("ca_provider_name") or "").strip()
+    ca_provider_key = (request.form.get("ca_provider_key") or "ca.crt").strip()
+
+    try:
+        existing_ma_id = uuid.UUID(existing_ma_raw) if (identity_mode == "existing" and existing_ma_raw) else None
+        new_ma_expires_days: int | None = None
+        if new_ma_exp_raw:
+            new_ma_expires_days = int(new_ma_exp_raw)
+            if new_ma_expires_days < 1:
+                raise CorvusError("Token expiration days must be a positive integer")
+        scope_dir_ids = [uuid.UUID(d) for d in raw_dir_ids] if identity_mode != "manifest_only" else []
+        allowed_namespaces = parse_allowed_namespaces(allowed_namespaces_raw)
+
+        with rls_session(sf, ctx) as session:
+            # Resolve target secret / prefix metadata under caller RLS
+            resolved_secret_path = secret_path_raw or "/production/example"
+            resolved_secret_fields = ["content"]
+            resolved_secret_name = "corvus-secret"
+            if secret_id_raw:
+                sec_node = session.scalar(
+                    select(Node)
+                    .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+                    .where(
+                        Node.id == uuid.UUID(secret_id_raw),
+                        Node.node_type == "secret",
+                        Node.deleted_at.is_(None),
+                    )
+                )
+                if sec_node and sec_node.secret:
+                    resolved_secret_path = sec_node.full_path
+                    resolved_secret_name = sec_node.name
+                    schema = SecretTypeSchemaSpec.model_validate(sec_node.secret.secret_type.schema_spec)
+                    resolved_secret_fields = [f.id for f in schema.inputs.fields]
+
+            resolved_prefix_path = prefix_path_raw or "/production/"
+            resolved_prefix_name = "corvus-bundle"
+            if prefix_dir_id_raw:
+                dir_node = session.scalar(
+                    select(Node).where(
+                        Node.id == uuid.UUID(prefix_dir_id_raw),
+                        Node.node_type == "directory",
+                        Node.deleted_at.is_(None),
+                    )
+                )
+                if dir_node:
+                    resolved_prefix_path = dir_node.full_path.rstrip("/") + "/"
+                    resolved_prefix_name = dir_node.name
+
+            default_es_name = sanitize_k8s_name(
+                resolved_prefix_name if sync_mode == "prefix_extract" else resolved_secret_name,
+                fallback="corvus-synced-secret",
+            )
+
+            # Validate manifest options BEFORE mutating DB so invalid K8s options never half-provision
+            pre_opts = ESOWizardOptions(
+                eso_base_url=cfg.eso_base_url,
+                api_version=api_version,
+                store_kind=store_kind,
+                store_name=store_name or "corvus-webhook",
+                namespace=namespace or "default",
+                auth_secret_name=auth_secret_name or "corvus-eso-token",
+                auth_secret_namespace=auth_secret_namespace,
+                allowed_namespaces=allowed_namespaces,
+                token_value=None,
+                refresh_interval=refresh_interval,
+                sync_mode=sync_mode,
+                external_secret_name=external_secret_name or default_es_name,
+                target_secret_name=target_secret_name or external_secret_name or default_es_name,
+                secret_path=resolved_secret_path,
+                secret_fields=resolved_secret_fields,
+                secret_version=secret_version_raw,
+                prefix_path=resolved_prefix_path,
+                label_selector=label_selector,
+                ca_provider_type=ca_provider_type,
+                ca_provider_name=ca_provider_name,
+                ca_provider_key=ca_provider_key,
+            ).normalized()
+
+            prov = provision_eso_wizard(
+                session,
+                actor_id=ctx.subject_id,
+                identity_mode=identity_mode,
+                existing_ma_id=existing_ma_id,
+                new_ma_name=new_ma_name,
+                new_ma_description=new_ma_desc,
+                new_ma_expires_days=new_ma_expires_days,
+                scope_dir_ids=scope_dir_ids,
+                role_name=role_name,
+            )
+
+            ma = prov["machine_account"]
+            if prov["created_account"] and ma is not None:
+                _audit(
+                    "create",
+                    "machineAccounts",
+                    resource_id=str(ma.id),
+                    resource_path=ma.name,
+                    details={"source": "eso_wizard"},
+                )
+            for cb in prov["created_bindings"]:
+                _audit(
+                    "create",
+                    "roleBindings",
+                    resource_id=cb["id"],
+                    resource_path=cb["scope_path"],
+                    details={
+                        "source": "eso_wizard",
+                        "binding_name": cb["name"],
+                        "role": cb["role_name"],
+                        "machine_account": ma.name if ma else None,
+                    },
+                )
+
+            final_opts = ESOWizardOptions(
+                **{**pre_opts.__dict__, "token_value": prov["generated_token"]}
+            ).normalized()
+            manifests = render_eso_manifests(final_opts)
+
+            _audit(
+                "eso_wizard_provision",
+                "machineAccounts",
+                resource_id=str(ma.id) if ma else None,
+                resource_path=ma.name if ma else None,
+                details={
+                    "identity_mode": identity_mode,
+                    "created_account": prov["created_account"],
+                    "created_bindings": [b["scope_path"] for b in prov["created_bindings"]],
+                    "skipped_bindings": [b["scope_path"] for b in prov["skipped_bindings"]],
+                    "store_kind": final_opts.store_kind,
+                    "api_version": final_opts.api_version,
+                    "sync_mode": final_opts.sync_mode,
+                },
+            )
+
+            html = render_template(
+                "partials/eso_wizard_result.html",
+                error_message=None,
+                opts=final_opts,
+                prov=prov,
+                manifests=manifests,
+                has_live_token=bool(prov["generated_token"]),
+            )
+            resp = Response(html, status=200)
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
+    except (CorvusError, ValueError) as exc:
+        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
+        status_code = exc.status_code if isinstance(exc, CorvusError) else 400
+        _audit(
+            "eso_wizard_provision",
+            "machineAccounts",
+            status="deny" if isinstance(exc, PermissionDeniedError) else "error",
+            details={"identity_mode": identity_mode, "error": msg},
+        )
+        return (
+            render_template("partials/eso_wizard_result.html", error_message=msg),
+            status_code,
+        )
+
+
+@web_bp.route("/settings/eso/test", methods=["POST"])
+def eso_access_test_route():
+    """HTMX endpoint simulating real MachineAccount RLS access (zero plaintext decryption)."""
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+
+    ma_id_raw = (request.form.get("test_ma_id") or "").strip()
+    mode = (request.form.get("test_mode") or "path").strip().lower()
+    path = (request.form.get("test_path") or "").strip()
+    prefix = (request.form.get("test_prefix") or "/").strip()
+    selector = (request.form.get("test_selector") or "").strip()
+
+    try:
+        if not ma_id_raw:
+            raise CorvusError("Select a MachineAccount to test")
+        ma_id = uuid.UUID(ma_id_raw)
+        with rls_session(sf, ctx) as caller_session:
+            result = simulate_eso_access(
+                sf,
+                caller_session=caller_session,
+                ma_id=ma_id,
+                mode=mode,
+                path=path,
+                prefix=prefix,
+                selector=selector,
+                warning_days=cfg.expiry_warning_days,
+            )
+            _audit(
+                "eso_access_test",
+                "machineAccounts",
+                resource_id=str(ma_id),
+                resource_path=result["account_name"],
+                status="allow" if result["ok"] else "deny",
+                details={
+                    "mode": result["mode"],
+                    "target": result["target"],
+                    "selector": result["selector"],
+                    "http_status": result["http_status"],
+                    "total_matched": result["total_matched_count"],
+                },
+            )
+            return render_template("partials/eso_test_result.html", error_message=None, result=result)
+    except (CorvusError, ValueError) as exc:
+        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
+        status_code = exc.status_code if isinstance(exc, CorvusError) else 400
+        _audit(
+            "eso_access_test",
+            "machineAccounts",
+            resource_id=ma_id_raw or None,
+            status="deny" if isinstance(exc, PermissionDeniedError) else "error",
+            details={"error": msg},
+        )
+        return (
+            render_template("partials/eso_test_result.html", error_message=msg, result=None),
+            status_code,
         )

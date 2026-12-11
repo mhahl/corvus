@@ -76,14 +76,20 @@
     var status = evt.detail.xhr ? evt.detail.xhr.status : 0;
     var target = evt.detail.target;
     if (status === 400 || status === 403 || status === 404 || status === 409) {
-      if (target && (target.id === "secret-yaml-feedback" || target.getAttribute("data-yaml-feedback") === "1")) {
+      if (
+        target &&
+        (target.id === "secret-yaml-feedback" ||
+          target.id === "eso-wizard-result" ||
+          target.id === "eso-test-result" ||
+          target.getAttribute("data-yaml-feedback") === "1")
+      ) {
         evt.detail.shouldSwap = true;
         evt.detail.isError = false;
       }
     }
     if (
       target &&
-      (target.id === "secret-yaml-slot" || target.id === "detail-pane") &&
+      (target.id === "secret-yaml-slot" || target.id === "detail-pane" || target.id === "eso-wizard-result") &&
       window.CorvusYamlEditor &&
       typeof window.CorvusYamlEditor.destroyAll === "function"
     ) {
@@ -224,6 +230,36 @@
     });
     if (evt.target.closest('[data-open-command-palette="1"]')) {
       window.dispatchEvent(new CustomEvent("corvus:open-command-palette"));
+    }
+    var labelTrigger = evt.target.closest("[data-label-search]");
+    if (labelTrigger) {
+      evt.preventDefault();
+      evt.stopPropagation();
+      var labelQuery = labelTrigger.getAttribute("data-label-search") || "";
+      window.dispatchEvent(new CustomEvent("corvus:open-command-palette", { detail: { query: labelQuery } }));
+    }
+    var esoWizTrigger = evt.target.closest("[data-eso-wizard-ma]");
+    if (esoWizTrigger) {
+      evt.preventDefault();
+      window.dispatchEvent(
+        new CustomEvent("corvus:eso-select-ma", {
+          detail: {
+            maId: esoWizTrigger.getAttribute("data-eso-wizard-ma") || "",
+            maName: esoWizTrigger.getAttribute("data-eso-wizard-ma-name") || ""
+          }
+        })
+      );
+    }
+    var esoTestTrigger = evt.target.closest("[data-eso-test-ma]");
+    if (esoTestTrigger) {
+      evt.preventDefault();
+      window.dispatchEvent(
+        new CustomEvent("corvus:eso-test-ma", {
+          detail: {
+            maId: esoTestTrigger.getAttribute("data-eso-test-ma") || ""
+          }
+        })
+      );
     }
   });
 
@@ -397,23 +433,42 @@
     Alpine.data("settingsTabs", function () {
       var initial = "identity";
       if (window.location.hash === "#appearance") initial = "appearance";
+      else if (window.location.hash === "#eso") initial = "eso";
       else if (window.location.hash === "#platform") initial = "platform";
       return {
         active: initial,
+        init() {
+          var serverInit = this.$el.getAttribute("data-initial-tab");
+          if (window.location.hash === "#eso" || serverInit === "eso") {
+            this.active = "eso";
+          } else if (window.location.hash === "#appearance") {
+            this.active = "appearance";
+          } else if (window.location.hash === "#platform") {
+            this.active = "platform";
+          }
+        },
         setTab(tabName) {
           this.active = tabName;
           if (window.history && window.history.replaceState) {
             window.history.replaceState(null, "", "#" + tabName);
           }
+          if (tabName === "eso") {
+            this.$nextTick(function () {
+              enhanceYamlEditors(document);
+            });
+          }
         },
         showIdentity() { this.setTab("identity"); },
         showAppearance() { this.setTab("appearance"); },
+        showEso() { this.setTab("eso"); },
         showPlatform() { this.setTab("platform"); },
         isIdentity() { return this.active === "identity"; },
         isAppearance() { return this.active === "appearance"; },
+        isEso() { return this.active === "eso"; },
         isPlatform() { return this.active === "platform"; },
         identityTabClass() { return this.active === "identity" ? "tab-active" : ""; },
         appearanceTabClass() { return this.active === "appearance" ? "tab-active" : ""; },
+        esoTabClass() { return this.active === "eso" ? "tab-active" : ""; },
         platformTabClass() { return this.active === "platform" ? "tab-active" : ""; }
       };
     });
@@ -529,10 +584,16 @@
           }
           // Auto-expand collapsed branches so nested matches are visible
           window.dispatchEvent(new CustomEvent("corvus:tree-expand-all"));
+          var tokens = q.split(/\s+/).filter(Boolean);
           var keep = new Set();
           items.forEach(function (item) {
             var p = (item.getAttribute("data-tree-path") || "").toLowerCase();
-            if (p.indexOf(q) !== -1) {
+            var lbl = (item.getAttribute("data-tree-labels") || "").toLowerCase();
+            var haystack = lbl ? (p + " " + lbl) : p;
+            var matched = tokens.every(function (tok) {
+              return haystack.indexOf(tok) !== -1;
+            });
+            if (matched) {
               keep.add(item);
               // Keep all ancestor <li> nodes visible
               var parent = item.parentElement ? item.parentElement.closest("li[data-tree-path]") : null;
@@ -588,10 +649,14 @@
         applyFilter() {
           var root = this.$root || this.$el;
           var q = this.query.trim().toLowerCase();
+          var tokens = q ? q.split(/\s+/).filter(Boolean) : [];
           var rows = root.querySelectorAll("[data-filter-row]");
           rows.forEach(function (row) {
             var haystack = (row.getAttribute("data-filter-row") || "").toLowerCase();
-            if (!q || haystack.indexOf(q) !== -1) {
+            var matched = tokens.length === 0 || tokens.every(function (tok) {
+              return haystack.indexOf(tok) !== -1;
+            });
+            if (matched) {
               row.classList.remove("hidden");
             } else {
               row.classList.add("hidden");
@@ -953,22 +1018,36 @@
         _debounceTimer: null,
         init() {
           var self = this;
-          this._onOpen = function () { self.open(); };
+          this._onOpen = function (evt) {
+            var initialQuery = evt && evt.detail && typeof evt.detail.query === "string"
+              ? evt.detail.query
+              : null;
+            self.open(initialQuery);
+          };
           window.addEventListener("corvus:open-command-palette", this._onOpen);
         },
         destroy() {
           window.removeEventListener("corvus:open-command-palette", this._onOpen);
         },
-        open() {
+        open(initialQuery) {
           var dlg = this.$root || this.$el;
           if (typeof dlg.showModal === "function" && !dlg.open) {
             dlg.showModal();
+          }
+          if (typeof initialQuery === "string") {
+            this.query = initialQuery;
+            this.onInput();
           }
           var self = this;
           this.$nextTick(function () {
             if (self.$refs.input) {
               self.$refs.input.focus();
-              self.$refs.input.select();
+              if (typeof initialQuery === "string") {
+                var len = self.$refs.input.value.length;
+                self.$refs.input.setSelectionRange(len, len);
+              } else {
+                self.$refs.input.select();
+              }
             }
           });
         },
@@ -1335,6 +1414,376 @@
           var input = root.querySelector("input[name='expires_at']");
           if (input) input.value = "";
         }
+      };
+    });
+
+    // CSP-safe Kubernetes-label KV Metadata Editor (Create / Edit / In-place Modal)
+    Alpine.data("metadataEditor", function () {
+      var seq = 1;
+      var DNS_LABEL_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+      var SEGMENT_RE = /^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/;
+      var MAX_ENTRIES = 64;
+
+      function validateKey(key) {
+        if (!key) return "Key is required";
+        var parts = key.split("/");
+        if (parts.length > 2) return "At most one '/' prefix separator allowed";
+        var name = parts[0];
+        if (parts.length === 2) {
+          var prefix = parts[0];
+          name = parts[1];
+          if (!prefix || prefix.length > 253) return "DNS prefix must be 1-253 chars";
+          var dnsParts = prefix.split(".");
+          for (var i = 0; i < dnsParts.length; i++) {
+            if (!dnsParts[i] || dnsParts[i].length > 63 || !DNS_LABEL_RE.test(dnsParts[i])) {
+              return "Prefix must be a lowercase DNS subdomain (e.g. corvus.io)";
+            }
+          }
+        }
+        if (!name || name.length > 63 || !SEGMENT_RE.test(name)) {
+          return "Key name must be 1-63 chars [A-Za-z0-9._-], starting/ending alphanumeric";
+        }
+        return "";
+      }
+
+      function validateValue(val) {
+        if (val === "") return "";
+        if (val.length > 63 || !SEGMENT_RE.test(val)) {
+          return "Value must be empty or 1-63 chars [A-Za-z0-9._-], starting/ending alphanumeric";
+        }
+        return "";
+      }
+
+      function makeRow(k, v) {
+        return {
+          _key: "meta_" + (seq++),
+          key: k || "",
+          value: v || "",
+          keyInputClass: "",
+          valueInputClass: "",
+          hasError: false,
+          errorText: ""
+        };
+      }
+
+      return {
+        rows: [],
+        serialized: "[]",
+        hasValidationError: false,
+        validCount: 0,
+        init() {
+          var raw = this.$el.getAttribute("data-initial-metadata") || "{}";
+          var initial = {};
+          try {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              initial = parsed;
+            }
+          } catch (_) {}
+          var keys = Object.keys(initial).sort();
+          this.rows = keys.map(function (k) {
+            return makeRow(k, initial[k] === null || initial[k] === undefined ? "" : String(initial[k]));
+          });
+          this.sync();
+        },
+        addRow() {
+          if (this.rows.length >= MAX_ENTRIES) return;
+          this.rows.push(makeRow("", ""));
+          this.sync();
+        },
+        removeRow() {
+          var key = this.$el.getAttribute("data-meta-key");
+          this.rows = this.rows.filter(function (r) { return r._key !== key; });
+          this.sync();
+        },
+        isEmpty() { return this.rows.length === 0; },
+        hasRows() { return this.rows.length > 0; },
+        hasErrors() { return this.hasValidationError; },
+        canAddMore() { return this.rows.length < MAX_ENTRIES; },
+        countText() { return String(this.validCount); },
+        sync() {
+          var seen = {};
+          var anyErr = false;
+          var count = 0;
+          var out = [];
+          this.rows.forEach(function (r) {
+            var k = (r.key || "").trim();
+            var v = (r.value || "").trim();
+            var kErr = "";
+            var vErr = "";
+            if (!k && !v) {
+              r.keyInputClass = "";
+              r.valueInputClass = "";
+              r.hasError = false;
+              r.errorText = "";
+              return;
+            }
+            if (!k && v) {
+              kErr = "Key is required when value is set";
+            } else {
+              kErr = validateKey(k);
+              if (!kErr) {
+                if (seen[k]) {
+                  kErr = "Duplicate key '" + k + "'";
+                } else {
+                  seen[k] = true;
+                }
+              }
+            }
+            vErr = validateValue(v);
+            r.keyInputClass = kErr ? "input-error" : "";
+            r.valueInputClass = vErr ? "input-error" : "";
+            var combined = kErr && vErr ? (kErr + "; " + vErr) : (kErr || vErr);
+            r.hasError = !!combined;
+            r.errorText = combined;
+            if (combined) {
+              anyErr = true;
+            } else {
+              count += 1;
+            }
+            out.push({ key: k, value: v });
+          });
+          this.hasValidationError = anyErr;
+          this.validCount = count;
+          this.serialized = JSON.stringify(out);
+        }
+      };
+    });
+
+    // CSP-safe 4-Step External Secrets Operator (ESO) Setup Wizard
+    Alpine.data("esoWizard", function () {
+      return {
+        step: 1,
+        identityMode: "create",
+        existingMaId: "",
+        storeKind: "SecretStore",
+        apiVersion: "external-secrets.io/v1",
+        syncMode: "single_data",
+        caProviderType: "none",
+        authSecretNamespace: "default",
+        init() {
+          var el = this.$el;
+          this.identityMode = el.getAttribute("data-init-identity-mode") || "manifest_only";
+          this.existingMaId = el.getAttribute("data-init-ma-id") || "";
+          this.syncMode = el.getAttribute("data-init-sync-mode") || "single_data";
+          var self = this;
+          this._onSelectMa = function (evt) {
+            var d = (evt && evt.detail) || {};
+            if (d.maId) {
+              self.identityMode = "existing";
+              self.existingMaId = d.maId;
+              self.step = 2;
+              var wizEl = document.getElementById("eso-setup-wizard-card");
+              if (wizEl && typeof wizEl.scrollIntoView === "function") {
+                wizEl.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+            }
+          };
+          window.addEventListener("corvus:eso-select-ma", this._onSelectMa);
+        },
+        destroy() {
+          if (this._onSelectMa) window.removeEventListener("corvus:eso-select-ma", this._onSelectMa);
+        },
+        goStep1() { this.step = 1; },
+        goStep2() { this.step = 2; },
+        goStep3() { this.step = 3; },
+        goStep4() { this.step = 4; },
+        prevStep() {
+          if (this.step > 1) {
+            this.step -= 1;
+            if (this.step === 2 && this.identityMode === "manifest_only") {
+              this.step = 1;
+            }
+          }
+        },
+        nextStep() {
+          if (this.step < 4) {
+            this.step += 1;
+            if (this.step === 2 && this.identityMode === "manifest_only") {
+              this.step = 3;
+            }
+          }
+        },
+        onStoreKindChange() {
+          if (this.storeKind === "ClusterSecretStore" && (!this.authSecretNamespace || this.authSecretNamespace === "default")) {
+            this.authSecretNamespace = "external-secrets";
+          }
+        },
+        isStep1() { return this.step === 1; },
+        isStep2() { return this.step === 2; },
+        isStep3() { return this.step === 3; },
+        isStep4() { return this.step === 4; },
+        canGoPrev() { return this.step > 1; },
+        canGoNext() { return this.step < 4; },
+        step1Class() { return this.step >= 1 ? "step-primary" : ""; },
+        step2Class() { return this.step >= 2 ? "step-primary" : ""; },
+        step3Class() { return this.step >= 3 ? "step-primary" : ""; },
+        step4Class() { return this.step >= 4 ? "step-primary" : ""; },
+        isCreateMa() { return this.identityMode === "create"; },
+        isExistingMa() { return this.identityMode === "existing"; },
+        isManifestOnly() { return this.identityMode === "manifest_only"; },
+        isNotManifestOnly() { return this.identityMode !== "manifest_only"; },
+        isClusterStore() { return this.storeKind === "ClusterSecretStore"; },
+        isNamespacedStore() { return this.storeKind === "SecretStore"; },
+        isSingleMode() { return this.syncMode === "single_data" || this.syncMode === "single_extract"; },
+        isPrefixMode() { return this.syncMode === "prefix_extract"; },
+        hasCaProvider() { return this.caProviderType !== "none"; },
+        submitButtonLabel() {
+          if (this.identityMode === "create") return "Provision account, bind & generate manifests";
+          if (this.identityMode === "existing") return "Apply bindings & generate manifests";
+          return "Generate manifests";
+        }
+      };
+    });
+
+    // CSP-safe ESO Wizard Step 4 Output Panel (4 segmented tabs + live token redaction toggle)
+    Alpine.data("esoOutputPanel", function () {
+      function copyElementText(elId, isSensitive, self) {
+        var el = elId ? document.getElementById(elId) : null;
+        if (!el) return;
+        var text = el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? el.value : el.textContent;
+        if (!text) return;
+        navigator.clipboard.writeText(text).then(function () {
+          self.copiedId = elId;
+          clearTimeout(self._copyTimer);
+          self._copyTimer = setTimeout(function () { self.copiedId = ""; }, 1800);
+          if (isSensitive) {
+            var clearSecs = 30;
+            try {
+              var saved = localStorage.getItem("corvus-clipboard-clear-seconds");
+              if (saved !== null) clearSecs = parseInt(saved, 10);
+            } catch (_) {}
+            if (clearSecs > 0) {
+              clearTimeout(self._clipClearTimer);
+              self._clipClearTimer = setTimeout(function () {
+                if (document.hasFocus && document.hasFocus()) {
+                  navigator.clipboard.writeText("").catch(function () {});
+                }
+              }, clearSecs * 1000);
+            }
+          }
+        });
+      }
+      function downloadElementText(elId, filename) {
+        var el = elId ? document.getElementById(elId) : null;
+        if (!el) return;
+        var text = el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? el.value : el.textContent;
+        var blob = new Blob([text], { type: "application/yaml;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      return {
+        tab: "bundle",
+        includeLiveToken: false,
+        copiedId: "",
+        storeSlug: "corvus-webhook",
+        esSlug: "corvus-secret",
+        init() {
+          this.storeSlug = this.$el.getAttribute("data-store-slug") || "corvus-webhook";
+          this.esSlug = this.$el.getAttribute("data-es-slug") || "corvus-secret";
+        },
+        showBundle() { this.tab = "bundle"; this.$nextTick(function () { enhanceYamlEditors(document); }); },
+        showStore() { this.tab = "store"; this.$nextTick(function () { enhanceYamlEditors(document); }); },
+        showExternalSecret() { this.tab = "externalsecret"; this.$nextTick(function () { enhanceYamlEditors(document); }); },
+        showCli() { this.tab = "cli"; },
+        onToggleLiveToken() {
+          this.$nextTick(function () { enhanceYamlEditors(document); });
+        },
+        isBundle() { return this.tab === "bundle"; },
+        isStore() { return this.tab === "store"; },
+        isExternalSecret() { return this.tab === "externalsecret"; },
+        isCli() { return this.tab === "cli"; },
+        bundleTabClass() { return this.tab === "bundle" ? "tab-active" : ""; },
+        storeTabClass() { return this.tab === "store" ? "tab-active" : ""; },
+        esTabClass() { return this.tab === "externalsecret" ? "tab-active" : ""; },
+        cliTabClass() { return this.tab === "cli" ? "tab-active" : ""; },
+        isRedacted() { return !this.includeLiveToken; },
+        isLive() { return !!this.includeLiveToken; },
+        copyBundle() {
+          var id = this.includeLiveToken ? "eso-out-bundle-live" : "eso-out-bundle-redacted";
+          copyElementText(id, this.includeLiveToken, this);
+        },
+        downloadBundle() {
+          var id = this.includeLiveToken ? "eso-out-bundle-live" : "eso-out-bundle-redacted";
+          var suffix = this.includeLiveToken ? "-eso-bundle-LIVE.yaml" : "-eso-bundle.yaml";
+          downloadElementText(id, this.storeSlug + suffix);
+        },
+        copyStore() {
+          var id = this.includeLiveToken ? "eso-out-store-live" : "eso-out-store-redacted";
+          copyElementText(id, this.includeLiveToken, this);
+        },
+        downloadStore() {
+          var id = this.includeLiveToken ? "eso-out-store-live" : "eso-out-store-redacted";
+          var suffix = this.includeLiveToken ? "-secretstore-LIVE.yaml" : "-secretstore.yaml";
+          downloadElementText(id, this.storeSlug + suffix);
+        },
+        copyExternalSecret() {
+          copyElementText("eso-out-externalsecret", false, this);
+        },
+        downloadExternalSecret() {
+          downloadElementText("eso-out-externalsecret", this.esSlug + "-externalsecret.yaml");
+        },
+        copyKubectlSecret() {
+          var id = this.includeLiveToken ? "eso-out-kubectl-secret-live" : "eso-out-kubectl-secret-redacted";
+          copyElementText(id, this.includeLiveToken, this);
+        },
+        copyKubectlApply() {
+          copyElementText("eso-out-kubectl-apply", false, this);
+        },
+        copyCurl() {
+          var id = this.includeLiveToken ? "eso-out-curl-live" : "eso-out-curl-redacted";
+          copyElementText(id, this.includeLiveToken, this);
+        },
+        isBundleCopied() { return this.copiedId === "eso-out-bundle-live" || this.copiedId === "eso-out-bundle-redacted"; },
+        isBundleNotCopied() { return !this.isBundleCopied(); },
+        isStoreCopied() { return this.copiedId === "eso-out-store-live" || this.copiedId === "eso-out-store-redacted"; },
+        isStoreNotCopied() { return !this.isStoreCopied(); },
+        isEsCopied() { return this.copiedId === "eso-out-externalsecret"; },
+        isEsNotCopied() { return !this.isEsCopied(); },
+        isKubectlSecretCopied() { return this.copiedId === "eso-out-kubectl-secret-live" || this.copiedId === "eso-out-kubectl-secret-redacted"; },
+        isKubectlSecretNotCopied() { return !this.isKubectlSecretCopied(); },
+        isKubectlApplyCopied() { return this.copiedId === "eso-out-kubectl-apply"; },
+        isKubectlApplyNotCopied() { return !this.isKubectlApplyCopied(); },
+        isCurlCopied() { return this.copiedId === "eso-out-curl-live" || this.copiedId === "eso-out-curl-redacted"; },
+        isCurlNotCopied() { return !this.isCurlCopied(); }
+      };
+    });
+
+    // CSP-safe Live ESO RLS Access Tester
+    Alpine.data("esoAccessTester", function () {
+      return {
+        mode: "path",
+        maId: "",
+        init() {
+          this.maId = this.$el.getAttribute("data-init-ma-id") || "";
+          var self = this;
+          this._onTestMa = function (evt) {
+            var d = (evt && evt.detail) || {};
+            if (d.maId) {
+              self.maId = d.maId;
+              var el = document.getElementById("eso-access-tester-card");
+              if (el && typeof el.scrollIntoView === "function") {
+                el.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+            }
+          };
+          window.addEventListener("corvus:eso-test-ma", this._onTestMa);
+        },
+        destroy() {
+          if (this._onTestMa) window.removeEventListener("corvus:eso-test-ma", this._onTestMa);
+        },
+        setPathMode() { this.mode = "path"; },
+        setPrefixMode() { this.mode = "prefix"; },
+        isPathMode() { return this.mode === "path"; },
+        isPrefixMode() { return this.mode === "prefix"; },
+        pathTabClass() { return this.mode === "path" ? "tab-active" : ""; },
+        prefixTabClass() { return this.mode === "prefix" ? "tab-active" : ""; }
       };
     });
   });

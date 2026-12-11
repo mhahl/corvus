@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import String, cast, func, or_, select, text
+from sqlalchemy import String, and_, cast, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from corvus.crypto.envelope import EnvelopeCrypto
@@ -21,6 +21,11 @@ from corvus.db.models import (
 )
 from corvus.secrets.expiry import extract_cert_not_after
 from corvus.secrets.inspectors import extract_non_sensitive_metadata
+from corvus.secrets.metadata import (
+    format_label_chip,
+    parse_search_tokens,
+    validate_custom_metadata,
+)
 from corvus.secrets.schemas import SecretTypeSchemaSpec, validate_secret_payload
 
 NODE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -185,6 +190,7 @@ def create_secret(
     created_by: str,
     expires_at: datetime | None = None,
     change_note: str | None = None,
+    custom_metadata: dict[str, Any] | None = None,
 ) -> Node:
     clean_name = validate_node_name(name)
     secret_type = session.get(SecretType, secret_type_id)
@@ -192,6 +198,7 @@ def create_secret(
         raise NotFoundError("Secret type not found")
 
     cleaned_payload = validate_secret_payload(secret_type.schema_spec, raw_payload)
+    clean_custom_meta = validate_custom_metadata(custom_metadata)
 
     node_id = uuid.uuid4()
     label = node_uuid_to_ltree_label(node_id)
@@ -239,6 +246,7 @@ def create_secret(
         secret_type_id=secret_type.id,
         current_version=1,
         non_sensitive_meta=meta,
+        custom_metadata=clean_custom_meta,
         expires_at=effective_expires_at,
     )
     clean_note = change_note.strip()[:500] if change_note and change_note.strip() else None
@@ -268,6 +276,8 @@ def update_secret_value(
     update_expiry: bool = False,
     clear_expiry: bool = False,
     change_note: str | None = None,
+    custom_metadata: dict[str, Any] | None = None,
+    update_metadata: bool = False,
 ) -> SecretVersion:
     node = session.scalar(
         select(Node)
@@ -310,6 +320,7 @@ def update_secret_value(
                         merged_payload[fid] = prev_payload[fid]
 
     cleaned_payload = validate_secret_payload(secret_type.schema_spec, merged_payload)
+    clean_custom_meta = validate_custom_metadata(custom_metadata) if update_metadata else None
     next_version = node.secret.current_version + 1
 
     blob = crypto.encrypt_secret(
@@ -334,6 +345,8 @@ def update_secret_value(
     )
     node.secret.current_version = next_version
     node.secret.non_sensitive_meta = meta
+    if update_metadata and clean_custom_meta is not None:
+        node.secret.custom_metadata = clean_custom_meta
     if clear_expiry:
         node.secret.expires_at = None
     elif update_expiry and expires_at is not None:
@@ -368,6 +381,32 @@ def update_secret_expiry(
 
     previous = node.secret.expires_at
     node.secret.expires_at = expires_at
+    node.updated_at = datetime.now(timezone.utc)
+    session.flush()
+    return node, previous
+
+
+def update_secret_metadata(
+    session: Session,
+    *,
+    node_id: uuid.UUID,
+    custom_metadata: dict[str, Any] | None,
+) -> tuple[Node, dict[str, str]]:
+    """Update a secret's custom KV metadata labels in-place without creating a new encrypted version."""
+    node = session.scalar(
+        select(Node)
+        .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+        .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
+    )
+    if not node or not node.secret:
+        raise NotFoundError("Secret not found")
+
+    if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+        raise PermissionDeniedError("Not permitted to update this secret")
+
+    clean_meta = validate_custom_metadata(custom_metadata)
+    previous = dict(node.secret.custom_metadata or {})
+    node.secret.custom_metadata = clean_meta
     node.updated_at = datetime.now(timezone.utc)
     session.flush()
     return node, previous
@@ -478,11 +517,11 @@ def diff_secret_versions(
             status = "unchanged"
 
         if is_secret and not reveal_secrets:
-            old_display = "••••••••" if in_old else "—"
-            new_display = "••••••••" if in_new else "—"
+            old_display = "••••••••" if in_old else "-"
+            new_display = "••••••••" if in_new else "-"
         else:
-            old_display = old_raw if in_old else "—"
-            new_display = new_raw if in_new else "—"
+            old_display = old_raw if in_old else "-"
+            new_display = new_raw if in_new else "-"
 
         rows.append(
             {
@@ -542,37 +581,72 @@ def search_vault(
     caller_groups: list[str],
     limit: int = 20,
 ) -> dict[str, list[dict[str, Any]]]:
-    """RLS-enforced global search across secrets (including non-sensitive metadata), directories, roles, and groups."""
+    """RLS-enforced global search across secrets (metadata labels + non-sensitive metadata), directories, roles, and groups."""
     q = query.strip()
     if not q:
         return {"secrets": [], "directories": [], "roles": [], "groups": []}
-    pat = f"%{q}%"
 
-    # 1. Active Secrets (name, full_path, secret type, or non-sensitive metadata JSONB)
+    label_tokens, text_tokens = parse_search_tokens(q)
+
+    # 1. Active Secrets (multi-token AND across label selectors and free-text terms)
+    sec_conditions = [
+        Node.node_type == "secret",
+        Node.deleted_at.is_(None),
+    ]
+    for lk, lv in label_tokens:
+        if lv == "":
+            sec_conditions.append(Secret.custom_metadata.has_key(lk))
+        else:
+            sec_conditions.append(
+                or_(
+                    Secret.custom_metadata.contains({lk: lv}),
+                    Secret.custom_metadata[lk].astext.ilike(f"%{lv}%"),
+                )
+            )
+    for tok in text_tokens:
+        tok_pat = f"%{tok}%"
+        sec_conditions.append(
+            or_(
+                Node.name.ilike(tok_pat),
+                Node.full_path.ilike(tok_pat),
+                SecretType.name.ilike(tok_pat),
+                SecretType.display_name.ilike(tok_pat),
+                cast(Secret.non_sensitive_meta, String).ilike(tok_pat),
+                cast(Secret.custom_metadata, String).ilike(tok_pat),
+            )
+        )
+
     sec_rows = session.execute(
         select(Node, Secret, SecretType)
         .join(Secret, Secret.node_id == Node.id)
         .join(SecretType, SecretType.id == Secret.secret_type_id)
-        .where(
-            Node.node_type == "secret",
-            Node.deleted_at.is_(None),
-            or_(
-                Node.name.ilike(pat),
-                Node.full_path.ilike(pat),
-                SecretType.name.ilike(pat),
-                SecretType.display_name.ilike(pat),
-                cast(Secret.non_sensitive_meta, String).ilike(pat),
-            ),
-        )
+        .where(and_(*sec_conditions))
         .order_by(Node.full_path.asc())
         .limit(limit)
     ).all()
 
     secrets_out: list[dict[str, Any]] = []
+    q_lower = q.lower()
     for n, sec, st in sec_rows:
         meta_hints: list[str] = []
+        custom_meta = sec.custom_metadata or {}
+        # Prioritize labels matching the query or present on the secret
+        matched_labels: list[str] = []
+        other_labels: list[str] = []
+        label_query_keys = {lk for lk, _ in label_tokens}
+        for lk, lv in sorted(custom_meta.items()):
+            chip = format_label_chip(lk, lv)
+            if lk in label_query_keys or any(t.lower() in chip.lower() for t in text_tokens):
+                matched_labels.append(chip)
+            else:
+                other_labels.append(chip)
+        for chip in (matched_labels + other_labels)[:2]:
+            meta_hints.append(chip)
+
         meta = sec.non_sensitive_meta or {}
         for key in ("subject_cn", "field_username", "field_host", "fingerprint_sha256"):
+            if len(meta_hints) >= 3:
+                break
             val = meta.get(key)
             if val:
                 meta_hints.append(str(val))
@@ -582,9 +656,21 @@ def search_vault(
                 "name": n.name,
                 "path": n.full_path,
                 "secret_type": st.display_name,
-                "hint": " · ".join(meta_hints[:2]),
+                "labels": custom_meta,
+                "hint": " · ".join(meta_hints[:3]),
             }
         )
+
+    # Directories, Roles, and Groups are only searched when the query is not label-scoped
+    if label_tokens:
+        return {
+            "secrets": secrets_out,
+            "directories": [],
+            "roles": [],
+            "groups": [],
+        }
+
+    pat = f"%{q}%"
 
     # 2. Active Directories
     dir_rows = session.scalars(
@@ -615,7 +701,6 @@ def search_vault(
 
     # 4. OIDC Groups (caller's own groups + synced groups if permitted to manage bindings)
     groups_set: set[str] = set()
-    q_lower = q.lower()
     for gname in caller_groups:
         if q_lower in gname.lower():
             groups_set.add(gname)

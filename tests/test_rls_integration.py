@@ -1200,3 +1200,611 @@ def test_review_fixes_and_new_features(pg_app):
     assert r.status_code == 302
     with rls_session(sf, ADMIN_CTX) as session:
         assert session.get(Node, sec_id) is None
+
+
+def test_secret_custom_metadata_end_to_end_rls_yaml_search_and_eso(pg_app):
+    """Verify secret KV metadata across RLS, in-place UI/modal updates, version rotation/restore,
+    Secret CRD YAML round-trip, multi-token Cmd+K search, and ESO webhook selector filtering."""
+    import json
+    import yaml
+    from corvus.crd.engine import apply_secret_yaml, export_secret_redacted_yaml
+    from corvus.db.models import Secret
+    from corvus.secrets.service import (
+        CorvusError,
+        restore_secret_version,
+        search_vault,
+        update_secret_metadata,
+    )
+
+    sf = pg_app.extensions["corvus_session_factory"]
+    crypto = pg_app.extensions["corvus_crypto"]
+    client = pg_app.test_client()
+    admin_headers = _proxy_headers("admin@corvus.local", "admins")
+    meta_headers = _proxy_headers("meta@corvus.local", "metadata-only")
+    stranger_headers = _proxy_headers("stranger@corvus.local", "none")
+
+    full_token, prefix, token_hash = generate_machine_token()
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        prod_dir = create_directory(session, name="prod", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        secret_dir = create_directory(session, name="restricted", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        text_type = session.scalar(select(SecretType).where(SecretType.name == "text"))
+        assert text_type is not None
+
+        s_pay = create_secret(
+            session,
+            crypto,
+            name="payments-db",
+            parent_id=prod_dir.id,
+            secret_type_id=text_type.id,
+            raw_payload={"content": "pay-secret-v1"},
+            created_by=ADMIN_CTX.subject_id,
+            custom_metadata={"env": "prod", "team": "payments", "pci-dss": ""},
+        )
+        s_web = create_secret(
+            session,
+            crypto,
+            name="web-token",
+            parent_id=prod_dir.id,
+            secret_type_id=text_type.id,
+            raw_payload={"content": "web-secret-v1"},
+            created_by=ADMIN_CTX.subject_id,
+            custom_metadata={"env": "prod", "team": "frontend"},
+        )
+        s_hidden = create_secret(
+            session,
+            crypto,
+            name="vault-master",
+            parent_id=secret_dir.id,
+            secret_type_id=text_type.id,
+            raw_payload={"content": "top-secret"},
+            created_by=ADMIN_CTX.subject_id,
+            custom_metadata={"env": "prod", "team": "payments"},
+        )
+
+        # Grant metadata-only viewer ONLY on /prod (no read_secret_value, no update)
+        create_or_update_role_binding(
+            session,
+            name="meta-prod-viewer",
+            role_name="secret-metadata-viewer",
+            scope_node_id=prod_dir.id,
+            subjects=[{"kind": "Group", "name": "metadata-only"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+        # MachineAccount bound ONLY to /prod with eso-reader
+        ma = MachineAccount(
+            name="eso-label-worker",
+            description="label test",
+            token_prefix=prefix,
+            token_hash=token_hash,
+            enabled=True,
+            created_by=ADMIN_CTX.subject_id,
+        )
+        session.add(ma)
+        session.flush()
+        create_or_update_role_binding(
+            session,
+            name="eso-prod-labels",
+            role_name="eso-reader",
+            scope_node_id=prod_dir.id,
+            subjects=[{"kind": "MachineAccount", "name": "eso-label-worker"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        s_pay_id = s_pay.id
+        s_web_id = s_web.id
+        s_hidden_id = s_hidden.id
+
+    # 1. RLS visibility: META_CTX sees custom_metadata on /prod without read_secret_value, cannot see /restricted
+    with rls_session(sf, META_CTX) as session:
+        sec_pay = session.get(Secret, s_pay_id)
+        assert sec_pay is not None
+        assert sec_pay.custom_metadata == {"env": "prod", "pci-dss": "", "team": "payments"}
+        assert session.get(Secret, s_hidden_id) is None
+
+        # Cannot update metadata without secrets:update
+        with pytest.raises(PermissionDeniedError):
+            update_secret_metadata(session, node_id=s_pay_id, custom_metadata={"env": "dev"})
+
+    # 2. Web UI: detail page renders labels for metadata-only user & in-place POST /metadata updates without version bump
+    meta_detail = client.get(f"/nodes/{s_pay_id}", headers=meta_headers)
+    assert meta_detail.status_code == 200
+    meta_html = meta_detail.get_data(as_text=True)
+    assert 'data-label-search="env=prod"' in meta_html
+    assert 'data-label-search="pci-dss="' in meta_html
+
+    admin_detail = client.get(f"/nodes/{s_pay_id}", headers=admin_headers)
+    assert admin_detail.status_code == 200
+    csrf = _extract_csrf(admin_detail.get_data(as_text=True))
+
+    # Metadata-only user blocked from POST /secrets/<id>/metadata
+    meta_csrf = _extract_csrf(meta_html)
+    denied_resp = client.post(
+        f"/secrets/{s_pay_id}/metadata",
+        data={
+            "_csrf_token": meta_csrf,
+            "custom_metadata_json": json.dumps([{"key": "env", "value": "hacked"}]),
+        },
+        headers={**meta_headers, "X-CSRFToken": meta_csrf, "HX-Request": "true"},
+    )
+    assert denied_resp.status_code == 403
+
+    # Admin updates labels in-place: version stays v1, full KV diff logged in audit_logs
+    upd_resp = client.post(
+        f"/secrets/{s_pay_id}/metadata",
+        data={
+            "_csrf_token": csrf,
+            "custom_metadata_json": json.dumps(
+                [
+                    {"key": "env", "value": "prod"},
+                    {"key": "team", "value": "checkout"},
+                    {"key": "corvus.io/tier", "value": "critical"},
+                    {"key": "pci-dss", "value": ""},
+                ]
+            ),
+        },
+        headers=admin_headers,
+    )
+    assert upd_resp.status_code == 302
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        sec_pay = session.get(Secret, s_pay_id)
+        assert sec_pay is not None
+        assert sec_pay.current_version == 1
+        assert sec_pay.custom_metadata == {
+            "corvus.io/tier": "critical",
+            "env": "prod",
+            "pci-dss": "",
+            "team": "checkout",
+        }
+        audit_row = session.scalar(
+            select(AuditLog)
+            .where(AuditLog.action == "update_metadata", AuditLog.resource_id == str(s_pay_id))
+            .order_by(AuditLog.id.desc())
+        )
+        assert audit_row is not None
+        assert audit_row.details["added"] == {"corvus.io/tier": "critical"}
+        assert audit_row.details["updated"] == {"team": {"old": "payments", "new": "checkout"}}
+        assert audit_row.details["removed"] == {}
+
+    # 3. Rotating secret value & restoring older version preserves custom_metadata
+    with rls_session(sf, ADMIN_CTX) as session:
+        sv2 = update_secret_value(
+            session,
+            crypto,
+            node_id=s_pay_id,
+            raw_payload={"content": "pay-secret-v2"},
+            updated_by=ADMIN_CTX.subject_id,
+        )
+        assert sv2.version == 2
+        assert session.get(Secret, s_pay_id).custom_metadata["team"] == "checkout"
+
+        sv3 = restore_secret_version(
+            session,
+            crypto,
+            node_id=s_pay_id,
+            source_version=1,
+            updated_by=ADMIN_CTX.subject_id,
+        )
+        assert sv3.version == 3
+        assert session.get(Secret, s_pay_id).custom_metadata["corvus.io/tier"] == "critical"
+
+    # 4. Secret CRD YAML round-trip: export includes metadata.labels, omit preserves, {} clears, invalid fails
+    with rls_session(sf, ADMIN_CTX) as session:
+        node_pay = session.get(Node, s_pay_id)
+        exported = export_secret_redacted_yaml(node_pay, node_pay.secret)
+        parsed_doc = yaml.safe_load(exported)
+        assert parsed_doc["metadata"]["labels"] == {
+            "corvus.io/tier": "critical",
+            "env": "prod",
+            "pci-dss": "",
+            "team": "checkout",
+        }
+
+        # Omitting metadata.labels preserves existing labels
+        doc_omit = yaml.safe_load(exported)
+        del doc_omit["metadata"]["labels"]
+        sum_omit = apply_secret_yaml(
+            session, crypto, node_id=s_pay_id, yaml_text=yaml.safe_dump(doc_omit), actor_id=ADMIN_CTX.subject_id
+        )
+        assert sum_omit.metadata_changed is False
+        assert session.get(Secret, s_pay_id).custom_metadata["team"] == "checkout"
+
+        # Editing labels only updates in-place (no new version!)
+        doc_edit = yaml.safe_load(exported)
+        doc_edit["metadata"]["labels"]["owner"] = "sre"
+        del doc_edit["metadata"]["labels"]["corvus.io/tier"]
+        dry_sum = apply_secret_yaml(
+            session,
+            crypto,
+            node_id=s_pay_id,
+            yaml_text=yaml.safe_dump(doc_edit),
+            actor_id=ADMIN_CTX.subject_id,
+            dry_run=True,
+        )
+        assert dry_sum.metadata_changed is True
+        assert dry_sum.new_version is None
+        assert dry_sum.metadata_diff["added"] == {"owner": "sre"}
+        assert dry_sum.metadata_diff["removed"] == {"corvus.io/tier": "critical"}
+        # Dry run did not persist
+        assert "owner" not in session.get(Secret, s_pay_id).custom_metadata
+
+        apply_sum = apply_secret_yaml(
+            session,
+            crypto,
+            node_id=s_pay_id,
+            yaml_text=yaml.safe_dump(doc_edit),
+            actor_id=ADMIN_CTX.subject_id,
+            dry_run=False,
+        )
+        assert apply_sum.metadata_changed is True
+        assert apply_sum.new_version is None
+        assert session.get(Secret, s_pay_id).current_version == 3
+        assert session.get(Secret, s_pay_id).custom_metadata["owner"] == "sre"
+
+        # Invalid K8s label rejected
+        doc_bad = yaml.safe_load(exported)
+        doc_bad["metadata"]["labels"]["bad key"] = "invalid space"
+        with pytest.raises(CorvusError):
+            apply_secret_yaml(
+                session, crypto, node_id=s_pay_id, yaml_text=yaml.safe_dump(doc_bad), actor_id=ADMIN_CTX.subject_id
+            )
+
+        # Explicit empty labels clears all labels on s_web
+        node_web = session.get(Node, s_web_id)
+        doc_clear = yaml.safe_load(export_secret_redacted_yaml(node_web, node_web.secret))
+        doc_clear["metadata"]["labels"] = {}
+        clear_sum = apply_secret_yaml(
+            session, crypto, node_id=s_web_id, yaml_text=yaml.safe_dump(doc_clear), actor_id=ADMIN_CTX.subject_id
+        )
+        assert clear_sum.metadata_changed is True
+        assert session.get(Secret, s_web_id).custom_metadata == {}
+        # Restore s_web labels for search/ESO tests
+        update_secret_metadata(session, node_id=s_web_id, custom_metadata={"env": "prod", "team": "frontend"})
+
+    # 5. Multi-token Cmd+K search respects RLS and matches labels + text
+    r_meta = client.get("/api/search?q=env=prod+team=checkout", headers=meta_headers)
+    assert r_meta.status_code == 200
+    data_meta = r_meta.get_json()
+    assert [s["path"] for s in data_meta["secrets"]] == ["/prod/payments-db"]
+    assert data_meta["directories"] == []
+
+    # Marker label search (pci-dss=)
+    r_marker = client.get("/api/search?q=pci-dss=", headers=meta_headers)
+    assert [s["path"] for s in r_marker.get_json()["secrets"]] == ["/prod/payments-db"]
+
+    # Stranger sees zero results even with matching labels
+    r_stranger = client.get("/api/search?q=env=prod", headers=stranger_headers)
+    assert r_stranger.get_json()["secrets"] == []
+
+    # Admin sees /restricted/vault-master too when searching env=prod team=payments
+    with rls_session(sf, ADMIN_CTX) as session:
+        res_admin = search_vault(session, query="env=prod team=payments", caller_groups=["admins"])
+        assert [s["path"] for s in res_admin["secrets"]] == ["/restricted/vault-master"]
+
+    # 6. ESO Webhook: single response includes metadata.labels; prefix supports selector= filtering & returns labels
+    eso_headers = {"Authorization": f"Bearer {full_token}"}
+    single_resp = client.get("/api/v1/eso/webhook?path=/prod/payments-db", headers=eso_headers)
+    assert single_resp.status_code == 200
+    single_json = single_resp.get_json()
+    assert single_json["metadata"]["labels"] == {
+        "env": "prod",
+        "owner": "sre",
+        "pci-dss": "",
+        "team": "checkout",
+    }
+
+    # Prefix with exact KV selector
+    pref_resp = client.get("/api/v1/eso/webhook?prefix=/prod/&selector=env=prod,team=checkout", headers=eso_headers)
+    assert pref_resp.status_code == 200
+    pref_json = pref_resp.get_json()
+    assert pref_json["count"] == 1
+    assert pref_json["selector"] == "env=prod,team=checkout"
+    assert "/prod/payments-db" in pref_json["secrets"]
+    assert pref_json["secrets"]["/prod/payments-db"]["labels"]["owner"] == "sre"
+
+    # Prefix with key-exists selector & empty marker selector
+    pref_marker = client.get("/api/v1/eso/webhook?prefix=/prod/&selector=pci-dss=,owner", headers=eso_headers)
+    assert pref_marker.status_code == 200
+    assert list(pref_marker.get_json()["secrets"].keys()) == ["/prod/payments-db"]
+
+    # Prefix with env=prod returns both /prod secrets (never /restricted/vault-master!)
+    pref_all = client.get("/api/v1/eso/webhook?prefix=/prod/&selector=env=prod", headers=eso_headers)
+    assert pref_all.status_code == 200
+    assert sorted(pref_all.get_json()["secrets"].keys()) == ["/prod/payments-db", "/prod/web-token"]
+
+    # Malformed selector rejected with 400
+    bad_sel = client.get("/api/v1/eso/webhook?prefix=/prod/&selector=bad+key=val", headers=eso_headers)
+    assert bad_sel.status_code == 400
+
+
+def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
+    """Verify ESO Settings tab, 4-step Setup Wizard atomic provisioning, flat_data bulk sync,
+    anti-escalation enforcement, and caller-RLS-intersected Live Access Tester (zero plaintext)."""
+    import re
+    import yaml
+
+    sf = pg_app.extensions["corvus_session_factory"]
+    crypto = pg_app.extensions["corvus_crypto"]
+    client = pg_app.test_client()
+    admin_headers = _proxy_headers("admin@corvus.local", "admins")
+    dev_headers = _proxy_headers("dev@corvus.local", "developers")
+    ops_headers = _proxy_headers("ops@corvus.local", "eso-ops")
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        prod_dir = create_directory(session, name="prod", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        pay_dir = create_directory(session, name="payments", parent_id=prod_dir.id, created_by=ADMIN_CTX.subject_id)
+        secret_dir = create_directory(session, name="restricted", parent_id=None, created_by=ADMIN_CTX.subject_id)
+
+        acct_type = session.scalar(select(SecretType).where(SecretType.name == "account"))
+        text_type = session.scalar(select(SecretType).where(SecretType.name == "text"))
+        assert acct_type is not None and text_type is not None
+
+        s_db = create_secret(
+            session,
+            crypto,
+            name="db-primary",
+            parent_id=pay_dir.id,
+            secret_type_id=acct_type.id,
+            raw_payload={"username": "pay_svc", "password": "SUPER_SECRET_DB_PASSWORD_XYZ"},
+            created_by=ADMIN_CTX.subject_id,
+            custom_metadata={"env": "prod", "team": "payments"},
+        )
+        s_hidden = create_secret(
+            session,
+            crypto,
+            name="master-key",
+            parent_id=secret_dir.id,
+            secret_type_id=text_type.id,
+            raw_payload={"content": "RESTRICTED_MASTER_PLAINTEXT_999"},
+            created_by=ADMIN_CTX.subject_id,
+            custom_metadata={"env": "prod"},
+        )
+
+        # Grant developers read-only access on /prod/payments ONLY (no machineAccounts permission)
+        create_or_update_role_binding(
+            session,
+            name="dev-pay-viewer",
+            role_name="secret-viewer",
+            scope_node_id=pay_dir.id,
+            subjects=[{"kind": "Group", "name": "developers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+        # Create an eso-ops role that can list MachineAccounts and view /prod/payments,
+        # but CANNOT see /restricted (tests caller-RLS intersection in Live Access Tester!)
+        create_or_update_role(
+            session,
+            name="ma-viewer-only",
+            scope="cluster",
+            description="List machine accounts only",
+            rules=[{"apiGroups": ["corvus.io"], "resources": ["machineAccounts"], "verbs": ["list", "get"]}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="ops-ma-list",
+            role_name="ma-viewer-only",
+            scope_node_id=None,
+            subjects=[{"kind": "Group", "name": "eso-ops"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="ops-pay-viewer",
+            role_name="secret-viewer",
+            scope_node_id=pay_dir.id,
+            subjects=[{"kind": "Group", "name": "eso-ops"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+        prod_dir_id = prod_dir.id
+        secret_dir_id = secret_dir.id
+        s_db_id = s_db.id
+
+    # 1. Settings -> External Secrets tab renders for admins & developers; deep-links activate tab
+    r_dev = client.get(f"/settings?eso_secret={s_db_id}", headers=dev_headers)
+    assert r_dev.status_code == 200
+    dev_html = r_dev.get_data(as_text=True)
+    assert 'data-initial-tab="eso"' in dev_html
+    assert "External Secrets setup wizard" in dev_html
+    assert "Manifest generator only" in dev_html
+    dev_csrf = _extract_csrf(dev_html)
+
+    # Developer without machineAccounts:create is blocked (403) from creating a MachineAccount
+    r_dev_deny = client.post(
+        "/settings/eso/wizard/provision",
+        data={
+            "_csrf_token": dev_csrf,
+            "identity_mode": "create",
+            "new_ma_name": "rogue-eso",
+            "store_kind": "SecretStore",
+            "sync_mode": "single_data",
+            "secret_id": str(s_db_id),
+        },
+        headers={**dev_headers, "X-CSRFToken": dev_csrf, "HX-Request": "true"},
+    )
+    assert r_dev_deny.status_code == 403
+
+    # Developer CAN use manifest_only mode to generate valid ESO v1 ExternalSecret YAML
+    r_dev_ok = client.post(
+        "/settings/eso/wizard/provision",
+        data={
+            "_csrf_token": dev_csrf,
+            "identity_mode": "manifest_only",
+            "store_kind": "SecretStore",
+            "api_version": "external-secrets.io/v1",
+            "store_name": "corvus-webhook",
+            "namespace": "payments",
+            "sync_mode": "single_data",
+            "secret_id": str(s_db_id),
+        },
+        headers={**dev_headers, "X-CSRFToken": dev_csrf, "HX-Request": "true"},
+    )
+    assert r_dev_ok.status_code == 200
+    dev_out = r_dev_ok.get_data(as_text=True)
+    assert "external-secrets.io/v1" in dev_out
+    assert "SUPER_SECRET_DB_PASSWORD_XYZ" not in dev_out
+
+    # 2. Admin provisions MachineAccount + binds /prod & /restricted atomically via Setup Wizard
+    r_admin = client.get(f"/settings?eso_dir={prod_dir_id}", headers=admin_headers)
+    assert r_admin.status_code == 200
+    admin_csrf = _extract_csrf(r_admin.get_data(as_text=True))
+
+    r_prov = client.post(
+        "/settings/eso/wizard/provision",
+        data={
+            "_csrf_token": admin_csrf,
+            "identity_mode": "create",
+            "new_ma_name": "eso-k8s-prod",
+            "new_ma_description": "Prod cluster ESO",
+            "new_ma_expires_days": "90",
+            "role_name": "eso-reader",
+            "scope_dir_ids": [str(prod_dir_id), str(secret_dir_id)],
+            "store_kind": "ClusterSecretStore",
+            "api_version": "external-secrets.io/v1",
+            "store_name": "corvus-prod-cluster",
+            "namespace": "payments",
+            "auth_secret_name": "corvus-eso-token",
+            "auth_secret_namespace": "external-secrets",
+            "allowed_namespaces": "payments, checkout",
+            "refresh_interval": "15m",
+            "sync_mode": "prefix_extract",
+            "prefix_dir_id": str(prod_dir_id),
+            "label_selector": "env=prod",
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_prov.status_code == 200
+    assert "no-store" in r_prov.headers.get("Cache-Control", "")
+    prov_html = r_prov.get_data(as_text=True)
+    assert "Created MachineAccount: eso-k8s-prod" in prov_html
+    assert "Include live token in YAML" in prov_html
+    assert "$.flat_data" in prov_html
+    assert "external-secrets.io/type: webhook" in prov_html
+    assert "Bearer {{ .auth.token }}" in prov_html
+
+    tok_match = re.search(r'<code id="eso-wizard-one-time-token">(corvus_ma_[^<]+)</code>', prov_html)
+    assert tok_match is not None, "One-time token not rendered in wizard output"
+    minted_token = tok_match.group(1)
+
+    # 3. Minted Bearer token immediately authenticates to /api/v1/eso/webhook and returns flat_data!
+    wh_resp = client.get(
+        "/api/v1/eso/webhook?prefix=/prod/&selector=env=prod",
+        headers={"Authorization": f"Bearer {minted_token}"},
+    )
+    assert wh_resp.status_code == 200
+    wh_json = wh_resp.get_json()
+    assert wh_json["count"] == 1
+    assert wh_json["flat_data"]["payments_db-primary.username"] == "pay_svc"
+    assert wh_json["flat_data"]["payments_db-primary.password"] == "SUPER_SECRET_DB_PASSWORD_XYZ"
+
+    # Re-running wizard with existing account on same dir skips duplicate binding idempotently
+    with rls_session(sf, ADMIN_CTX) as session:
+        ma = session.scalar(select(MachineAccount).where(MachineAccount.name == "eso-k8s-prod"))
+        assert ma is not None
+        ma_id = ma.id
+
+    r_idem = client.post(
+        "/settings/eso/wizard/provision",
+        data={
+            "_csrf_token": admin_csrf,
+            "identity_mode": "existing",
+            "existing_ma_id": str(ma_id),
+            "role_name": "eso-reader",
+            "scope_dir_ids": [str(prod_dir_id)],
+            "store_kind": "SecretStore",
+            "sync_mode": "single_extract",
+            "secret_id": str(s_db_id),
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_idem.status_code == 200
+    assert "Already bound: eso-reader on /prod" in r_idem.get_data(as_text=True)
+
+    # 4. Live Access Tester: verifies RLS without decrypting plaintext AND intersects with caller RLS!
+    r_test_admin = client.post(
+        "/settings/eso/test",
+        data={
+            "_csrf_token": admin_csrf,
+            "test_ma_id": str(ma_id),
+            "test_mode": "prefix",
+            "test_prefix": "/",
+            "test_selector": "env=prod",
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_test_admin.status_code == 200
+    admin_test_html = r_test_admin.get_data(as_text=True)
+    assert "HTTP 200 OK" in admin_test_html
+    assert "/prod/payments/db-primary" in admin_test_html
+    assert "/restricted/master-key" in admin_test_html
+    # Zero plaintext leakage!
+    assert "SUPER_SECRET_DB_PASSWORD_XYZ" not in admin_test_html
+    assert "RESTRICTED_MASTER_PLAINTEXT_999" not in admin_test_html
+
+    # Caller-RLS intersection: eso-ops can list MachineAccounts & view /prod/payments, NOT /restricted!
+    ops_settings = client.get("/settings#eso", headers=ops_headers)
+    assert ops_settings.status_code == 200
+    ops_csrf = _extract_csrf(ops_settings.get_data(as_text=True))
+
+    r_test_ops = client.post(
+        "/settings/eso/test",
+        data={
+            "_csrf_token": ops_csrf,
+            "test_ma_id": str(ma_id),
+            "test_mode": "prefix",
+            "test_prefix": "/",
+            "test_selector": "env=prod",
+        },
+        headers={**ops_headers, "X-CSRFToken": ops_csrf, "HX-Request": "true"},
+    )
+    assert r_test_ops.status_code == 200
+    ops_test_html = r_test_ops.get_data(as_text=True)
+    assert "/prod/payments/db-primary" in ops_test_html
+    assert "/restricted/master-key" not in ops_test_html
+    assert "1 additional secret(s) matched" in ops_test_html
+
+    # Out-of-scope path returns simulated HTTP 404 with remediation hint
+    r_test_404 = client.post(
+        "/settings/eso/test",
+        data={
+            "_csrf_token": admin_csrf,
+            "test_ma_id": str(ma_id),
+            "test_mode": "path",
+            "test_path": "/nonexistent/secret",
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_test_404.status_code == 200
+    assert "HTTP 404" in r_test_404.get_data(as_text=True)
+
+    # Malformed selector returns simulated HTTP 400
+    r_test_400 = client.post(
+        "/settings/eso/test",
+        data={
+            "_csrf_token": admin_csrf,
+            "test_ma_id": str(ma_id),
+            "test_mode": "prefix",
+            "test_prefix": "/prod/",
+            "test_selector": "bad key=val",
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_test_400.status_code == 200
+    assert "HTTP 400" in r_test_400.get_data(as_text=True)
+
+    # Disabled MachineAccount returns simulated HTTP 401
+    client.post(f"/machine-accounts/{ma_id}/toggle", data={"_csrf_token": admin_csrf}, headers=admin_headers)
+    r_test_401 = client.post(
+        "/settings/eso/test",
+        data={
+            "_csrf_token": admin_csrf,
+            "test_ma_id": str(ma_id),
+            "test_mode": "path",
+            "test_path": "/prod/payments/db-primary",
+        },
+        headers={**admin_headers, "X-CSRFToken": admin_csrf, "HX-Request": "true"},
+    )
+    assert r_test_401.status_code == 200
+    assert "HTTP 401" in r_test_401.get_data(as_text=True)

@@ -7,9 +7,9 @@
   <!-- PageHeader with Fairway-style GUI | YAML toggle -->
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">OIDC Groups &amp; Access</h1>
+      <h1 class="sg-heading text-xl font-semibold">Groups</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Groups and member rosters are automatically synced from OIDC (<code class="font-mono">oauth2-proxy</code>) and mapped to Kubernetes-style RoleBindings under PostgreSQL RLS.
+        Manage synced identity groups and directory access.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -132,7 +132,7 @@
                       <div class="font-mono text-[11px] text-base-content/60">{{ m.email or m.subject_id }}</div>
                     </td>
                     <td class="font-mono text-[11px] sg-tabular text-base-content/70 whitespace-nowrap">
-                      {{ m.last_seen_at.strftime('%Y-%m-%d %H:%M') if m.last_seen_at else '—' }}
+                      {{ m.last_seen_at.strftime('%Y-%m-%d %H:%M') if m.last_seen_at else '-' }}
                     </td>
                   </tr>
                   {% endfor %}
@@ -211,7 +211,7 @@
     </div>
     {% else %}
     <div class="card card-border bg-base-100 border-base-300 sg-grid-bg p-10 text-center">
-      <h2 class="sg-heading text-base font-semibold">No OIDC groups synced yet</h2>
+      <h2 class="sg-heading text-base font-semibold">No groups synced yet</h2>
       <p class="text-xs text-base-content/70 mt-1">Groups appear automatically as users authenticate through OIDC or when RoleBindings reference Group subjects.</p>
     </div>
     {% endif %}

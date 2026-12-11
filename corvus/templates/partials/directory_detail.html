@@ -47,13 +47,18 @@
         <span>New secret</span>
       </button>
       {% endif %}
-      {% if perms.update or perms.delete %}
       <details class="dropdown dropdown-end" data-action-menu>
         <summary class="btn btn-sm">
           <span>Actions</span>
           {{ icon('chevron-down', 14) }}
         </summary>
         <ul class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box z-30 mt-1 w-48 p-1 shadow-sm">
+          <li>
+            <a href="{{ url_for('web.settings_view', eso_dir=selected_node.id) }}#eso">
+              {{ icon('terminal', 14) }}
+              <span>Sync with ESO</span>
+            </a>
+          </li>
           {% if perms.update %}
           <li>
             <button type="button" data-dialog-id="modal-rename-dir" x-on:click="openById">
@@ -63,7 +68,7 @@
           </li>
           {% endif %}
           {% if perms.delete %}
-          <li class="{% if perms.update %}border-t border-base-300 mt-1 pt-1{% endif %}">
+          <li class="border-t border-base-300 mt-1 pt-1">
             <button type="button" class="text-error" data-dialog-id="modal-delete-dir" x-on:click="openById">
               {{ icon('trash', 14) }}
               <span>Delete directory</span>
@@ -72,7 +77,6 @@
           {% endif %}
         </ul>
       </details>
-      {% endif %}
     </div>
   </div>
 
@@ -84,11 +88,11 @@
     </div>
     <div class="flex items-center gap-1.5">
       <span class="text-base-content/60">Created</span>
-      <span class="font-mono sg-tabular">{{ selected_node.created_at.strftime('%Y-%m-%d %H:%M UTC') if selected_node.created_at else '—' }}</span>
+      <span class="font-mono sg-tabular">{{ selected_node.created_at.strftime('%Y-%m-%d %H:%M UTC') if selected_node.created_at else '-' }}</span>
     </div>
     <div class="flex items-center gap-1.5">
       <span class="text-base-content/60">Modified</span>
-      <span class="font-mono sg-tabular">{{ selected_node.updated_at.strftime('%Y-%m-%d %H:%M UTC') if selected_node.updated_at else '—' }}</span>
+      <span class="font-mono sg-tabular">{{ selected_node.updated_at.strftime('%Y-%m-%d %H:%M UTC') if selected_node.updated_at else '-' }}</span>
     </div>
     <div class="flex items-center gap-1.5">
       <span class="text-base-content/60">Last accessed</span>
@@ -132,23 +136,42 @@
           </thead>
           <tbody>
             {% for child in children %}
-            <tr class="hover:bg-base-200/50" data-filter-row="{{ child.name }} {{ child.node_type }} {{ child.secret.secret_type.display_name if child.secret else '' }}">
+            {% set child_labels = (child.secret.custom_metadata or {}) if (child.node_type == 'secret' and child.secret) else {} %}
+            <tr class="hover:bg-base-200/50" data-filter-row="{{ child.name }} {{ child.node_type }} {{ child.secret.secret_type.display_name if child.secret else '' }} {% for lk, lv in child_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}">
               <td>
-                <a
-                  href="{{ url_for('web.node_detail', node_id=child.id) }}"
-                  hx-get="{{ url_for('web.node_detail', node_id=child.id) }}"
-                  hx-target="#detail-pane"
-                  hx-push-url="true"
-                  data-tree-select-id="{{ child.id }}"
-                  class="flex items-center gap-2 font-medium hover:text-primary"
-                >
-                  {% if child.node_type == 'directory' %}
-                    {{ icon('folder', 15, 'text-primary') }}
-                  {% else %}
-                    {{ icon('key-round', 15, 'text-accent') }}
+                <div class="space-y-1">
+                  <a
+                    href="{{ url_for('web.node_detail', node_id=child.id) }}"
+                    hx-get="{{ url_for('web.node_detail', node_id=child.id) }}"
+                    hx-target="#detail-pane"
+                    hx-push-url="true"
+                    data-tree-select-id="{{ child.id }}"
+                    class="flex items-center gap-2 font-medium hover:text-primary"
+                  >
+                    {% if child.node_type == 'directory' %}
+                      {{ icon('folder', 15, 'text-primary') }}
+                    {% else %}
+                      {{ icon('key-round', 15, 'text-accent') }}
+                    {% endif %}
+                    <span class="font-mono text-xs">{{ child.name }}</span>
+                  </a>
+                  {% if child_labels %}
+                  <div class="flex flex-wrap items-center gap-1 pl-6">
+                    {% set sorted_labels = child_labels|dictsort %}
+                    {% for lk, lv in sorted_labels[:3] %}
+                    <button
+                      type="button"
+                      data-label-search="{{ lk }}={{ lv }}"
+                      title="Search vault for {{ lk }}={{ lv }}"
+                      class="badge badge-ghost badge-xs font-mono cursor-pointer hover:badge-primary transition-colors"
+                    >{{ lk }}{% if lv != '' %}={{ lv }}{% endif %}</button>
+                    {% endfor %}
+                    {% if sorted_labels|length > 3 %}
+                    <span class="badge badge-ghost badge-xs font-mono text-base-content/60">+{{ sorted_labels|length - 3 }}</span>
+                    {% endif %}
+                  </div>
                   {% endif %}
-                  <span class="font-mono text-xs">{{ child.name }}</span>
-                </a>
+                </div>
               </td>
               <td>
                 {% if child.node_type == 'directory' %}
@@ -167,14 +190,14 @@
                   {% elif child_exp.has_expiry %}
                     <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ child_exp.badge_label }}</span>
                   {% else %}
-                    <span class="text-xs text-base-content/40">—</span>
+                    <span class="text-xs text-base-content/40">-</span>
                   {% endif %}
                 {% else %}
-                  <span class="text-xs text-base-content/40">—</span>
+                  <span class="text-xs text-base-content/40">-</span>
                 {% endif %}
               </td>
               <td class="font-mono text-xs sg-tabular text-base-content/70">
-                {{ child.updated_at.strftime('%Y-%m-%d %H:%M') if child.updated_at else '—' }}
+                {{ child.updated_at.strftime('%Y-%m-%d %H:%M') if child.updated_at else '-' }}
               </td>
               <td class="font-mono text-xs sg-tabular text-base-content/70">
                 {{ child.last_accessed_at.strftime('%Y-%m-%d %H:%M') if child.last_accessed_at else 'Never' }}
@@ -408,6 +431,19 @@
         <label for="dir_secret_change_note" class="label text-xs">Initial version note (optional)</label>
         <input id="dir_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Initial database credentials" class="input input-sm w-full" />
       </fieldset>
+      <details class="border-t border-base-300 pt-3 group">
+        <summary class="flex items-center justify-between gap-2 text-xs font-medium cursor-pointer select-none text-base-content/85 hover:text-base-content">
+          <span class="inline-flex items-center gap-1.5">
+            {{ icon('tag', 13, 'text-base-content/65') }}
+            <span>Metadata labels (optional)</span>
+          </span>
+          <span class="text-[11px] text-base-content/55 group-open:hidden">Expand</span>
+        </summary>
+        <div class="mt-2.5">
+          {% set initial_metadata = {} %}
+          {% include 'partials/metadata_kv_editor.html' %}
+        </div>
+      </details>
       <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label for="new_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>

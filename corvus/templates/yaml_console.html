@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% from 'macros/icons.html' import icon %}
-{% block title %}CRD YAML Console{% endblock %}
+{% block title %}YAML configuration{% endblock %}
 
 {% block content %}
 <div class="w-full p-4 lg:p-6 space-y-6">
   <div class="pb-3 border-b border-base-300">
-    <h1 class="sg-heading text-xl font-semibold">Kubernetes CRD-style YAML configuration</h1>
+    <h1 class="sg-heading text-xl font-semibold">YAML configuration</h1>
     <p class="text-xs text-base-content/70 mt-0.5">
-      Declaratively dry-run, apply, or export <code class="font-mono">corvus.io/v1alpha1</code> resources (ClusterRole, Role, ClusterRoleBinding, RoleBinding, SecretType, Directory, MachineAccount). Plaintext secret values are never included in YAML.
+      Validate, apply, or export declarative configuration. Secret values are never included.
     </p>
   </div>
 
@@ -45,13 +45,13 @@
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
       <div class="flex items-center justify-between">
-        <h2 class="sg-heading text-sm font-semibold">Apply CRD YAML</h2>
+        <h2 class="sg-heading text-sm font-semibold">Apply YAML</h2>
         <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
       </div>
       <div id="yaml-console-feedback" data-yaml-feedback="1"></div>
       <textarea
         name="yaml_text"
-        aria-label="Kubernetes CRD YAML configuration"
+        aria-label="YAML configuration"
         data-yaml-editor
         data-yaml-height="tall"
         rows="28"
@@ -68,7 +68,7 @@
     <!-- Right: Current Export (Read-only CodeMirror 6 YAML Editor) -->
     <div class="card card-border bg-base-100 border-base-300 p-4 space-y-3" x-data="copyWidget">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">Exported configuration YAML</h2>
+        <h2 class="sg-heading text-sm font-semibold">Exported YAML</h2>
         <div class="flex items-center gap-1.5">
           <button type="button" class="btn btn-xs" data-copy-target="exported-crd-yaml" x-on:click="copyFromTarget">
             {{ icon('copy', 13) }}
@@ -83,7 +83,7 @@
       </div>
       <textarea
         id="exported-crd-yaml"
-        aria-label="Exported Kubernetes CRD YAML configuration"
+        aria-label="Exported YAML configuration"
         data-yaml-editor
         data-yaml-height="tall"
         readonly

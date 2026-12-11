@@ -8,7 +8,7 @@
 <div role="alert" class="alert alert-soft alert-success py-2 text-xs flex flex-col items-start gap-1">
   <div class="flex items-center gap-1.5 font-semibold">
     {{ icon('check', 14) }}
-    <span>Dry run passed — {{ results|length }} resource(s) validated (no changes committed):</span>
+    <span>Dry run passed: {{ results|length }} resource(s) validated (no changes committed):</span>
   </div>
   <ul class="pl-5 space-y-0.5 font-mono text-[11px]">
     {% for r in results %}

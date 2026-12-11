@@ -111,6 +111,9 @@ class Secret(Base):
     )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     non_sensitive_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    custom_metadata: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     node: Mapped[Node] = relationship("Node", back_populates="secret")
@@ -127,6 +130,11 @@ class Secret(Base):
             "ix_secrets_expires_at",
             "expires_at",
             postgresql_where=(expires_at.is_not(None)),
+        ),
+        Index(
+            "ix_secrets_custom_metadata_gin",
+            "custom_metadata",
+            postgresql_using="gin",
         ),
     )
 

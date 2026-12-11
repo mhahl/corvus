@@ -1,0 +1,608 @@
+{% from 'macros/icons.html' import icon %}
+
+<!-- Unified Primer ESO Metric Strip -->
+<div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-base-300">
+    <div class="px-4 py-3">
+      <div class="text-xs text-base-content/60">Active machine accounts</div>
+      <div class="flex items-center gap-2 mt-0.5">
+        {% if eso_ctx.perms.can_view_ma %}
+        <span class="text-xl font-semibold font-mono sg-tabular">{{ eso_ctx.active_ma_count }}</span>
+        <span class="text-xs text-base-content/60 font-mono">/ {{ eso_ctx.total_ma_count }} total</span>
+        {% else %}
+        <span class="badge badge-ghost badge-xs">Manifest mode</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="px-4 py-3">
+      <div class="text-xs text-base-content/60">Scoped ESO bindings</div>
+      <div class="flex items-center gap-2 mt-0.5">
+        {% if eso_ctx.perms.can_view_ma %}
+        <span class="text-xl font-semibold font-mono sg-tabular">{{ eso_ctx.bound_scopes_count }}</span>
+        <span class="badge badge-soft badge-accent badge-xs font-mono">read_secret_value</span>
+        {% else %}
+        <span class="text-sm font-mono text-base-content/60">{{ eso_ctx.dirs|length }} dir(s) visible</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="px-4 py-3">
+      <div class="text-xs text-base-content/60">ESO Webhook provider</div>
+      <div class="flex items-center gap-1.5 mt-1">
+        <span class="badge badge-soft badge-primary badge-xs font-mono">external-secrets.io/v1</span>
+        <span class="badge badge-ghost badge-xs font-mono">Bearer</span>
+      </div>
+    </div>
+    <div class="px-4 py-3 flex items-center justify-between gap-2" x-data="copyWidget">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs text-base-content/60">Webhook endpoint</div>
+        <div id="eso-tab-webhook-url" class="font-mono text-xs truncate mt-0.5" title="{{ eso_ctx.base_url }}/api/v1/eso/webhook">
+          {{ eso_ctx.base_url }}/api/v1/eso/webhook
+        </div>
+      </div>
+      <button type="button" class="btn btn-xs shrink-0" data-copy-target="eso-tab-webhook-url" x-on:click="copyFromTarget">
+        {{ icon('copy', 12) }}
+        <span x-show="notCopied">Copy</span>
+        <span x-show="copied" x-cloak>Copied</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Split Workspace: 8-col 4-Step Setup Wizard | 4-col Sticky Access Tester & Quick Reference -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+  <!-- Left: 4-Step Interactive ESO Setup Wizard -->
+  <section
+    id="eso-setup-wizard-card"
+    class="xl:col-span-8 card card-border bg-base-100 border-base-300 overflow-hidden"
+    x-data="esoWizard"
+    data-init-identity-mode="{{ eso_ctx.prefill.identity_mode }}"
+    data-init-ma-id="{{ eso_ctx.prefill.ma_id }}"
+    data-init-sync-mode="{{ eso_ctx.prefill.sync_mode }}"
+  >
+    <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        {{ icon('wand', 15, 'text-primary') }}
+        <h2 class="sg-heading text-sm font-semibold">External Secrets setup wizard</h2>
+      </div>
+      <span class="text-[11px] text-base-content/60">Provision account, bind <code class="font-mono">eso-reader</code>, and export YAML</span>
+    </div>
+
+    <!-- Step Indicator -->
+    <div class="px-4 pt-4 pb-3 border-b border-base-300 bg-base-200/30">
+      <ul class="steps steps-horizontal w-full text-xs">
+        <li class="step cursor-pointer" x-bind:class="step1Class" x-on:click="goStep1">Identity</li>
+        <li class="step cursor-pointer" x-bind:class="step2Class" x-on:click="goStep2">Scope</li>
+        <li class="step cursor-pointer" x-bind:class="step3Class" x-on:click="goStep3">Store &amp; sync</li>
+        <li class="step cursor-pointer" x-bind:class="step4Class" x-on:click="goStep4">Manifests</li>
+      </ul>
+    </div>
+
+    <form
+      hx-post="{{ url_for('web.eso_wizard_provision_route') }}"
+      hx-target="#eso-wizard-result"
+      hx-swap="innerHTML"
+      class="p-4 space-y-5"
+    >
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+
+      <!-- Step 1: Identity (MachineAccount) -->
+      <div x-show="isStep1" class="space-y-4">
+        <div>
+          <h3 class="sg-heading text-sm font-semibold">Step 1 · Machine account</h3>
+          <p class="text-xs text-base-content/70 mt-0.5">
+            Select or create a machine account for webhook authentication.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          {% if eso_ctx.perms.can_create_ma %}
+          <label class="card card-border border-base-300 p-3 cursor-pointer hover:border-primary/60 flex items-start gap-2.5">
+            <input type="radio" name="identity_mode" value="create" x-model="identityMode" class="radio radio-xs radio-primary mt-0.5" />
+            <div>
+              <div class="font-semibold">Create new account</div>
+              <div class="text-[11px] text-base-content/65 mt-0.5">Mint a dedicated token &amp; bind directories in one step.</div>
+            </div>
+          </label>
+          {% endif %}
+          {% if eso_ctx.perms.can_view_ma and eso_ctx.integrations %}
+          <label class="card card-border border-base-300 p-3 cursor-pointer hover:border-primary/60 flex items-start gap-2.5">
+            <input type="radio" name="identity_mode" value="existing" x-model="identityMode" class="radio radio-xs radio-primary mt-0.5" />
+            <div>
+              <div class="font-semibold">Use existing account</div>
+              <div class="text-[11px] text-base-content/65 mt-0.5">Reuse a MachineAccount, add bindings, &amp; generate YAML.</div>
+            </div>
+          </label>
+          {% endif %}
+          <label class="card card-border border-base-300 p-3 cursor-pointer hover:border-primary/60 flex items-start gap-2.5">
+            <input type="radio" name="identity_mode" value="manifest_only" x-model="identityMode" class="radio radio-xs radio-primary mt-0.5" />
+            <div>
+              <div class="font-semibold">Manifest generator only</div>
+              <div class="text-[11px] text-base-content/65 mt-0.5">Export K8s YAML without modifying Corvus RBAC or tokens.</div>
+            </div>
+          </label>
+        </div>
+
+        {% if eso_ctx.perms.can_create_ma %}
+        <div x-show="isCreateMa" class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-box bg-base-200/40 border border-base-300">
+          <fieldset class="fieldset">
+            <label for="eso_new_ma_name" class="label text-xs">MachineAccount name</label>
+            <input id="eso_new_ma_name" name="new_ma_name" type="text" placeholder="eso-prod-cluster" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_new_ma_exp" class="label text-xs">Token expiration (days, blank = never)</label>
+            <input id="eso_new_ma_exp" name="new_ma_expires_days" type="number" min="1" placeholder="90" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset sm:col-span-2">
+            <label for="eso_new_ma_desc" class="label text-xs">Description</label>
+            <input id="eso_new_ma_desc" name="new_ma_description" type="text" placeholder="External Secrets Operator in production EKS cluster" class="input input-sm w-full" />
+          </fieldset>
+        </div>
+        {% endif %}
+
+        {% if eso_ctx.perms.can_view_ma and eso_ctx.integrations %}
+        <div x-show="isExistingMa" x-cloak class="p-3.5 rounded-box bg-base-200/40 border border-base-300 space-y-2">
+          <fieldset class="fieldset">
+            <label for="eso_existing_ma_id" class="label text-xs">Select MachineAccount</label>
+            <select id="eso_existing_ma_id" name="existing_ma_id" x-model="existingMaId" class="select select-sm w-full font-mono">
+              {% for item in eso_ctx.integrations %}
+              <option value="{{ item.account.id }}">
+                {{ item.account.name }}{% if not item.is_active %} (inactive){% endif %} · {{ item.bindings|length }} binding(s)
+              </option>
+              {% endfor %}
+            </select>
+          </fieldset>
+          <p class="text-[11px] text-base-content/60">
+            Corvus stores only an Argon2id hash of existing tokens, so manifests will use a placeholder unless you rotate the token on Machine Accounts.
+          </p>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- Step 2: Directory Scope & RBAC RoleBinding -->
+      <div x-show="isStep2" x-cloak class="space-y-4">
+        <div>
+          <h3 class="sg-heading text-sm font-semibold">Step 2 · Directory scope</h3>
+          <p class="text-xs text-base-content/70 mt-0.5">
+            Bindings inherit downward to all subdirectories and secrets.
+          </p>
+        </div>
+
+        {% if eso_ctx.perms.can_create_binding %}
+        <div class="space-y-3" x-show="isNotManifestOnly">
+          <fieldset class="fieldset max-w-sm">
+            <label for="eso_role_name" class="label text-xs">Role to bind</label>
+            <select id="eso_role_name" name="role_name" class="select select-sm w-full font-mono">
+              {% for r in eso_ctx.roles %}
+              <option value="{{ r.name }}" {% if r.name == 'eso-reader' %}selected{% endif %}>{{ r.name }} ({{ r.scope }})</option>
+              {% else %}
+              <option value="eso-reader">eso-reader (cluster)</option>
+              {% endfor %}
+            </select>
+          </fieldset>
+
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium">Directories to grant access (optional if already bound)</div>
+            {% if eso_ctx.dirs %}
+            <div class="max-h-56 overflow-y-auto rounded-box border border-base-300 divide-y divide-base-300 bg-base-200/30">
+              {% for d in eso_ctx.dirs %}
+              <label class="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-base-200/70 cursor-pointer">
+                <span class="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    name="scope_dir_ids"
+                    value="{{ d.id }}"
+                    {% if eso_ctx.prefill.dir_id == (d.id|string) %}checked{% endif %}
+                    class="checkbox checkbox-xs checkbox-primary"
+                  />
+                  {{ icon('folder', 14, 'text-primary') }}
+                  <span class="font-mono truncate">{{ d.full_path }}</span>
+                </span>
+                <span class="text-[11px] text-base-content/50 shrink-0">subtree</span>
+              </label>
+              {% endfor %}
+            </div>
+            {% else %}
+            <div class="p-3 rounded-box border border-dashed border-base-300 text-xs text-base-content/60">
+              No directories available yet. Create a directory in the Secrets Vault first to attach scoped RoleBindings.
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        <div x-show="isManifestOnly" x-cloak class="alert alert-soft text-xs py-2.5">
+          <span>Manifest-only mode selected. No bindings will be created. Proceed to Step 3 to configure manifests.</span>
+        </div>
+        {% else %}
+        <div class="alert alert-soft text-xs py-2.5">
+          <span>Your current role does not include <code class="font-mono">roleBindings:create</code>. An administrator can bind <code class="font-mono">eso-reader</code> to your target directory while you generate manifests in Step 3.</span>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- Step 3: Kubernetes Store & Sync Target -->
+      <div x-show="isStep3" x-cloak class="space-y-4">
+        <div>
+          <h3 class="sg-heading text-sm font-semibold">Step 3 · Store &amp; sync target</h3>
+          <p class="text-xs text-base-content/70 mt-0.5">
+            Configure how External Secrets Operator connects and maps secrets.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <fieldset class="fieldset">
+            <label for="eso_store_kind" class="label text-xs">Store kind</label>
+            <select id="eso_store_kind" name="store_kind" x-model="storeKind" x-on:change="onStoreKindChange" class="select select-sm w-full font-mono">
+              <option value="SecretStore">SecretStore (namespaced)</option>
+              <option value="ClusterSecretStore">ClusterSecretStore (cluster-wide)</option>
+            </select>
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_api_version" class="label text-xs">ESO API version</label>
+            <select id="eso_api_version" name="api_version" x-model="apiVersion" class="select select-sm w-full font-mono">
+              <option value="external-secrets.io/v1">external-secrets.io/v1 (recommended)</option>
+              <option value="external-secrets.io/v1beta1">external-secrets.io/v1beta1 (legacy)</option>
+            </select>
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_store_name" class="label text-xs">Store name</label>
+            <input id="eso_store_name" name="store_name" type="text" value="corvus-webhook" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_namespace" class="label text-xs">Target app namespace</label>
+            <input id="eso_namespace" name="namespace" type="text" value="default" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_auth_secret_name" class="label text-xs">Auth Secret name</label>
+            <input id="eso_auth_secret_name" name="auth_secret_name" type="text" value="corvus-eso-token" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_refresh_interval" class="label text-xs">Refresh interval</label>
+            <select id="eso_refresh_interval" name="refresh_interval" class="select select-sm w-full font-mono">
+              {% for ri in eso_ctx.refresh_intervals %}
+              <option value="{{ ri }}" {% if ri == '1h' %}selected{% endif %}>{{ ri }}</option>
+              {% endfor %}
+            </select>
+          </fieldset>
+        </div>
+
+        <!-- ClusterSecretStore-specific scoping -->
+        <div x-show="isClusterStore" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-box bg-base-200/40 border border-base-300">
+          <fieldset class="fieldset">
+            <label for="eso_auth_secret_ns" class="label text-xs">Auth Secret namespace</label>
+            <input id="eso_auth_secret_ns" name="auth_secret_namespace" type="text" x-model="authSecretNamespace" placeholder="external-secrets" class="input input-sm w-full font-mono" />
+            <p class="text-[11px] text-base-content/60">Required by ClusterSecretStore <code class="font-mono">secretRef.namespace</code>.</p>
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_allowed_ns" class="label text-xs">Allowed namespaces (optional, comma-separated)</label>
+            <input id="eso_allowed_ns" name="allowed_namespaces" type="text" placeholder="payments, checkout" class="input input-sm w-full font-mono" />
+            <p class="text-[11px] text-base-content/60">Emits <code class="font-mono">spec.conditions[].namespaces</code>. Blank = all namespaces.</p>
+          </fieldset>
+        </div>
+
+        <!-- Sync Mode -->
+        <div class="border-t border-base-300 pt-3 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <label class="card card-border border-base-300 p-2.5 cursor-pointer hover:border-primary/60 flex items-start gap-2">
+              <input type="radio" name="sync_mode" value="single_data" x-model="syncMode" class="radio radio-xs radio-primary mt-0.5" />
+              <div>
+                <div class="font-semibold">Single secret (fields)</div>
+                <div class="text-[11px] text-base-content/60">Explicit <code class="font-mono">data[]</code> map</div>
+              </div>
+            </label>
+            <label class="card card-border border-base-300 p-2.5 cursor-pointer hover:border-primary/60 flex items-start gap-2">
+              <input type="radio" name="sync_mode" value="single_extract" x-model="syncMode" class="radio radio-xs radio-primary mt-0.5" />
+              <div>
+                <div class="font-semibold">Single secret (extract)</div>
+                <div class="text-[11px] text-base-content/60"><code class="font-mono">dataFrom.extract</code> all keys</div>
+              </div>
+            </label>
+            <label class="card card-border border-base-300 p-2.5 cursor-pointer hover:border-primary/60 flex items-start gap-2">
+              <input type="radio" name="sync_mode" value="prefix_extract" x-model="syncMode" class="radio radio-xs radio-primary mt-0.5" />
+              <div>
+                <div class="font-semibold">Directory bulk sync</div>
+                <div class="text-[11px] text-base-content/60"><code class="font-mono">$.flat_data</code> + label selector</div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Single-secret target inputs -->
+          <div x-show="isSingleMode" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <fieldset class="fieldset sm:col-span-2">
+              <label for="eso_secret_id" class="label text-xs">Target secret</label>
+              {% if eso_ctx.secrets %}
+              <select id="eso_secret_id" name="secret_id" class="select select-sm w-full font-mono">
+                {% for s in eso_ctx.secrets %}
+                <option value="{{ s.id }}" {% if eso_ctx.prefill.secret_id == s.id %}selected{% endif %}>{{ s.path }} ({{ s.type_name }})</option>
+                {% endfor %}
+              </select>
+              {% else %}
+              <input id="eso_secret_path" name="secret_path" type="text" value="{{ eso_ctx.prefill.secret_path }}" placeholder="/production/db-password" class="input input-sm w-full font-mono" />
+              {% endif %}
+            </fieldset>
+            <fieldset class="fieldset">
+              <label for="eso_secret_ver" class="label text-xs">Pin version (optional)</label>
+              <input id="eso_secret_ver" name="secret_version" type="number" min="1" placeholder="Latest" class="input input-sm w-full font-mono" />
+            </fieldset>
+          </div>
+
+          <!-- Prefix + label selector target inputs -->
+          <div x-show="isPrefixMode" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <fieldset class="fieldset">
+              <label for="eso_prefix_dir" class="label text-xs">Directory prefix</label>
+              {% if eso_ctx.dirs %}
+              <select id="eso_prefix_dir" name="prefix_dir_id" class="select select-sm w-full font-mono">
+                {% for d in eso_ctx.dirs %}
+                <option value="{{ d.id }}" {% if eso_ctx.prefill.dir_id == (d.id|string) %}selected{% endif %}>{{ d.full_path }}/</option>
+                {% endfor %}
+              </select>
+              {% else %}
+              <input id="eso_prefix_path" name="prefix_path" type="text" value="{{ eso_ctx.prefill.prefix_path }}" placeholder="/production/" class="input input-sm w-full font-mono" />
+              {% endif %}
+            </fieldset>
+            <fieldset class="fieldset">
+              <label for="eso_label_selector" class="label text-xs">Label selector (optional)</label>
+              <input id="eso_label_selector" name="label_selector" type="text" placeholder="env=prod,team=payments" class="input input-sm w-full font-mono" />
+              <p class="text-[11px] text-base-content/60">Comma-separated <code class="font-mono">k=v</code>, <code class="font-mono">marker=</code>, or <code class="font-mono">key</code>.</p>
+            </fieldset>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <fieldset class="fieldset">
+              <label for="eso_es_name" class="label text-xs">ExternalSecret name (optional)</label>
+              <input id="eso_es_name" name="external_secret_name" type="text" placeholder="Auto from secret/directory name" class="input input-sm w-full font-mono" />
+            </fieldset>
+            <fieldset class="fieldset">
+              <label for="eso_target_name" class="label text-xs">Target K8s Secret name (optional)</label>
+              <input id="eso_target_name" name="target_secret_name" type="text" placeholder="Defaults to ExternalSecret name" class="input input-sm w-full font-mono" />
+            </fieldset>
+          </div>
+        </div>
+
+        <!-- Optional Custom TLS CA Bundle -->
+        <details class="border-t border-base-300 pt-3">
+          <summary class="text-xs font-medium cursor-pointer select-none text-base-content/80 hover:text-base-content">
+            Optional custom TLS CA bundle (<code class="font-mono">caProvider</code>)
+          </summary>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2.5">
+            <fieldset class="fieldset">
+              <label for="eso_ca_type" class="label text-xs">Provider type</label>
+              <select id="eso_ca_type" name="ca_provider_type" x-model="caProviderType" class="select select-sm w-full font-mono">
+                <option value="none">System / public CA</option>
+                <option value="ConfigMap">ConfigMap</option>
+                <option value="Secret">Secret</option>
+              </select>
+            </fieldset>
+            <fieldset class="fieldset" x-show="hasCaProvider" x-cloak>
+              <label for="eso_ca_name" class="label text-xs">Resource name</label>
+              <input id="eso_ca_name" name="ca_provider_name" type="text" placeholder="corvus-ca-bundle" class="input input-sm w-full font-mono" />
+            </fieldset>
+            <fieldset class="fieldset" x-show="hasCaProvider" x-cloak>
+              <label for="eso_ca_key" class="label text-xs">Key</label>
+              <input id="eso_ca_key" name="ca_provider_key" type="text" value="ca.crt" class="input input-sm w-full font-mono" />
+            </fieldset>
+          </div>
+        </details>
+      </div>
+
+      <!-- Step 4: Provision & Export Manifests -->
+      <div x-show="isStep4" x-cloak class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="sg-heading text-sm font-semibold">Step 4 · Provision &amp; export manifests</h3>
+            <p class="text-xs text-base-content/70 mt-0.5">
+              Generated YAML is redacted by default. Newly minted tokens can be copied via CLI or toggled inline.
+            </p>
+          </div>
+          <button type="submit" class="btn btn-sm btn-primary shrink-0">
+            {{ icon('wand', 14) }}
+            <span x-text="submitButtonLabel">Generate manifests</span>
+          </button>
+        </div>
+
+        <div id="eso-wizard-result">
+          <div class="rounded-box border border-dashed border-base-300 bg-base-200/30 p-6 text-center text-xs text-base-content/65">
+            Click the button above to provision any selected account/bindings and render your ready-to-apply <code class="font-mono">SecretStore</code>, <code class="font-mono">ExternalSecret</code>, and verification CLI commands.
+          </div>
+        </div>
+      </div>
+
+      <!-- Step Navigation Footer -->
+      <div class="flex items-center justify-between gap-2 pt-3 border-t border-base-300">
+        <button type="button" class="btn btn-sm" x-show="canGoPrev" x-on:click="prevStep">← Previous</button>
+        <div class="flex-1"></div>
+        <button type="button" class="btn btn-sm btn-primary" x-show="canGoNext" x-on:click="nextStep">Next →</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Right: Sticky Live RLS Access Tester & Endpoint Reference -->
+  <aside class="xl:col-span-4 xl:sticky xl:top-4 space-y-4">
+    {% if eso_ctx.perms.can_view_ma %}
+    <section
+      id="eso-access-tester-card"
+      class="card card-border bg-base-100 border-base-300 overflow-hidden"
+      x-data="esoAccessTester"
+      data-init-ma-id="{{ eso_ctx.prefill.ma_id }}"
+    >
+      <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          {{ icon('shield-check', 14, 'text-accent') }}
+          <h2 class="sg-heading text-xs font-semibold">Access tester</h2>
+        </div>
+        <span class="badge badge-ghost badge-xs">Zero decryption</span>
+      </div>
+      <form
+        hx-post="{{ url_for('web.eso_access_test_route') }}"
+        hx-target="#eso-test-result"
+        hx-swap="innerHTML"
+        class="p-4 space-y-3"
+      >
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" name="test_mode" x-bind:value="mode" />
+
+        <p class="text-[11px] text-base-content/65">
+          Test access for a machine account without decrypting secret values.
+        </p>
+
+        {% if eso_ctx.integrations %}
+        <fieldset class="fieldset">
+          <label for="eso_test_ma_id" class="label text-xs">MachineAccount</label>
+          <select id="eso_test_ma_id" name="test_ma_id" x-model="maId" class="select select-sm w-full font-mono">
+            {% for item in eso_ctx.integrations %}
+            <option value="{{ item.account.id }}">{{ item.account.name }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+
+        <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200 w-full grid grid-cols-2">
+          <button type="button" role="tab" class="tab text-xs" x-on:click="setPathMode" x-bind:class="pathTabClass">Single path</button>
+          <button type="button" role="tab" class="tab text-xs" x-on:click="setPrefixMode" x-bind:class="prefixTabClass">Prefix + selector</button>
+        </div>
+
+        <div x-show="isPathMode">
+          <fieldset class="fieldset">
+            <label for="eso_test_path" class="label text-xs">Secret path</label>
+            <input id="eso_test_path" name="test_path" type="text" value="{{ eso_ctx.prefill.secret_path }}" placeholder="/production/db-password" class="input input-sm w-full font-mono" />
+          </fieldset>
+        </div>
+
+        <div x-show="isPrefixMode" x-cloak class="space-y-2">
+          <fieldset class="fieldset">
+            <label for="eso_test_prefix" class="label text-xs">Directory prefix</label>
+            <input id="eso_test_prefix" name="test_prefix" type="text" value="{{ eso_ctx.prefill.prefix_path }}" placeholder="/production/" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="eso_test_selector" class="label text-xs">Label selector (optional)</label>
+            <input id="eso_test_selector" name="test_selector" type="text" placeholder="env=prod,team=payments" class="input input-sm w-full font-mono" />
+          </fieldset>
+        </div>
+
+        <button type="submit" class="btn btn-sm btn-primary w-full">
+          {{ icon('terminal', 13) }}
+          <span>Test ESO access</span>
+        </button>
+
+        <div id="eso-test-result"></div>
+        {% else %}
+        <div class="text-xs text-base-content/60 py-2">
+          Create a MachineAccount in the wizard to simulate ESO webhook access.
+        </div>
+        {% endif %}
+      </form>
+    </section>
+    {% endif %}
+
+    <!-- Webhook Quick Reference -->
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="sg-box-bar px-4 py-2.5 border-b border-base-300">
+        <h2 class="sg-heading text-xs font-semibold">Webhook endpoint reference</h2>
+      </div>
+      <dl class="p-4 space-y-2.5 text-xs">
+        <div>
+          <dt class="text-base-content/60">Single secret (<code class="font-mono">jsonPath: $.data</code>)</dt>
+          <dd class="font-mono text-[11px] bg-base-200 border border-base-300 rounded px-2 py-1 mt-1 break-all">
+            GET /api/v1/eso/webhook?path=/prod/db&amp;version=
+          </dd>
+        </div>
+        <div>
+          <dt class="text-base-content/60">Directory bulk sync (<code class="font-mono">jsonPath: $.flat_data</code>)</dt>
+          <dd class="font-mono text-[11px] bg-base-200 border border-base-300 rounded px-2 py-1 mt-1 break-all">
+            GET /api/v1/eso/webhook?prefix=/prod/&amp;selector=env=prod
+          </dd>
+        </div>
+        <div>
+          <dt class="text-base-content/60">Authentication header</dt>
+          <dd class="font-mono text-[11px] bg-base-200 border border-base-300 rounded px-2 py-1 mt-1">
+            Authorization: Bearer corvus_ma_&lt;prefix&gt;_&lt;secret&gt;
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </aside>
+</div>
+
+<!-- Active ESO Integrations Table -->
+{% if eso_ctx.perms.can_view_ma %}
+<section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+  <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="sg-heading text-sm font-semibold">Active integrations ({{ eso_ctx.integrations|length }})</h2>
+      <p class="text-[11px] text-base-content/60">
+        Machine accounts and their bound directory scopes.
+      </p>
+    </div>
+    <a href="{{ url_for('web.machine_accounts_view') }}" class="btn btn-xs">Manage machine accounts →</a>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="table table-sm">
+      <thead>
+        <tr>
+          <th>MachineAccount</th>
+          <th>Status</th>
+          <th>Bound scopes</th>
+          <th>Last polled</th>
+          <th class="text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in eso_ctx.integrations %}
+        {% set ma = item.account %}
+        <tr>
+          <td>
+            <div class="font-mono text-xs font-medium">{{ ma.name }}</div>
+            {% if ma.description %}
+            <div class="text-[11px] text-base-content/60">{{ ma.description }}</div>
+            {% endif %}
+          </td>
+          <td class="whitespace-nowrap">
+            {% if not ma.enabled %}
+            <span class="badge badge-soft badge-error badge-xs">Disabled</span>
+            {% elif item.is_expired %}
+            <span class="badge badge-soft badge-error badge-xs">Expired</span>
+            {% elif not item.has_secret_read_binding %}
+            <span class="badge badge-soft badge-warning badge-xs">Unbound</span>
+            {% else %}
+            <span class="badge badge-soft badge-success badge-xs">Ready</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if item.bindings %}
+            <div class="flex flex-wrap gap-1">
+              {% for b in item.bindings %}
+              <span class="badge badge-ghost badge-xs font-mono" title="Binding: {{ b.name }}">
+                {{ b.role_name }} @ {{ b.scope_path }}
+              </span>
+              {% endfor %}
+            </div>
+            {% else %}
+            <span class="text-xs text-base-content/50">No directory bindings</span>
+            {% endif %}
+          </td>
+          <td class="font-mono text-xs sg-tabular text-base-content/70 whitespace-nowrap">
+            {{ ma.last_used_at.strftime('%Y-%m-%d %H:%M UTC') if ma.last_used_at else 'Never' }}
+          </td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-eso-wizard-ma="{{ ma.id }}"
+              data-eso-wizard-ma-name="{{ ma.name }}"
+            >Wizard</button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-eso-test-ma="{{ ma.id }}"
+            >Test</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-center py-8 text-xs text-base-content/60">
+            No MachineAccounts configured yet. Use Step 1 of the Setup Wizard above to provision your first ESO integration.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

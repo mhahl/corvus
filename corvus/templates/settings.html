@@ -3,13 +3,13 @@
 {% block title %}Settings & Identity{% endblock %}
 
 {% block content %}
-<div class="w-full p-4 lg:p-6 space-y-5" x-data="settingsTabs">
+<div class="w-full p-4 lg:p-6 space-y-5" x-data="settingsTabs" data-initial-tab="{{ initial_settings_tab|default('identity') }}">
   <!-- Primer PageHeader -->
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">Settings &amp; identity</h1>
+      <h1 class="sg-heading text-xl font-semibold">Settings</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Inspect your OIDC session, effective RBAC grants, recent personal activity, and security workspace preferences.
+        Account details, access overview, preferences, and integrations.
       </p>
     </div>
     <a href="{{ sign_out_url }}" class="btn btn-sm">
@@ -27,6 +27,10 @@
     <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showAppearance" x-bind:class="appearanceTabClass">
       {{ icon('sliders', 14) }}
       <span>Appearance &amp; workspace</span>
+    </button>
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showEso" x-bind:class="esoTabClass">
+      {{ icon('terminal', 14) }}
+      <span>External Secrets</span>
     </button>
     {% if show_platform_tab %}
     <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showPlatform" x-bind:class="platformTabClass">
@@ -114,7 +118,7 @@
         <div>
           <h2 class="sg-heading text-sm font-semibold">My effective access ({{ effective_bindings|length }})</h2>
           <p class="text-[11px] text-base-content/60">
-            Live RBAC roles and directory scopes enforced by PostgreSQL Row-Level Security for your current identity.
+            Roles and directory scopes assigned to your account.
           </p>
         </div>
         {% if nav_perms and nav_perms.can_view_rbac %}
@@ -174,7 +178,7 @@
       <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="sg-heading text-sm font-semibold">My recent activity ({{ recent_activity|length }})</h2>
-          <p class="text-[11px] text-base-content/60">Your latest 10 audited actions in Corvus.</p>
+          <p class="text-[11px] text-base-content/60">Your 10 most recent actions.</p>
         </div>
         {% if nav_perms and nav_perms.can_view_audit %}
         <a href="{{ url_for('web.audit_view', actor=ctx.subject_id) }}" class="btn btn-xs">View full audit log →</a>
@@ -203,7 +207,7 @@
                   {{ ev.status }}
                 </span>
               </td>
-              <td class="font-mono text-xs sg-tabular text-base-content/70">{{ ev.source_ip or '—' }}</td>
+              <td class="font-mono text-xs sg-tabular text-base-content/70">{{ ev.source_ip or '-' }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -223,8 +227,8 @@
     <section class="xl:col-span-7 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="themeControl">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
         <div>
-          <h2 class="sg-heading text-sm font-semibold">Visual theme (Sigaint Design System v3.0)</h2>
-          <p class="text-xs text-base-content/60">Stored locally in this browser with zero-flash theme initialization.</p>
+          <h2 class="sg-heading text-sm font-semibold">Theme</h2>
+          <p class="text-xs text-base-content/60">Saved locally in this browser.</p>
         </div>
         <button type="button" class="btn btn-sm" x-bind:class="autoBtnClass" x-on:click="setAuto">
           {{ icon('monitor', 14) }}
@@ -255,8 +259,8 @@
           </div>
           <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="text-xs font-semibold">Sigaint Dark</div>
-              <div class="text-[11px] text-base-content/60">Obsidian · AA</div>
+              <div class="text-xs font-semibold">Dark</div>
+              <div class="text-[11px] text-base-content/60">Standard · AA</div>
             </div>
             <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDark" x-cloak>Active</span>
           </div>
@@ -283,8 +287,8 @@
           </div>
           <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="text-xs font-semibold">Sigaint Light</div>
-              <div class="text-[11px] text-base-content/60">Primer · AA</div>
+              <div class="text-xs font-semibold">Light</div>
+              <div class="text-[11px] text-base-content/60">Standard · AA</div>
             </div>
             <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLight" x-cloak>Active</span>
           </div>
@@ -311,8 +315,8 @@
           </div>
           <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="text-xs font-semibold">Sigaint Dark HC</div>
-              <div class="text-[11px] text-base-content/60">Obsidian · AAA</div>
+              <div class="text-xs font-semibold">Dark High Contrast</div>
+              <div class="text-[11px] text-base-content/60">High contrast · AAA</div>
             </div>
             <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDarkHc" x-cloak>Active</span>
           </div>
@@ -339,8 +343,8 @@
           </div>
           <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="text-xs font-semibold">Sigaint Light HC</div>
-              <div class="text-[11px] text-base-content/60">Primer · AAA</div>
+              <div class="text-xs font-semibold">Light High Contrast</div>
+              <div class="text-[11px] text-base-content/60">High contrast · AAA</div>
             </div>
             <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLightHc" x-cloak>Active</span>
           </div>
@@ -404,7 +408,12 @@
     </section>
   </div>
 
-  <!-- Tab 3: Platform & Security (Admin / RBAC / Audit Only — Read-Only Diagnostics) -->
+  <!-- Tab 3: External Secrets Operator (ESO) Integration & Setup Wizard -->
+  <div x-show="isEso" x-cloak class="space-y-5">
+    {% include 'partials/settings_eso_tab.html' %}
+  </div>
+
+  <!-- Tab 4: Platform & Security (Admin / RBAC / Audit Only) -->
   {% if show_platform_tab and platform_info %}
   <div x-show="isPlatform" x-cloak class="space-y-5">
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">

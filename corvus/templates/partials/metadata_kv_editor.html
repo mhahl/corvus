@@ -1,0 +1,71 @@
+{% from 'macros/icons.html' import icon %}
+<div
+  class="space-y-2.5"
+  x-data="metadataEditor"
+  data-initial-metadata="{{ (initial_metadata or {}) | tojson | forceescape }}"
+>
+  <input type="hidden" name="custom_metadata_json" x-bind:value="serialized" />
+
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <span class="text-[11px] text-base-content/65">
+      Label format: optional <code class="font-mono">prefix/</code> + 1-63 chars (<code class="font-mono">A-Za-z0-9._-</code>). Empty value allowed.
+    </span>
+    <button type="button" class="btn btn-xs shrink-0" x-on:click="addRow" x-show="canAddMore">
+      {{ icon('plus', 12) }}
+      <span>Add label</span>
+    </button>
+  </div>
+
+  <div x-show="isEmpty" class="rounded-md border border-dashed border-base-300 bg-base-200/40 px-3 py-3 text-center text-xs text-base-content/60">
+    No metadata labels attached. Click <span class="font-medium text-base-content/80">Add label</span> to add key-value pairs (e.g. <code class="font-mono">env=prod</code>).
+  </div>
+
+  <div x-show="hasRows" class="space-y-2">
+    <template x-for="row in rows" x-bind:key="row._key">
+      <div class="space-y-1">
+        <div class="grid grid-cols-12 gap-1.5 items-center">
+          <div class="col-span-5">
+            <input
+              type="text"
+              aria-label="Metadata label key"
+              placeholder="e.g. env or corvus.io/tier"
+              x-model="row.key"
+              x-on:input="sync"
+              x-bind:class="row.keyInputClass"
+              class="input input-sm w-full font-mono text-xs"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="col-span-1 text-center font-mono text-xs text-base-content/50 [user-select:none]">=</div>
+          <div class="col-span-5">
+            <input
+              type="text"
+              aria-label="Metadata label value"
+              placeholder="e.g. prod (or empty)"
+              x-model="row.value"
+              x-on:input="sync"
+              x-bind:class="row.valueInputClass"
+              class="input input-sm w-full font-mono text-xs"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="col-span-1 flex justify-end">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs btn-square text-base-content/60 hover:text-error"
+              x-bind:data-meta-key="row._key"
+              x-on:click="removeRow"
+              title="Remove label"
+              aria-label="Remove label"
+            >
+              {{ icon('x', 13) }}
+            </button>
+          </div>
+        </div>
+        <p x-show="row.hasError" x-text="row.errorText" class="text-[11px] text-error pl-0.5"></p>
+      </div>
+    </template>
+  </div>
+</div>

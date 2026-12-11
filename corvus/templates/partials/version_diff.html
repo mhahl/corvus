@@ -73,7 +73,7 @@
           </td>
           <td class="font-mono text-xs max-w-xs break-all">
             <span
-              {% if row.is_secret and diff.reveal_secrets and row.old_display != '—' %}
+              {% if row.is_secret and diff.reveal_secrets and row.old_display != '-' %}
               data-automask-seconds="{{ timeout }}"
               data-masked-html="••••••••••••"
               {% endif %}
@@ -81,7 +81,7 @@
           </td>
           <td class="font-mono text-xs max-w-xs break-all">
             <span
-              {% if row.is_secret and diff.reveal_secrets and row.new_display != '—' %}
+              {% if row.is_secret and diff.reveal_secrets and row.new_display != '-' %}
               data-automask-seconds="{{ timeout }}"
               data-masked-html="••••••••••••"
               {% endif %}

@@ -1,0 +1,78 @@
+{% from 'macros/icons.html' import icon %}
+
+{% if error_message %}
+<div role="alert" class="alert alert-soft alert-error py-2 text-xs">
+  <span>{{ error_message }}</span>
+</div>
+{% elif result %}
+<div class="rounded-box border border-base-300 bg-base-200/40 p-3 space-y-2.5 text-xs">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <span class="font-semibold">Simulated webhook response</span>
+    {% if result.http_status == 200 and result.ok %}
+    <span class="badge badge-soft badge-success badge-xs font-mono sg-tabular">HTTP 200 OK</span>
+    {% elif result.http_status == 200 %}
+    <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">HTTP 200 · 0 matched</span>
+    {% else %}
+    <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">HTTP {{ result.http_status }}</span>
+    {% endif %}
+  </div>
+
+  <p class="text-base-content/80">{{ result.message }}</p>
+
+  {% if result.remediation %}
+  <div class="rounded bg-base-100 border border-base-300 p-2 text-[11px] text-base-content/75">
+    <span class="font-semibold">Next step:</span> {{ result.remediation }}
+  </div>
+  {% endif %}
+
+  {% if result.hidden_by_caller_rls_count > 0 %}
+  <div class="rounded bg-base-100 border border-warning/40 p-2 text-[11px] text-base-content/75">
+    {{ result.hidden_by_caller_rls_count }} additional secret(s) matched for <code class="font-mono">{{ result.account_name }}</code> but are hidden because your user session lacks access to them.
+  </div>
+  {% endif %}
+
+  {% if result.resolved_secrets %}
+  <div class="divide-y divide-base-300 rounded-md border border-base-300 bg-base-100">
+    {% for item in result.resolved_secrets %}
+    <div class="p-2.5 space-y-1">
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <span class="font-mono font-medium break-all">{{ item.path }}</span>
+        <div class="flex items-center gap-1">
+          <span class="badge badge-ghost badge-xs font-mono">v{{ item.version }}</span>
+          {% if item.expiry.is_expired %}
+          <span class="badge badge-soft badge-error badge-xs">Expired</span>
+          {% elif item.expiry.is_expiring_soon %}
+          <span class="badge badge-soft badge-warning badge-xs">{{ item.expiry.badge_label }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="text-[11px] text-base-content/65">
+        Keys:
+        {% for fid in item.field_ids %}
+        <code class="font-mono bg-base-200 px-1 rounded">{{ fid }}</code>
+        {% endfor %}
+      </div>
+      {% if item.flat_keys %}
+      <div class="text-[11px] text-base-content/65">
+        <code class="font-mono">flat_data</code>:
+        {% for fk in item.flat_keys[:4] %}
+        <code class="font-mono bg-base-200 px-1 rounded">{{ fk }}</code>
+        {% endfor %}
+        {% if item.flat_keys|length > 4 %}
+        <span class="font-mono">+{{ item.flat_keys|length - 4 }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if item.labels %}
+      <div class="flex flex-wrap gap-1 pt-0.5">
+        {% for lk, lv in item.labels|dictsort %}
+        <span class="badge badge-ghost badge-xs font-mono">{{ lk }}{% if lv != '' %}={{ lv }}{% endif %}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}

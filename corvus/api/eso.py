@@ -12,7 +12,9 @@ from corvus.auth.machine_token import AuthenticationError, authenticate_machine_
 from corvus.auth.oidc_proxy import get_client_ip
 from corvus.db.models import Node, Secret
 from corvus.db.rls import rls_session
+from corvus.eso.manifests import flatten_prefix_secrets
 from corvus.secrets.expiry import evaluate_expiry
+from corvus.secrets.metadata import parse_selector_expression
 from corvus.secrets.service import (
     CorvusError,
     NotFoundError,
@@ -66,6 +68,7 @@ def eso_webhook():
     path_param = (params.get("path") or "").strip()
     id_param = (params.get("id") or "").strip()
     prefix_param = (params.get("prefix") or "").strip()
+    selector_param = (params.get("selector") or "").strip()
     version_raw = params.get("version")
     version_int: int | None = None
     if version_raw not in (None, ""):
@@ -73,6 +76,13 @@ def eso_webhook():
             version_int = int(version_raw)
         except (TypeError, ValueError):
             return jsonify({"error": "Invalid 'version' parameter; must be an integer"}), 400
+
+    selector_clauses: list[tuple[str, str | None]] = []
+    if selector_param:
+        try:
+            selector_clauses = parse_selector_expression(selector_param)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
     if not path_param and not id_param and not prefix_param:
         return jsonify({"error": "Provide 'path', 'id', or 'prefix'"}), 400
@@ -82,18 +92,23 @@ def eso_webhook():
             if prefix_param:
                 clean_prefix = normalize_path(prefix_param).rstrip("/")
                 like_pattern = f"{clean_prefix}/%" if clean_prefix else "/%"
-                nodes = list(
-                    session.scalars(
-                        select(Node)
-                        .options(joinedload(Node.secret).joinedload(Secret.secret_type))
-                        .where(
-                            Node.node_type == "secret",
-                            Node.deleted_at.is_(None),
-                            Node.full_path.like(like_pattern),
-                        )
-                        .order_by(Node.full_path.asc())
+                stmt = (
+                    select(Node)
+                    .join(Secret, Secret.node_id == Node.id)
+                    .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+                    .where(
+                        Node.node_type == "secret",
+                        Node.deleted_at.is_(None),
+                        Node.full_path.like(like_pattern),
                     )
                 )
+                for sel_k, sel_v in selector_clauses:
+                    if sel_v is None:
+                        stmt = stmt.where(Secret.custom_metadata.has_key(sel_k))
+                    else:
+                        stmt = stmt.where(Secret.custom_metadata.contains({sel_k: sel_v}))
+
+                nodes = list(session.scalars(stmt.order_by(Node.full_path.asc())))
                 results: dict[str, Any] = {}
                 for node in nodes:
                     try:
@@ -111,6 +126,7 @@ def eso_webhook():
                             "expired": exp.is_expired,
                             "days_remaining": exp.days_remaining,
                             "metadata": sec.non_sensitive_meta,
+                            "labels": sec.custom_metadata or {},
                         }
                         write_audit_event(
                             engine,
@@ -125,6 +141,7 @@ def eso_webhook():
                             details={
                                 "mode": "prefix",
                                 "prefix": clean_prefix,
+                                "selector": selector_param or None,
                                 "version": sv.version,
                                 "expired": exp.is_expired,
                                 "expires_at": exp.isoformat,
@@ -133,11 +150,14 @@ def eso_webhook():
                     except (PermissionDeniedError, NotFoundError):
                         continue
 
+                flat_data = flatten_prefix_secrets(clean_prefix, results)
                 return jsonify(
                     {
                         "prefix": clean_prefix or "/",
+                        "selector": selector_param or None,
                         "count": len(results),
                         "secrets": results,
+                        "flat_data": flat_data,
                     }
                 )
 
@@ -217,6 +237,7 @@ def eso_webhook():
                         "expired": exp.is_expired,
                         "days_remaining": exp.days_remaining,
                         "non_sensitive": sec.non_sensitive_meta,
+                        "labels": sec.custom_metadata or {},
                     },
                 }
             )

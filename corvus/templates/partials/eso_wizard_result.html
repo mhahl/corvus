@@ -1,0 +1,196 @@
+{% from 'macros/icons.html' import icon %}
+
+{% if error_message %}
+<div role="alert" class="alert alert-soft alert-error py-2.5 text-xs">
+  {{ icon('alert-triangle', 15) }}
+  <span>{{ error_message }}</span>
+</div>
+{% else %}
+<div
+  class="space-y-4"
+  x-data="esoOutputPanel"
+  data-store-slug="{{ opts.store_name }}"
+  data-es-slug="{{ opts.external_secret_name }}"
+>
+  <!-- Provisioning Summary -->
+  {% if prov.created_account or prov.created_bindings or prov.skipped_bindings %}
+  <div role="alert" class="alert alert-soft alert-success py-2.5 text-xs">
+    <div class="space-y-1">
+      <div class="font-semibold">Provisioning complete</div>
+      <ul class="font-mono text-[11px] space-y-0.5">
+        {% if prov.created_account and prov.machine_account %}
+        <li>• Created MachineAccount: {{ prov.machine_account.name }} (prefix: corvus_ma_{{ prov.machine_account.token_prefix }}_…)</li>
+        {% endif %}
+        {% for b in prov.created_bindings %}
+        <li>• Bound {{ b.role_name }} on {{ b.scope_path }} ({{ b.name }})</li>
+        {% endfor %}
+        {% for b in prov.skipped_bindings %}
+        <li>• Already bound: {{ b.role_name }} on {{ b.scope_path }} ({{ b.name }})</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- One-Time Bearer Token Banner (only on newly created MachineAccount) -->
+  {% if has_live_token and prov.generated_token %}
+  <div class="card card-border bg-base-100 border-warning p-3.5 space-y-2.5" x-data="copyWidget">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <div class="sg-heading text-xs font-semibold text-warning">One-time Bearer token for <code class="font-mono">{{ prov.machine_account.name }}</code></div>
+        <p class="text-[11px] text-base-content/70">Copy or apply this token now. It cannot be displayed again.</p>
+      </div>
+      <button type="button" class="btn btn-xs" data-copy-target="eso-wizard-one-time-token" data-copy-sensitive="1" x-on:click="copyFromTarget">
+        {{ icon('copy', 12) }}
+        <span x-show="notCopied">Copy token</span>
+        <span x-show="copied" x-cloak>Copied</span>
+      </button>
+    </div>
+    <div class="bg-neutral text-neutral-content rounded-md px-3 py-2 font-mono text-xs break-all">
+      <code id="eso-wizard-one-time-token">{{ prov.generated_token }}</code>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Segmented Sub-Tabs & Live-Token Toggle -->
+  <div class="flex flex-wrap items-center justify-between gap-2 pb-1">
+    <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200">
+      <button type="button" role="tab" class="tab text-xs" x-on:click="showBundle" x-bind:class="bundleTabClass">Full bundle</button>
+      <button type="button" role="tab" class="tab text-xs" x-on:click="showStore" x-bind:class="storeTabClass">{{ opts.store_kind }}</button>
+      <button type="button" role="tab" class="tab text-xs" x-on:click="showExternalSecret" x-bind:class="esTabClass">ExternalSecret</button>
+      <button type="button" role="tab" class="tab text-xs" x-on:click="showCli" x-bind:class="cliTabClass">CLI / Verify</button>
+    </div>
+
+    {% if has_live_token %}
+    <label class="flex items-center gap-2 text-xs cursor-pointer select-none">
+      <input type="checkbox" x-model="includeLiveToken" x-on:change="onToggleLiveToken" class="checkbox checkbox-xs checkbox-warning" />
+      <span>Include live token in YAML</span>
+    </label>
+    {% endif %}
+  </div>
+
+  <!-- Sub-Tab 1: Full Multi-Doc Bundle -->
+  <div x-show="isBundle" class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] text-base-content/65">
+        Secret + {{ opts.store_kind }} + ExternalSecret
+        <span x-show="isRedacted" class="badge badge-ghost badge-xs ml-1">Redacted</span>
+        <span x-show="isLive" x-cloak class="badge badge-soft badge-warning badge-xs ml-1">Contains live token</span>
+      </span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" class="btn btn-xs" x-on:click="copyBundle">
+          {{ icon('copy', 12) }}
+          <span x-show="isBundleNotCopied">Copy</span>
+          <span x-show="isBundleCopied" x-cloak>Copied</span>
+        </button>
+        <button type="button" class="btn btn-xs" x-on:click="downloadBundle">
+          {{ icon('download', 12) }}
+          <span>Download .yaml</span>
+        </button>
+      </div>
+    </div>
+    <div x-show="isRedacted">
+      <textarea id="eso-out-bundle-redacted" aria-label="Redacted ESO full YAML bundle" data-yaml-editor readonly rows="20" spellcheck="false" class="textarea w-full font-mono text-xs leading-5">{{ manifests.full_bundle_redacted }}</textarea>
+    </div>
+    {% if has_live_token %}
+    <div x-show="isLive" x-cloak>
+      <textarea id="eso-out-bundle-live" aria-label="Live ESO full YAML bundle" data-yaml-editor readonly rows="20" spellcheck="false" class="textarea w-full font-mono text-xs leading-5">{{ manifests.full_bundle_live }}</textarea>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Sub-Tab 2: SecretStore / ClusterSecretStore + Auth Secret -->
+  <div x-show="isStore" x-cloak class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] text-base-content/65">
+        Platform setup: Auth Secret + {{ opts.store_kind }} (<code class="font-mono">{{ opts.store_name }}</code>)
+      </span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" class="btn btn-xs" x-on:click="copyStore">
+          {{ icon('copy', 12) }}
+          <span x-show="isStoreNotCopied">Copy</span>
+          <span x-show="isStoreCopied" x-cloak>Copied</span>
+        </button>
+        <button type="button" class="btn btn-xs" x-on:click="downloadStore">
+          {{ icon('download', 12) }}
+          <span>Download .yaml</span>
+        </button>
+      </div>
+    </div>
+    <div x-show="isRedacted">
+      <textarea id="eso-out-store-redacted" aria-label="Redacted ESO SecretStore YAML" data-yaml-editor readonly rows="18" spellcheck="false" class="textarea w-full font-mono text-xs leading-5">{{ manifests.store_yaml_redacted }}</textarea>
+    </div>
+    {% if has_live_token %}
+    <div x-show="isLive" x-cloak>
+      <textarea id="eso-out-store-live" aria-label="Live ESO SecretStore YAML" data-yaml-editor readonly rows="18" spellcheck="false" class="textarea w-full font-mono text-xs leading-5">{{ manifests.store_yaml_live }}</textarea>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Sub-Tab 3: ExternalSecret Only (Safe for App GitOps Repos) -->
+  <div x-show="isExternalSecret" x-cloak class="space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] text-base-content/65">
+        Application manifest (safe for Git repositories, contains no credentials)
+      </span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" class="btn btn-xs" x-on:click="copyExternalSecret">
+          {{ icon('copy', 12) }}
+          <span x-show="isEsNotCopied">Copy</span>
+          <span x-show="isEsCopied" x-cloak>Copied</span>
+        </button>
+        <button type="button" class="btn btn-xs" x-on:click="downloadExternalSecret">
+          {{ icon('download', 12) }}
+          <span>Download .yaml</span>
+        </button>
+      </div>
+    </div>
+    <textarea id="eso-out-externalsecret" aria-label="ESO ExternalSecret YAML" data-yaml-editor readonly rows="16" spellcheck="false" class="textarea w-full font-mono text-xs leading-5">{{ manifests.external_secret_yaml }}</textarea>
+  </div>
+
+  <!-- Sub-Tab 4: CLI / Verification Commands -->
+  <div x-show="isCli" x-cloak class="space-y-3">
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold">1. Create auth secret (recommended over committing secret YAML)</span>
+        <button type="button" class="btn btn-xs" x-on:click="copyKubectlSecret">
+          {{ icon('copy', 12) }}
+          <span x-show="isKubectlSecretNotCopied">Copy</span>
+          <span x-show="isKubectlSecretCopied" x-cloak>Copied</span>
+        </button>
+      </div>
+      <pre x-show="isRedacted" id="eso-out-kubectl-secret-redacted" class="bg-neutral text-neutral-content rounded-md p-3 font-mono text-xs overflow-x-auto">{{ manifests.kubectl_secret_cmd_redacted }}</pre>
+      {% if has_live_token %}
+      <pre x-show="isLive" x-cloak id="eso-out-kubectl-secret-live" class="bg-neutral text-neutral-content rounded-md p-3 font-mono text-xs overflow-x-auto">{{ manifests.kubectl_secret_cmd_live }}</pre>
+      {% endif %}
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold">2. Apply manifests &amp; check ESO sync status</span>
+        <button type="button" class="btn btn-xs" x-on:click="copyKubectlApply">
+          {{ icon('copy', 12) }}
+          <span x-show="isKubectlApplyNotCopied">Copy</span>
+          <span x-show="isKubectlApplyCopied" x-cloak>Copied</span>
+        </button>
+      </div>
+      <pre id="eso-out-kubectl-apply" class="bg-neutral text-neutral-content rounded-md p-3 font-mono text-xs overflow-x-auto">{{ manifests.kubectl_apply_cmd }}</pre>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold">3. Verify Corvus webhook directly with curl</span>
+        <button type="button" class="btn btn-xs" x-on:click="copyCurl">
+          {{ icon('copy', 12) }}
+          <span x-show="isCurlNotCopied">Copy</span>
+          <span x-show="isCurlCopied" x-cloak>Copied</span>
+        </button>
+      </div>
+      <pre x-show="isRedacted" id="eso-out-curl-redacted" class="bg-neutral text-neutral-content rounded-md p-3 font-mono text-xs overflow-x-auto">{{ manifests.curl_cmd_redacted }}</pre>
+      {% if has_live_token %}
+      <pre x-show="isLive" x-cloak id="eso-out-curl-live" class="bg-neutral text-neutral-content rounded-md p-3 font-mono text-xs overflow-x-auto">{{ manifests.curl_cmd_live }}</pre>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}

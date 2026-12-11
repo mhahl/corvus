@@ -24,6 +24,11 @@ from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.models import MachineAccount, Node, Role, RoleBinding, Secret, SecretType, SecretVersion
 from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
 from corvus.secrets.expiry import evaluate_expiry, parse_expiry_input
+from corvus.secrets.metadata import (
+    diff_custom_metadata,
+    has_metadata_diff,
+    validate_custom_metadata,
+)
 from corvus.secrets.schemas import SecretTypeSchemaSpec, validate_secret_payload
 from corvus.secrets.service import (
     CorvusError,
@@ -34,6 +39,7 @@ from corvus.secrets.service import (
     normalize_path,
     rename_or_move_node,
     update_secret_expiry,
+    update_secret_metadata,
     update_secret_value,
     validate_node_name,
 )
@@ -68,13 +74,15 @@ class SecretYamlApplySummary:
     expiry_changed: bool = False
     old_expires_at: str | None = None
     new_expires_at: str | None = None
+    metadata_changed: bool = False
+    metadata_diff: dict[str, Any] = field(default_factory=lambda: {"added": {}, "updated": {}, "removed": {}})
     new_version: int | None = None
     changed_fields: list[str] = field(default_factory=list)
     preserved_secret_fields: list[str] = field(default_factory=list)
 
     @property
     def has_changes(self) -> bool:
-        return bool(self.renamed_to or self.expiry_changed or self.changed_fields)
+        return bool(self.renamed_to or self.expiry_changed or self.metadata_changed or self.changed_fields)
 
 
 @dataclass
@@ -387,6 +395,7 @@ def _build_secret_yaml_doc(
         "metadata": {
             "name": node.name,
             "path": node.full_path,
+            "labels": dict(sorted((secret.custom_metadata or {}).items())),
         },
         "spec": {
             "secretType": secret.secret_type.name,
@@ -453,7 +462,7 @@ def apply_secret_yaml(
         raise CorvusError(f"Invalid YAML syntax: {exc}") from exc
 
     if len(docs) != 1 or not isinstance(docs[0], dict):
-        raise CorvusError("Expected a single Kubernetes CRD YAML mapping with kind: Secret")
+        raise CorvusError("Expected a single YAML document with kind: Secret")
 
     doc = docs[0]
     if doc.get("apiVersion") != API_VERSION:
@@ -505,6 +514,22 @@ def apply_secret_yaml(
             )
     renamed_from = node.name if target_name != node.name else None
     renamed_to = target_name if target_name != node.name else None
+
+    # Parse metadata.labels (omitting key preserves existing labels; {} or null clears all labels)
+    has_labels_key = "labels" in metadata
+    old_labels = dict(sec.custom_metadata or {})
+    parsed_labels: dict[str, str] = old_labels
+    if has_labels_key:
+        try:
+            parsed_labels = validate_custom_metadata(metadata.get("labels"))
+        except ValueError as exc:
+            raise CorvusError(str(exc)) from exc
+    metadata_diff = diff_custom_metadata(old_labels, parsed_labels) if has_labels_key else {
+        "added": {},
+        "updated": {},
+        "removed": {},
+    }
+    metadata_changed = has_labels_key and has_metadata_diff(metadata_diff)
 
     # Parse spec.expiresAt (if key present)
     has_expires_key = "expiresAt" in spec
@@ -615,6 +640,8 @@ def apply_secret_yaml(
         expiry_changed=expiry_changed,
         old_expires_at=old_expires_at.isoformat() if old_expires_at else None,
         new_expires_at=parsed_expires.isoformat() if parsed_expires else None,
+        metadata_changed=metadata_changed,
+        metadata_diff=metadata_diff,
         changed_fields=changed_fields,
         preserved_secret_fields=preserved_secret_fields,
     )
@@ -636,6 +663,8 @@ def apply_secret_yaml(
                 update_expiry=expiry_changed and parsed_expires is not None,
                 clear_expiry=expiry_changed and parsed_expires is None,
                 change_note=change_note or "Updated via CRD YAML",
+                custom_metadata=parsed_labels,
+                update_metadata=metadata_changed,
             )
             summary.new_version = sv.version
             if node.secret and node.secret.expires_at != old_expires_at:
@@ -643,8 +672,11 @@ def apply_secret_yaml(
                 summary.new_expires_at = (
                     node.secret.expires_at.isoformat() if node.secret.expires_at else None
                 )
-        elif expiry_changed:
-            update_secret_expiry(session, node_id=node.id, expires_at=parsed_expires)
+        else:
+            if expiry_changed:
+                update_secret_expiry(session, node_id=node.id, expires_at=parsed_expires)
+            if metadata_changed:
+                update_secret_metadata(session, node_id=node.id, custom_metadata=parsed_labels)
 
     if dry_run:
         nested = session.begin_nested()

@@ -5,7 +5,8 @@
     {% for item in items %}
       {% set node = item.node %}
       {% set is_selected = (selected_id|string == node.id|string) %}
-      <li data-tree-path="{{ node.full_path }}">
+      {% set node_labels = (node.secret.custom_metadata or {}) if (node.node_type == 'secret' and node.secret) else {} %}
+      <li data-tree-path="{{ node.full_path }}"{% if node_labels %} data-tree-labels="{% for lk, lv in node_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}"{% endif %}>
         {% if node.node_type == 'directory' %}
         <div x-data="treeBranch">
           <div

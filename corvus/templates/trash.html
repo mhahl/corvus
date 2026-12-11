@@ -6,9 +6,9 @@
 <div class="w-full p-4 lg:p-6 space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">Trash (soft-deleted items)</h1>
+      <h1 class="sg-heading text-xl font-semibold">Trash</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Soft-deleted secrets are hidden from the tree and blocked from External Secrets Operator. Restore or permanently purge items below.
+        Restore or permanently delete removed items.
       </p>
     </div>
     {% if deleted_nodes and nav_perms and nav_perms.can_purge_any %}
@@ -49,8 +49,8 @@
           <tr x-data="dialogOpener">
             <td class="font-mono text-xs">{{ n.full_path }}</td>
             <td><span class="badge badge-ghost badge-xs">{{ n.node_type }}</span></td>
-            <td class="font-mono text-xs">{{ n.deleted_by or '—' }}</td>
-            <td class="font-mono text-xs sg-tabular">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S') if n.deleted_at else '—' }}</td>
+            <td class="font-mono text-xs">{{ n.deleted_by or '-' }}</td>
+            <td class="font-mono text-xs sg-tabular">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S') if n.deleted_at else '-' }}</td>
             <td class="text-right whitespace-nowrap space-x-1">
               <form method="post" action="{{ url_for('web.restore_node_route', node_id=n.id) }}" class="inline">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />

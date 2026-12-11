@@ -6,9 +6,9 @@
 <div class="w-full p-4 lg:p-6 space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">Security audit logs</h1>
+      <h1 class="sg-heading text-xl font-semibold">Audit logs</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Append-only PostgreSQL audit trail capturing secret reveals, ESO fetches, mutations, RBAC changes, and auth denials.
+        Immutable record of secret access, changes, and permission updates.
       </p>
     </div>
     <details class="dropdown dropdown-end" data-action-menu>
@@ -132,7 +132,7 @@
                 {{ row.status }}
               </span>
             </td>
-            <td class="font-mono text-xs sg-tabular text-base-content/70">{{ row.source_ip or '—' }}</td>
+            <td class="font-mono text-xs sg-tabular text-base-content/70">{{ row.source_ip or '-' }}</td>
             <td class="font-mono text-xs text-base-content/70 max-w-xs xl:max-w-md 2xl:max-w-xl truncate" title="{{ row.details }}">{{ row.details }}</td>
           </tr>
           {% else %}

@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
-  <title>{% block title %}Corvus{% endblock %} — Secrets Management</title>
+  <title>{% block title %}Corvus{% endblock %} | Corvus</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}" />
   <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
@@ -173,9 +173,9 @@
             </a>
           </li>
           <li>
-            <a href="{{ url_for('web.yaml_console') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'yaml' %}aria-current="page"{% endif %} title="CRD YAML">
+            <a href="{{ url_for('web.yaml_console') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'yaml' %}aria-current="page"{% endif %} title="YAML configuration">
               {{ icon('file-code', 16) }}
-              <span x-show="isExpanded" class="truncate">CRD YAML</span>
+              <span x-show="isExpanded" class="truncate">YAML</span>
             </a>
           </li>
           {% if nav_perms and nav_perms.can_view_audit %}
@@ -216,7 +216,7 @@
     </div>
   </aside>
 
-  <!-- Column 2 (Optional): CyberArk Vault Tree Pane — ONLY populated on Secrets view -->
+  <!-- Column 2 (Optional): Vault Tree Pane (Secrets view only) -->
   {% block secondary_nav %}{% endblock %}
 
   <!-- Column 3: Main Workspace -->
@@ -249,7 +249,7 @@
           x-model="query"
           x-on:input="onInput"
           x-on:keydown="onKeydown"
-          placeholder="Jump to secret, path, cert CN, username, directory, group, or role…"
+          placeholder="Jump to secret, path, label (env=prod), cert CN, directory, group, or role…"
           aria-label="Global quick search"
           autocomplete="off"
           class="grow bg-transparent text-sm outline-none font-mono"
@@ -282,7 +282,7 @@
         </template>
       </div>
       <div class="px-3 py-1.5 border-t border-base-300 bg-base-200/50 flex items-center justify-between text-[11px] text-base-content/60">
-        <span>RLS-scoped results only</span>
+        <span>Scoped to your permissions</span>
         <span class="font-mono">↑↓ navigate · ↵ open</span>
       </div>
     </div>

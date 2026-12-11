@@ -9,7 +9,7 @@
     <div>
       <h1 class="sg-heading text-xl font-semibold">Expiring secrets</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
-        Track upcoming rotation deadlines and expired secrets across accessible directories. Expired secrets remain active for External Secrets Operator (warn-only).
+        Upcoming rotation deadlines and expired secrets.
       </p>
     </div>
     <a href="{{ url_for('web.index') }}" class="btn btn-sm">
@@ -94,7 +94,8 @@
           {% set n = item.node %}
           {% set sec = item.secret %}
           {% set exp = item.expiry %}
-          <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ sec.secret_type.display_name }} {{ exp.status }} {{ exp.badge_label }}">
+          {% set sec_labels = sec.custom_metadata or {} %}
+          <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ sec.secret_type.display_name }} {{ exp.status }} {{ exp.badge_label }} {% for lk, lv in sec_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}">
             <td>
               <a href="{{ url_for('web.node_detail', node_id=n.id) }}" class="flex items-center gap-2 font-medium hover:text-primary">
                 {{ icon('key-round', 15, 'text-base-content/70') }}
@@ -112,7 +113,7 @@
               {% endif %}
             </td>
             <td class="font-mono text-xs sg-tabular text-base-content/80">
-              {{ exp.expires_at.strftime('%Y-%m-%d %H:%M UTC') if exp.expires_at else '—' }}
+              {{ exp.expires_at.strftime('%Y-%m-%d %H:%M UTC') if exp.expires_at else '-' }}
             </td>
             <td class="font-mono text-xs sg-tabular text-base-content/70">v{{ sec.current_version }}</td>
             <td class="text-right whitespace-nowrap space-x-1">

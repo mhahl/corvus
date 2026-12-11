@@ -284,7 +284,7 @@ def _register_cli(app: Flask, cfg: CorvusConfig) -> None:
                 for item in items:
                     click.echo(
                         f"  [{str(item['status']).upper():8}] {item['path']} "
-                        f"({item['secret_type']}, v{item['current_version']}) — expires {item['expires_at']}"
+                        f"({item['secret_type']}, v{item['current_version']}) - expires {item['expires_at']}"
                     )
 
         if fail_on_expired and expired_count > 0:
