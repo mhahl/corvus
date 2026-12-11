@@ -431,20 +431,16 @@
     });
 
     Alpine.data("settingsTabs", function () {
-      var initial = "identity";
-      if (window.location.hash === "#appearance") initial = "appearance";
-      else if (window.location.hash === "#eso") initial = "eso";
-      else if (window.location.hash === "#platform") initial = "platform";
+      var initial = "appearance";
+      if (window.location.hash === "#platform") initial = "platform";
       return {
         active: initial,
         init() {
           var serverInit = this.$el.getAttribute("data-initial-tab");
-          if (window.location.hash === "#eso" || serverInit === "eso") {
-            this.active = "eso";
-          } else if (window.location.hash === "#appearance") {
-            this.active = "appearance";
-          } else if (window.location.hash === "#platform") {
+          if (window.location.hash === "#platform" || serverInit === "platform") {
             this.active = "platform";
+          } else {
+            this.active = "appearance";
           }
         },
         setTab(tabName) {
@@ -452,24 +448,82 @@
           if (window.history && window.history.replaceState) {
             window.history.replaceState(null, "", "#" + tabName);
           }
-          if (tabName === "eso") {
-            this.$nextTick(function () {
-              enhanceYamlEditors(document);
-            });
+        },
+        showAppearance() { this.setTab("appearance"); },
+        showPlatform() { this.setTab("platform"); },
+        isAppearance() { return this.active === "appearance"; },
+        isPlatform() { return this.active === "platform"; },
+        appearanceTabClass() { return this.active === "appearance" ? "tab-active" : ""; },
+        platformTabClass() { return this.active === "platform" ? "tab-active" : ""; }
+      };
+    });
+
+    Alpine.data("profileTabs", function () {
+      var initial = "overview";
+      if (window.location.hash === "#tokens") initial = "tokens";
+      else if (window.location.hash === "#activity") initial = "activity";
+      return {
+        active: initial,
+        init() {
+          var serverInit = this.$el.getAttribute("data-initial-tab");
+          if (serverInit === "tokens" || window.location.hash === "#tokens") {
+            this.active = "tokens";
+          } else if (serverInit === "activity" || window.location.hash === "#activity") {
+            this.active = "activity";
+          } else {
+            this.active = "overview";
           }
         },
-        showIdentity() { this.setTab("identity"); },
-        showAppearance() { this.setTab("appearance"); },
+        setTab(tabName) {
+          this.active = tabName;
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", "#" + tabName);
+          }
+        },
+        showOverview() { this.setTab("overview"); },
+        showTokens() { this.setTab("tokens"); },
+        showActivity() { this.setTab("activity"); },
+        isOverview() { return this.active === "overview"; },
+        isTokens() { return this.active === "tokens"; },
+        isActivity() { return this.active === "activity"; },
+        overviewTabClass() { return this.active === "overview" ? "tab-active" : ""; },
+        tokensTabClass() { return this.active === "tokens" ? "tab-active" : ""; },
+        activityTabClass() { return this.active === "activity" ? "tab-active" : ""; }
+      };
+    });
+
+    Alpine.data("externalAccessTabs", function () {
+      return {
+        active: "eso",
+        init() {
+          var serverInit = this.$el.getAttribute("data-initial-tab") || "eso";
+          var canViewMa = this.$el.getAttribute("data-can-view-ma") === "1";
+          if (serverInit === "eso" || window.location.hash === "#eso" || !canViewMa) {
+            this.active = "eso";
+          } else if (window.location.hash === "#machine-accounts" || serverInit === "machine-accounts") {
+            this.active = "machine-accounts";
+          } else {
+            this.active = canViewMa ? "machine-accounts" : "eso";
+          }
+          this.$nextTick(function () {
+            enhanceYamlEditors(document);
+          });
+        },
+        setTab(tabName) {
+          this.active = tabName;
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", "#" + tabName);
+          }
+          this.$nextTick(function () {
+            enhanceYamlEditors(document);
+          });
+        },
+        showMachineAccounts() { this.setTab("machine-accounts"); },
         showEso() { this.setTab("eso"); },
-        showPlatform() { this.setTab("platform"); },
-        isIdentity() { return this.active === "identity"; },
-        isAppearance() { return this.active === "appearance"; },
+        isMachineAccounts() { return this.active === "machine-accounts"; },
         isEso() { return this.active === "eso"; },
-        isPlatform() { return this.active === "platform"; },
-        identityTabClass() { return this.active === "identity" ? "tab-active" : ""; },
-        appearanceTabClass() { return this.active === "appearance" ? "tab-active" : ""; },
-        esoTabClass() { return this.active === "eso" ? "tab-active" : ""; },
-        platformTabClass() { return this.active === "platform" ? "tab-active" : ""; }
+        machineAccountsTabClass() { return this.active === "machine-accounts" ? "tab-active" : ""; },
+        esoTabClass() { return this.active === "eso" ? "tab-active" : ""; }
       };
     });
 

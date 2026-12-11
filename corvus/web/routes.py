@@ -24,6 +24,7 @@ from sqlalchemy.orm import joinedload
 
 from corvus.audit.logger import write_audit_event
 from corvus.auth.machine_token import AuthenticationError, generate_machine_token
+from corvus.auth.personal_token import generate_personal_token
 from corvus.auth.oidc_proxy import (
     authenticate_oidc_proxy,
     get_client_ip,
@@ -48,6 +49,7 @@ from corvus.db.models import (
     OidcGroup,
     OidcGroupMembership,
     OidcUser,
+    PersonalAccessToken,
     Role,
     RoleBinding,
     Secret,
@@ -1709,185 +1711,6 @@ def delete_secret_type_route(type_id: uuid.UUID):
 
 
 # =============================================================================
-# Machine Accounts (for External Secrets Operator)
-# =============================================================================
-
-
-@web_bp.route("/machine-accounts", methods=["GET"])
-def machine_accounts_view():
-    sf = current_app.extensions["corvus_session_factory"]
-    with rls_session(sf, _ctx()) as session:
-        nav_perms = _nav_permissions(session)
-        accounts = list(session.scalars(select(MachineAccount).order_by(MachineAccount.name.asc())))
-        yamls = {str(ma.id): export_machine_account_yaml(ma) for ma in accounts}
-        ma_all_yaml = _join_yaml_docs([yamls[str(ma.id)] for ma in accounts]) or (
-            "apiVersion: corvus.io/v1alpha1\nkind: MachineAccount\nmetadata:\n  name: eso-cluster\nspec:\n  description: External Secrets Operator\n  enabled: true\n"
-        )
-        return render_template(
-            "machine_accounts.html",
-            active_nav="machine_accounts",
-            ctx=_ctx(),
-            nav_perms=nav_perms,
-            accounts=accounts,
-            account_yamls=yamls,
-            machine_accounts_all_yaml=ma_all_yaml,
-            eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
-            generated_token=None,
-            generated_account_name=None,
-            can_create=has_permission(session, None, "machineAccounts", "create"),
-            can_update=has_permission(session, None, "machineAccounts", "update"),
-            can_delete=has_permission(session, None, "machineAccounts", "delete"),
-        )
-
-
-@web_bp.route("/machine-accounts", methods=["POST"])
-def create_machine_account_route():
-    sf = current_app.extensions["corvus_session_factory"]
-    name = request.form.get("name", "").strip()
-    description = request.form.get("description", "").strip()
-    expires_days_raw = request.form.get("expires_days", "").strip()
-    expires_at = None
-    if expires_days_raw:
-        days = int(expires_days_raw)
-        if days > 0:
-            expires_at = datetime.now(timezone.utc) + timedelta(days=days)
-
-    try:
-        full_token, prefix, token_hash = generate_machine_token()
-        with rls_session(sf, _ctx()) as session:
-            if not has_permission(session, None, "machineAccounts", "create"):
-                raise PermissionDeniedError("Not permitted to create MachineAccounts")
-            if session.scalar(select(MachineAccount).where(MachineAccount.name == name)):
-                raise CorvusError(f"MachineAccount '{name}' already exists", status_code=409)
-            ma = MachineAccount(
-                name=name,
-                description=description,
-                token_prefix=prefix,
-                token_hash=token_hash,
-                expires_at=expires_at,
-                enabled=True,
-                created_by=_ctx().subject_id,
-            )
-            session.add(ma)
-            session.flush()
-            _audit("create", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name)
-
-            nav_perms = _nav_permissions(session)
-            accounts = list(session.scalars(select(MachineAccount).order_by(MachineAccount.name.asc())))
-            yamls = {str(a.id): export_machine_account_yaml(a) for a in accounts}
-            ma_all_yaml = _join_yaml_docs([yamls[str(a.id)] for a in accounts])
-            return render_template(
-                "machine_accounts.html",
-                active_nav="machine_accounts",
-                ctx=_ctx(),
-                nav_perms=nav_perms,
-                accounts=accounts,
-                account_yamls=yamls,
-                machine_accounts_all_yaml=ma_all_yaml,
-                eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
-                generated_token=full_token,
-                generated_account_name=ma.name,
-                can_create=True,
-                can_update=has_permission(session, None, "machineAccounts", "update"),
-                can_delete=has_permission(session, None, "machineAccounts", "delete"),
-            )
-    except Exception as exc:
-        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
-        flash(msg, "error")
-        return redirect(url_for("web.machine_accounts_view"))
-
-
-@web_bp.route("/machine-accounts/<uuid:ma_id>/rotate", methods=["POST"])
-def rotate_machine_account_token(ma_id: uuid.UUID):
-    sf = current_app.extensions["corvus_session_factory"]
-    expires_days_raw = request.form.get("expires_days", "").strip()
-    expires_at = None
-    if expires_days_raw and int(expires_days_raw) > 0:
-        expires_at = datetime.now(timezone.utc) + timedelta(days=int(expires_days_raw))
-
-    try:
-        full_token, prefix, token_hash = generate_machine_token()
-        with rls_session(sf, _ctx()) as session:
-            ma = session.get(MachineAccount, ma_id)
-            if not ma:
-                raise NotFoundError("MachineAccount not found")
-            if not has_permission(session, None, "machineAccounts", "update"):
-                raise PermissionDeniedError("Not permitted to rotate MachineAccount tokens")
-            session.execute(
-                text(
-                    """
-                    UPDATE machine_accounts
-                    SET token_prefix = :prefix, token_hash = :hash, expires_at = :expires_at
-                    WHERE id = :id
-                    """
-                ),
-                {"prefix": prefix, "hash": token_hash, "expires_at": expires_at, "id": ma.id},
-            )
-            _audit("rotate_token", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name)
-            nav_perms = _nav_permissions(session)
-            accounts = list(session.scalars(select(MachineAccount).order_by(MachineAccount.name.asc())))
-            yamls = {str(a.id): export_machine_account_yaml(a) for a in accounts}
-            ma_all_yaml = _join_yaml_docs([yamls[str(a.id)] for a in accounts])
-            return render_template(
-                "machine_accounts.html",
-                active_nav="machine_accounts",
-                ctx=_ctx(),
-                nav_perms=nav_perms,
-                accounts=accounts,
-                account_yamls=yamls,
-                machine_accounts_all_yaml=ma_all_yaml,
-                eso_store_yaml=render_default_secret_store_yaml(current_app.extensions["corvus_config"].eso_base_url),
-                generated_token=full_token,
-                generated_account_name=ma.name,
-                can_create=has_permission(session, None, "machineAccounts", "create"),
-                can_update=True,
-                can_delete=has_permission(session, None, "machineAccounts", "delete"),
-            )
-    except CorvusError as exc:
-        flash(exc.message, "error")
-        return redirect(url_for("web.machine_accounts_view"))
-
-
-@web_bp.route("/machine-accounts/<uuid:ma_id>/toggle", methods=["POST"])
-def toggle_machine_account(ma_id: uuid.UUID):
-    sf = current_app.extensions["corvus_session_factory"]
-    try:
-        with rls_session(sf, _ctx()) as session:
-            ma = session.get(MachineAccount, ma_id)
-            if not ma:
-                raise NotFoundError("MachineAccount not found")
-            if not has_permission(session, None, "machineAccounts", "update"):
-                raise PermissionDeniedError("Not permitted to update MachineAccount")
-            ma.enabled = not ma.enabled
-            session.flush()
-            _audit("update", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name, details={"enabled": ma.enabled})
-            flash(f"MachineAccount '{ma.name}' {'enabled' if ma.enabled else 'disabled'}.", "success")
-    except CorvusError as exc:
-        flash(exc.message, "error")
-    return redirect(url_for("web.machine_accounts_view"))
-
-
-@web_bp.route("/machine-accounts/<uuid:ma_id>/delete", methods=["POST"])
-def delete_machine_account(ma_id: uuid.UUID):
-    sf = current_app.extensions["corvus_session_factory"]
-    try:
-        with rls_session(sf, _ctx()) as session:
-            ma = session.get(MachineAccount, ma_id)
-            if not ma:
-                raise NotFoundError("MachineAccount not found")
-            if not has_permission(session, None, "machineAccounts", "delete"):
-                raise PermissionDeniedError("Not permitted to delete MachineAccount")
-            name = ma.name
-            session.delete(ma)
-            session.flush()
-            _audit("delete", "machineAccounts", resource_id=str(ma_id), resource_path=name)
-            flash(f"MachineAccount '{name}' deleted.", "success")
-    except CorvusError as exc:
-        flash(exc.message, "error")
-    return redirect(url_for("web.machine_accounts_view"))
-
-
-# =============================================================================
 # Audit Logs & JSON/CSV Export
 # =============================================================================
 
@@ -2194,6 +2017,217 @@ def yaml_console():
         )
 
 
+# =============================================================================
+# Profile (Identity, Groups, Effective Access, Personal Access Tokens, Activity)
+# =============================================================================
+
+
+def _render_profile_page(
+    session,
+    *,
+    generated_pat: str | None = None,
+    generated_pat_name: str | None = None,
+    initial_tab_override: str | None = None,
+) -> str:
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+    nav_perms = _nav_permissions(session)
+    oidc_user = session.scalar(
+        select(OidcUser).where(OidcUser.subject_id == ctx.subject_id)
+    )
+
+    binding_rows = session.execute(
+        text(
+            """
+            SELECT binding_id, binding_name, role_name, role_scope,
+                   scope_node_id, scope_path, matched_via, rules
+            FROM app.get_my_effective_bindings()
+            """
+        )
+    ).mappings().all()
+    effective_bindings = [
+        {
+            "binding_id": row["binding_id"],
+            "binding_name": row["binding_name"],
+            "role_name": row["role_name"],
+            "role_scope": row["role_scope"],
+            "scope_node_id": row["scope_node_id"],
+            "scope_path": row["scope_path"],
+            "matched_via": list(row["matched_via"] or []),
+            "rules": list(row["rules"] or []),
+        }
+        for row in binding_rows
+    ]
+
+    recent_rows = session.execute(
+        text(
+            """
+            SELECT id, event_timestamp, action, resource_type,
+                   resource_path, status, source_ip, details
+            FROM app.get_my_recent_audit_logs(:limit)
+            """
+        ),
+        {"limit": 10},
+    ).mappings().all()
+    recent_activity = [dict(row) for row in recent_rows]
+
+    all_pats = list(
+        session.scalars(
+            select(PersonalAccessToken).order_by(
+                PersonalAccessToken.revoked_at.is_not(None).asc(),
+                PersonalAccessToken.created_at.desc(),
+            )
+        )
+    )
+    my_pats = [p for p in all_pats if p.user_subject_id == ctx.subject_id]
+    other_user_pats = [p for p in all_pats if p.user_subject_id != ctx.subject_id]
+    can_admin_revoke_pats = has_permission(session, None, "machineAccounts", "delete")
+    now_utc = datetime.now(timezone.utc)
+
+    secrets_count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(Node)
+            .where(Node.node_type == "secret", Node.deleted_at.is_(None))
+        )
+        or 0
+    )
+    dirs_count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(Node)
+            .where(Node.node_type == "directory", Node.deleted_at.is_(None))
+        )
+        or 0
+    )
+    access_summary = {
+        "secrets_count": secrets_count,
+        "dirs_count": dirs_count,
+        "bindings_count": len(effective_bindings),
+        "groups_count": len(ctx.groups),
+    }
+
+    return render_template(
+        "profile.html",
+        active_nav="profile",
+        ctx=ctx,
+        nav_perms=nav_perms,
+        oidc_user=oidc_user,
+        effective_bindings=effective_bindings,
+        recent_activity=recent_activity,
+        my_pats=my_pats,
+        other_user_pats=other_user_pats,
+        can_admin_revoke_pats=can_admin_revoke_pats,
+        generated_pat=generated_pat,
+        generated_pat_name=generated_pat_name,
+        now_utc=now_utc,
+        api_base_url=request.host_url.rstrip("/"),
+        access_summary=access_summary,
+        initial_profile_tab=initial_tab_override or "overview",
+        sign_out_url=cfg.sign_out_url,
+    )
+
+
+@web_bp.route("/profile", methods=["GET"])
+def profile_view():
+    sf = current_app.extensions["corvus_session_factory"]
+    with rls_session(sf, _ctx()) as session:
+        return _render_profile_page(session)
+
+
+@web_bp.route("/profile/tokens", methods=["POST"])
+def create_pat_route():
+    sf = current_app.extensions["corvus_session_factory"]
+    ctx = _ctx()
+    name = (request.form.get("name") or "").strip()
+    description = (request.form.get("description") or "").strip()
+    expires_days_raw = (request.form.get("expires_days") or "").strip()
+
+    try:
+        if not name:
+            raise CorvusError("Token name is required")
+        if len(name) > 128:
+            raise CorvusError("Token name must be 128 characters or fewer")
+
+        expires_at = None
+        if expires_days_raw:
+            try:
+                days = int(expires_days_raw)
+            except ValueError as exc:
+                raise CorvusError("Expiration days must be a positive integer") from exc
+            if days < 1 or days > 3650:
+                raise CorvusError("Expiration days must be between 1 and 3650")
+            expires_at = datetime.now(timezone.utc) + timedelta(days=days)
+
+        full_token, prefix, token_hash = generate_personal_token()
+        with rls_session(sf, ctx) as session:
+            pat = PersonalAccessToken(
+                user_subject_id=ctx.subject_id,
+                name=name,
+                description=description,
+                token_prefix=prefix,
+                token_hash=token_hash,
+                expires_at=expires_at,
+            )
+            session.add(pat)
+            session.flush()
+            _audit(
+                "create",
+                "personalAccessTokens",
+                resource_id=str(pat.id),
+                resource_path=pat.name,
+                details={
+                    "token_prefix": prefix,
+                    "expires_at": expires_at.isoformat() if expires_at else None,
+                },
+            )
+            html = _render_profile_page(
+                session,
+                generated_pat=full_token,
+                generated_pat_name=pat.name,
+                initial_tab_override="tokens",
+            )
+            resp = Response(html, status=200)
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
+    except CorvusError as exc:
+        flash(exc.message, "error")
+        return redirect(url_for("web.profile_view") + "#tokens")
+
+
+@web_bp.route("/profile/tokens/<uuid:pat_id>/revoke", methods=["POST"])
+def revoke_pat_route(pat_id: uuid.UUID):
+    sf = current_app.extensions["corvus_session_factory"]
+    ctx = _ctx()
+    try:
+        with rls_session(sf, ctx) as session:
+            pat = session.get(PersonalAccessToken, pat_id)
+            if not pat:
+                raise NotFoundError("Personal access token not found")
+            if pat.revoked_at is None:
+                pat.revoked_at = datetime.now(timezone.utc)
+                session.flush()
+            _audit(
+                "revoke",
+                "personalAccessTokens",
+                resource_id=str(pat.id),
+                resource_path=pat.name,
+                details={
+                    "owner": pat.user_subject_id,
+                    "token_prefix": pat.token_prefix,
+                },
+            )
+            flash(f"Revoked personal access token '{pat.name}'.", "success")
+    except CorvusError as exc:
+        flash(exc.message, "error")
+    return redirect(url_for("web.profile_view") + "#tokens")
+
+
+# =============================================================================
+# Settings (Appearance, Workspace Preferences, Platform Status)
+# =============================================================================
+
+
 @web_bp.route("/settings", methods=["GET"])
 def settings_view():
     sf = current_app.extensions["corvus_session_factory"]
@@ -2201,62 +2235,6 @@ def settings_view():
     ctx = _ctx()
     with rls_session(sf, ctx) as session:
         nav_perms = _nav_permissions(session)
-        oidc_user = session.scalar(
-            select(OidcUser).where(OidcUser.subject_id == ctx.subject_id)
-        )
-
-        binding_rows = session.execute(
-            text(
-                """
-                SELECT binding_id, binding_name, role_name, role_scope,
-                       scope_node_id, scope_path, matched_via, rules
-                FROM app.get_my_effective_bindings()
-                """
-            )
-        ).mappings().all()
-        effective_bindings = [
-            {
-                "binding_id": row["binding_id"],
-                "binding_name": row["binding_name"],
-                "role_name": row["role_name"],
-                "role_scope": row["role_scope"],
-                "scope_node_id": row["scope_node_id"],
-                "scope_path": row["scope_path"],
-                "matched_via": list(row["matched_via"] or []),
-                "rules": list(row["rules"] or []),
-            }
-            for row in binding_rows
-        ]
-
-        recent_rows = session.execute(
-            text(
-                """
-                SELECT id, event_timestamp, action, resource_type,
-                       resource_path, status, source_ip, details
-                FROM app.get_my_recent_audit_logs(:limit)
-                """
-            ),
-            {"limit": 10},
-        ).mappings().all()
-        recent_activity = [dict(row) for row in recent_rows]
-
-        secrets_count = int(
-            session.scalar(
-                select(func.count())
-                .select_from(Node)
-                .where(Node.node_type == "secret", Node.deleted_at.is_(None))
-            )
-            or 0
-        )
-        dirs_count = int(
-            session.scalar(
-                select(func.count())
-                .select_from(Node)
-                .where(Node.node_type == "directory", Node.deleted_at.is_(None))
-            )
-            or 0
-        )
-
         show_platform_tab = bool(nav_perms["can_view_rbac"] or nav_perms["can_view_audit"])
         platform_info: dict[str, Any] | None = None
         if show_platform_tab:
@@ -2284,137 +2262,305 @@ def settings_view():
                 "schema_revision": stats_row["schema_revision"] if stats_row else "unknown",
             }
 
-        access_summary = {
-            "secrets_count": secrets_count,
-            "dirs_count": dirs_count,
-            "bindings_count": len(effective_bindings),
-            "groups_count": len(ctx.groups),
-        }
-
-        # External Secrets Operator (ESO) Hub & Setup Wizard context
-        can_view_ma = bool(nav_perms["can_view_machine_accounts"])
-        can_create_ma = has_permission(session, None, "machineAccounts", "create")
-        can_create_binding = _has_any_permission(session, "roleBindings", "create")
-
-        eso_integrations = list_eso_integrations(session) if can_view_ma else []
-        eso_roles = list_eso_readable_roles(session) if can_create_binding else []
-        eso_dirs = list(
-            session.scalars(
-                select(Node)
-                .where(Node.node_type == "directory", Node.deleted_at.is_(None))
-                .order_by(Node.full_path.asc())
-            )
-        )
-        eso_secret_nodes = list(
-            session.scalars(
-                select(Node)
-                .options(joinedload(Node.secret).joinedload(Secret.secret_type))
-                .where(Node.node_type == "secret", Node.deleted_at.is_(None))
-                .order_by(Node.full_path.asc())
-                .limit(250)
-            )
-        )
-        eso_secrets_list: list[dict[str, Any]] = []
-        for sn in eso_secret_nodes:
-            if not sn.secret:
-                continue
-            schema = SecretTypeSchemaSpec.model_validate(sn.secret.secret_type.schema_spec)
-            eso_secrets_list.append(
-                {
-                    "id": str(sn.id),
-                    "name": sn.name,
-                    "path": sn.full_path,
-                    "parent_id": str(sn.parent_id) if sn.parent_id else "",
-                    "type_name": sn.secret.secret_type.display_name,
-                    "fields": [f.id for f in schema.inputs.fields],
-                    "labels": sn.secret.custom_metadata or {},
-                }
-            )
-
-        # Deep-link pre-selection (?eso_secret=, ?eso_dir=, ?eso_ma=)
-        prefill_secret_id = request.args.get("eso_secret", "").strip()
-        prefill_dir_id = request.args.get("eso_dir", "").strip()
-        prefill_ma_id = request.args.get("eso_ma", "").strip()
-        has_eso_deeplink = bool(prefill_secret_id or prefill_dir_id or prefill_ma_id)
-        initial_settings_tab = "eso" if has_eso_deeplink else "identity"
-
-        prefill_sync_mode = "single_data"
-        prefill_scope_dir_id = prefill_dir_id
-        prefill_secret_path = eso_secrets_list[0]["path"] if eso_secrets_list else "/production/example"
-        prefill_prefix_path = (eso_dirs[0].full_path + "/") if eso_dirs else "/production/"
-        if prefill_secret_id:
-            for item in eso_secrets_list:
-                if item["id"] == prefill_secret_id:
-                    prefill_secret_path = item["path"]
-                    if not prefill_scope_dir_id and item["parent_id"]:
-                        prefill_scope_dir_id = item["parent_id"]
-                    break
-        elif prefill_dir_id:
-            prefill_sync_mode = "prefix_extract"
-            for d in eso_dirs:
-                if str(d.id) == prefill_dir_id:
-                    prefill_prefix_path = d.full_path.rstrip("/") + "/"
-                    break
-
-        if can_create_ma and not prefill_ma_id:
-            default_identity_mode = "create"
-        elif can_view_ma and eso_integrations:
-            default_identity_mode = "existing"
-        else:
-            default_identity_mode = "manifest_only"
-
-        if prefill_ma_id and can_view_ma:
-            default_identity_mode = "existing"
-
-        eso_active_ma_count = sum(1 for item in eso_integrations if item["is_active"])
-        eso_bound_scopes_count = sum(
-            1 for item in eso_integrations for b in item["bindings"] if b["grants_secret_read"]
-        )
-
-        eso_ctx = {
-            "base_url": cfg.eso_base_url,
-            "integrations": eso_integrations,
-            "active_ma_count": eso_active_ma_count,
-            "total_ma_count": len(eso_integrations),
-            "bound_scopes_count": eso_bound_scopes_count,
-            "dirs": eso_dirs,
-            "secrets": eso_secrets_list,
-            "roles": eso_roles,
-            "refresh_intervals": VALID_REFRESH_INTERVALS,
-            "perms": {
-                "can_view_ma": can_view_ma,
-                "can_create_ma": can_create_ma,
-                "can_create_binding": can_create_binding,
-            },
-            "prefill": {
-                "identity_mode": default_identity_mode,
-                "ma_id": prefill_ma_id or (str(eso_integrations[0]["account"].id) if eso_integrations else ""),
-                "secret_id": prefill_secret_id or (eso_secrets_list[0]["id"] if eso_secrets_list else ""),
-                "secret_path": prefill_secret_path,
-                "dir_id": prefill_scope_dir_id or (str(eso_dirs[0].id) if eso_dirs else ""),
-                "prefix_path": prefill_prefix_path,
-                "sync_mode": prefill_sync_mode,
-            },
-        }
-
         return render_template(
             "settings.html",
             active_nav="settings",
             ctx=ctx,
             nav_perms=nav_perms,
-            oidc_user=oidc_user,
-            effective_bindings=effective_bindings,
-            recent_activity=recent_activity,
-            access_summary=access_summary,
             show_platform_tab=show_platform_tab,
             platform_info=platform_info,
-            eso_ctx=eso_ctx,
-            initial_settings_tab=initial_settings_tab,
-            sign_out_url=cfg.sign_out_url,
+            initial_settings_tab="appearance",
         )
 
 
-@web_bp.route("/settings/eso/wizard/provision", methods=["POST"])
+# =============================================================================
+# External Access (Machine Accounts + External Secrets Setup Wizard & Tester)
+# =============================================================================
+
+
+def _render_external_access_page(
+    session,
+    *,
+    generated_token: str | None = None,
+    generated_account_name: str | None = None,
+    initial_tab_override: str | None = None,
+) -> str:
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+    nav_perms = _nav_permissions(session)
+
+    can_view_ma = bool(nav_perms["can_view_machine_accounts"])
+    can_create_ma = has_permission(session, None, "machineAccounts", "create")
+    can_update_ma = has_permission(session, None, "machineAccounts", "update")
+    can_delete_ma = has_permission(session, None, "machineAccounts", "delete")
+    can_create_binding = _has_any_permission(session, "roleBindings", "create")
+
+    accounts = list(session.scalars(select(MachineAccount).order_by(MachineAccount.name.asc()))) if can_view_ma else []
+    account_yamls = {str(ma.id): export_machine_account_yaml(ma) for ma in accounts}
+    ma_all_yaml = _join_yaml_docs([account_yamls[str(ma.id)] for ma in accounts]) or (
+        "apiVersion: corvus.io/v1alpha1\nkind: MachineAccount\nmetadata:\n  name: eso-cluster\nspec:\n  description: External Secrets Operator\n  enabled: true\n"
+    )
+
+    eso_integrations = list_eso_integrations(session) if can_view_ma else []
+    eso_roles = list_eso_readable_roles(session) if can_create_binding else []
+    eso_dirs = list(
+        session.scalars(
+            select(Node)
+            .where(Node.node_type == "directory", Node.deleted_at.is_(None))
+            .order_by(Node.full_path.asc())
+        )
+    )
+    eso_secret_nodes = list(
+        session.scalars(
+            select(Node)
+            .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+            .where(Node.node_type == "secret", Node.deleted_at.is_(None))
+            .order_by(Node.full_path.asc())
+            .limit(250)
+        )
+    )
+    eso_secrets_list: list[dict[str, Any]] = []
+    for sn in eso_secret_nodes:
+        if not sn.secret:
+            continue
+        schema = SecretTypeSchemaSpec.model_validate(sn.secret.secret_type.schema_spec)
+        eso_secrets_list.append(
+            {
+                "id": str(sn.id),
+                "name": sn.name,
+                "path": sn.full_path,
+                "parent_id": str(sn.parent_id) if sn.parent_id else "",
+                "type_name": sn.secret.secret_type.display_name,
+                "fields": [f.id for f in schema.inputs.fields],
+                "labels": sn.secret.custom_metadata or {},
+            }
+        )
+
+    # Deep-link pre-selection (?eso_secret=, ?eso_dir=, ?eso_ma=)
+    prefill_secret_id = request.args.get("eso_secret", "").strip()
+    prefill_dir_id = request.args.get("eso_dir", "").strip()
+    prefill_ma_id = request.args.get("eso_ma", "").strip()
+    has_eso_deeplink = bool(prefill_secret_id or prefill_dir_id or prefill_ma_id)
+    if initial_tab_override:
+        initial_ea_tab = initial_tab_override
+    elif has_eso_deeplink or not can_view_ma:
+        initial_ea_tab = "eso"
+    else:
+        initial_ea_tab = "machine-accounts"
+
+    prefill_sync_mode = "single_data"
+    prefill_scope_dir_id = prefill_dir_id
+    prefill_secret_path = eso_secrets_list[0]["path"] if eso_secrets_list else "/production/example"
+    prefill_prefix_path = (eso_dirs[0].full_path + "/") if eso_dirs else "/production/"
+    if prefill_secret_id:
+        for item in eso_secrets_list:
+            if item["id"] == prefill_secret_id:
+                prefill_secret_path = item["path"]
+                if not prefill_scope_dir_id and item["parent_id"]:
+                    prefill_scope_dir_id = item["parent_id"]
+                break
+    elif prefill_dir_id:
+        prefill_sync_mode = "prefix_extract"
+        for d in eso_dirs:
+            if str(d.id) == prefill_dir_id:
+                prefill_prefix_path = d.full_path.rstrip("/") + "/"
+                break
+
+    if can_create_ma and not prefill_ma_id:
+        default_identity_mode = "create"
+    elif can_view_ma and eso_integrations:
+        default_identity_mode = "existing"
+    else:
+        default_identity_mode = "manifest_only"
+
+    if prefill_ma_id and can_view_ma:
+        default_identity_mode = "existing"
+
+    eso_active_ma_count = sum(1 for item in eso_integrations if item["is_active"])
+    eso_bound_scopes_count = sum(
+        1 for item in eso_integrations for b in item["bindings"] if b["grants_secret_read"]
+    )
+
+    eso_ctx = {
+        "base_url": cfg.eso_base_url,
+        "integrations": eso_integrations,
+        "active_ma_count": eso_active_ma_count,
+        "total_ma_count": len(eso_integrations),
+        "bound_scopes_count": eso_bound_scopes_count,
+        "dirs": eso_dirs,
+        "secrets": eso_secrets_list,
+        "roles": eso_roles,
+        "refresh_intervals": VALID_REFRESH_INTERVALS,
+        "perms": {
+            "can_view_ma": can_view_ma,
+            "can_create_ma": can_create_ma,
+            "can_create_binding": can_create_binding,
+        },
+        "prefill": {
+            "identity_mode": default_identity_mode,
+            "ma_id": prefill_ma_id or (str(eso_integrations[0]["account"].id) if eso_integrations else ""),
+            "secret_id": prefill_secret_id or (eso_secrets_list[0]["id"] if eso_secrets_list else ""),
+            "secret_path": prefill_secret_path,
+            "dir_id": prefill_scope_dir_id or (str(eso_dirs[0].id) if eso_dirs else ""),
+            "prefix_path": prefill_prefix_path,
+            "sync_mode": prefill_sync_mode,
+        },
+    }
+
+    return render_template(
+        "external_access.html",
+        active_nav="external_access",
+        ctx=ctx,
+        nav_perms=nav_perms,
+        accounts=accounts,
+        account_yamls=account_yamls,
+        machine_accounts_all_yaml=ma_all_yaml,
+        eso_store_yaml=render_default_secret_store_yaml(cfg.eso_base_url),
+        generated_token=generated_token,
+        generated_account_name=generated_account_name,
+        can_view_ma=can_view_ma,
+        can_create_ma=can_create_ma,
+        can_update_ma=can_update_ma,
+        can_delete_ma=can_delete_ma,
+        eso_ctx=eso_ctx,
+        initial_ea_tab=initial_ea_tab,
+    )
+
+
+@web_bp.route("/external-access", methods=["GET"])
+def external_access_view():
+    sf = current_app.extensions["corvus_session_factory"]
+    with rls_session(sf, _ctx()) as session:
+        return _render_external_access_page(session)
+
+
+@web_bp.route("/external-access/machine-accounts", methods=["POST"])
+def create_machine_account_route():
+    sf = current_app.extensions["corvus_session_factory"]
+    name = request.form.get("name", "").strip()
+    description = request.form.get("description", "").strip()
+    expires_days_raw = request.form.get("expires_days", "").strip()
+    expires_at = None
+    if expires_days_raw:
+        days = int(expires_days_raw)
+        if days > 0:
+            expires_at = datetime.now(timezone.utc) + timedelta(days=days)
+
+    try:
+        full_token, prefix, token_hash = generate_machine_token()
+        with rls_session(sf, _ctx()) as session:
+            if not has_permission(session, None, "machineAccounts", "create"):
+                raise PermissionDeniedError("Not permitted to create MachineAccounts")
+            if session.scalar(select(MachineAccount).where(MachineAccount.name == name)):
+                raise CorvusError(f"MachineAccount '{name}' already exists", status_code=409)
+            ma = MachineAccount(
+                name=name,
+                description=description,
+                token_prefix=prefix,
+                token_hash=token_hash,
+                expires_at=expires_at,
+                enabled=True,
+                created_by=_ctx().subject_id,
+            )
+            session.add(ma)
+            session.flush()
+            _audit("create", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name)
+            html = _render_external_access_page(
+                session,
+                generated_token=full_token,
+                generated_account_name=ma.name,
+                initial_tab_override="machine-accounts",
+            )
+            resp = Response(html, status=200)
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
+    except Exception as exc:
+        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
+        flash(msg, "error")
+        return redirect(url_for("web.external_access_view"))
+
+
+@web_bp.route("/external-access/machine-accounts/<uuid:ma_id>/rotate", methods=["POST"])
+def rotate_machine_account_token(ma_id: uuid.UUID):
+    sf = current_app.extensions["corvus_session_factory"]
+    expires_days_raw = request.form.get("expires_days", "").strip()
+    expires_at = None
+    if expires_days_raw and int(expires_days_raw) > 0:
+        expires_at = datetime.now(timezone.utc) + timedelta(days=int(expires_days_raw))
+
+    try:
+        full_token, prefix, token_hash = generate_machine_token()
+        with rls_session(sf, _ctx()) as session:
+            ma = session.get(MachineAccount, ma_id)
+            if not ma:
+                raise NotFoundError("MachineAccount not found")
+            if not has_permission(session, None, "machineAccounts", "update"):
+                raise PermissionDeniedError("Not permitted to rotate MachineAccount tokens")
+            session.execute(
+                text(
+                    """
+                    UPDATE machine_accounts
+                    SET token_prefix = :prefix, token_hash = :hash, expires_at = :expires_at
+                    WHERE id = :id
+                    """
+                ),
+                {"prefix": prefix, "hash": token_hash, "expires_at": expires_at, "id": ma.id},
+            )
+            _audit("rotate_token", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name)
+            html = _render_external_access_page(
+                session,
+                generated_token=full_token,
+                generated_account_name=ma.name,
+                initial_tab_override="machine-accounts",
+            )
+            resp = Response(html, status=200)
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
+    except CorvusError as exc:
+        flash(exc.message, "error")
+        return redirect(url_for("web.external_access_view"))
+
+
+@web_bp.route("/external-access/machine-accounts/<uuid:ma_id>/toggle", methods=["POST"])
+def toggle_machine_account(ma_id: uuid.UUID):
+    sf = current_app.extensions["corvus_session_factory"]
+    try:
+        with rls_session(sf, _ctx()) as session:
+            ma = session.get(MachineAccount, ma_id)
+            if not ma:
+                raise NotFoundError("MachineAccount not found")
+            if not has_permission(session, None, "machineAccounts", "update"):
+                raise PermissionDeniedError("Not permitted to update MachineAccount")
+            ma.enabled = not ma.enabled
+            session.flush()
+            _audit("update", "machineAccounts", resource_id=str(ma.id), resource_path=ma.name, details={"enabled": ma.enabled})
+            flash(f"MachineAccount '{ma.name}' {'enabled' if ma.enabled else 'disabled'}.", "success")
+    except CorvusError as exc:
+        flash(exc.message, "error")
+    return redirect(url_for("web.external_access_view"))
+
+
+@web_bp.route("/external-access/machine-accounts/<uuid:ma_id>/delete", methods=["POST"])
+def delete_machine_account(ma_id: uuid.UUID):
+    sf = current_app.extensions["corvus_session_factory"]
+    try:
+        with rls_session(sf, _ctx()) as session:
+            ma = session.get(MachineAccount, ma_id)
+            if not ma:
+                raise NotFoundError("MachineAccount not found")
+            if not has_permission(session, None, "machineAccounts", "delete"):
+                raise PermissionDeniedError("Not permitted to delete MachineAccount")
+            name = ma.name
+            session.delete(ma)
+            session.flush()
+            _audit("delete", "machineAccounts", resource_id=str(ma_id), resource_path=name)
+            flash(f"MachineAccount '{name}' deleted.", "success")
+    except CorvusError as exc:
+        flash(exc.message, "error")
+    return redirect(url_for("web.external_access_view"))
+
+
+@web_bp.route("/external-access/eso/wizard/provision", methods=["POST"])
 def eso_wizard_provision_route():
     """HTMX endpoint for the Settings -> External Secrets Setup Wizard.
 
@@ -2611,7 +2757,7 @@ def eso_wizard_provision_route():
         )
 
 
-@web_bp.route("/settings/eso/test", methods=["POST"])
+@web_bp.route("/external-access/eso/test", methods=["POST"])
 def eso_access_test_route():
     """HTMX endpoint simulating real MachineAccount RLS access (zero plaintext decryption)."""
     sf = current_app.extensions["corvus_session_factory"]

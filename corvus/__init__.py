@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import joinedload
 
 from corvus.api.eso import eso_bp
+from corvus.api.v1 import api_v1_bp
 from corvus.audit.logger import configure_logging
 from corvus.config import CorvusConfig
 from corvus.crd.seeder import seed_builtin_yaml
@@ -48,6 +49,7 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
     app.extensions["corvus_crypto"] = crypto
 
     app.register_blueprint(eso_bp)
+    app.register_blueprint(api_v1_bp)
     app.register_blueprint(web_bp)
 
     @app.context_processor

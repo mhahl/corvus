@@ -12,14 +12,16 @@ SENSITIVE_KEY_PATTERN = re.compile(
     r"(password|passwd|secret|private_key|passphrase|token|authorization|proxy_secret|dek|kek|cookie)",
     re.IGNORECASE,
 )
-TOKEN_VALUE_PATTERN = re.compile(r"corvus_ma_[A-Za-z0-9_-]+")
+SAFE_AUDIT_KEYS = frozenset({"token_prefix"})
+TOKEN_VALUE_PATTERN = re.compile(r"corvus_(ma|pat)_[A-Za-z0-9_-]+")
 
 
 def redact_sensitive_dict(data: Any) -> Any:
     if isinstance(data, dict):
         cleaned: dict[str, Any] = {}
         for k, v in data.items():
-            if SENSITIVE_KEY_PATTERN.search(str(k)):
+            k_str = str(k)
+            if k_str.lower() not in SAFE_AUDIT_KEYS and SENSITIVE_KEY_PATTERN.search(k_str):
                 cleaned[k] = "[REDACTED]"
             else:
                 cleaned[k] = redact_sensitive_dict(v)
@@ -27,7 +29,7 @@ def redact_sensitive_dict(data: Any) -> Any:
     if isinstance(data, list):
         return [redact_sensitive_dict(item) for item in data]
     if isinstance(data, str):
-        return TOKEN_VALUE_PATTERN.sub("corvus_ma_[REDACTED]", data)
+        return TOKEN_VALUE_PATTERN.sub(r"corvus_\1_[REDACTED]", data)
     return data
 
 

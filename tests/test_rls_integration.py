@@ -326,12 +326,15 @@ def test_oidc_group_sync_rls_and_cyberark_navigation_layout(pg_app):
     assert dev2_client.get("/", headers=_proxy_headers("dev2@corvus.local", "developers")).status_code == 200
 
     # 2. Admin sees all synced groups & users on /groups, and #vault-tree-pane is ABSENT on non-Secrets pages
-    for path in ["/groups", "/rbac", "/secret-types", "/machine-accounts", "/settings", "/audit", "/yaml"]:
+    for path in ["/groups", "/rbac", "/secret-types", "/external-access", "/profile", "/settings", "/audit", "/yaml"]:
         resp = admin_client.get(path, headers=_proxy_headers("admin@corvus.local", "admins"))
         assert resp.status_code == 200, f"{path} returned {resp.status_code}"
         page_html = resp.get_data(as_text=True)
         assert 'id="app-sidenav"' in page_html
         assert 'id="vault-tree-pane"' not in page_html
+
+    # Legacy /machine-accounts route removed (now lives under /external-access)
+    assert admin_client.get("/machine-accounts", headers=_proxy_headers("admin@corvus.local", "admins")).status_code == 404
 
     admin_groups_html = admin_client.get("/groups", headers=_proxy_headers("admin@corvus.local", "admins")).get_data(as_text=True)
     assert "admins" in admin_groups_html
@@ -711,11 +714,11 @@ def test_settings_identity_self_introspection_and_rls(pg_app):
     )
     assert rev_resp.status_code == 200
 
-    dev_settings = client.get("/settings", headers=dev_headers)
-    assert dev_settings.status_code == 200
-    dev_html = dev_settings.get_data(as_text=True)
+    dev_profile = client.get("/profile", headers=dev_headers)
+    assert dev_profile.status_code == 200
+    dev_html = dev_profile.get_data(as_text=True)
 
-    # Own binding, personal activity, and sign-out shown; sibling/admin data hidden
+    # Own binding, personal activity, and sign-out shown on /profile; sibling/admin data hidden
     assert "dev-settings-app-viewer" in dev_html
     assert "Group:developers" in dev_html
     assert "/settings-app" in dev_html
@@ -723,9 +726,13 @@ def test_settings_identity_self_introspection_and_rls(pg_app):
     assert "/oauth2/sign_out" in dev_html
     assert "meta-settings-app-viewer" not in dev_html
     assert "bootstrap-cluster-admin" not in dev_html
-    assert "Envelope encryption &amp; key versions" not in dev_html
 
-    # 3. Admin user sees Platform & security diagnostics Tab
+    # Regular user /settings shows Appearance & workspace only (no Platform & security)
+    dev_settings = client.get("/settings", headers=dev_headers)
+    assert dev_settings.status_code == 200
+    assert "Envelope encryption &amp; key versions" not in dev_settings.get_data(as_text=True)
+
+    # 3. Admin user sees Platform & security diagnostics Tab on /settings
     admin_settings = client.get("/settings", headers=admin_headers)
     assert admin_settings.status_code == 200
     admin_html = admin_settings.get_data(as_text=True)
@@ -1602,8 +1609,12 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
         secret_dir_id = secret_dir.id
         s_db_id = s_db.id
 
-    # 1. Settings -> External Secrets tab renders for admins & developers; deep-links activate tab
-    r_dev = client.get(f"/settings?eso_secret={s_db_id}", headers=dev_headers)
+    # 1. External access -> External Secrets tab renders for admins & developers; deep-links activate eso tab
+    r_admin_default = client.get("/external-access", headers=admin_headers)
+    assert r_admin_default.status_code == 200
+    assert 'data-initial-tab="machine-accounts"' in r_admin_default.get_data(as_text=True)
+
+    r_dev = client.get(f"/external-access?eso_secret={s_db_id}", headers=dev_headers)
     assert r_dev.status_code == 200
     dev_html = r_dev.get_data(as_text=True)
     assert 'data-initial-tab="eso"' in dev_html
@@ -1613,7 +1624,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
 
     # Developer without machineAccounts:create is blocked (403) from creating a MachineAccount
     r_dev_deny = client.post(
-        "/settings/eso/wizard/provision",
+        "/external-access/eso/wizard/provision",
         data={
             "_csrf_token": dev_csrf,
             "identity_mode": "create",
@@ -1628,7 +1639,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
 
     # Developer CAN use manifest_only mode to generate valid ESO v1 ExternalSecret YAML
     r_dev_ok = client.post(
-        "/settings/eso/wizard/provision",
+        "/external-access/eso/wizard/provision",
         data={
             "_csrf_token": dev_csrf,
             "identity_mode": "manifest_only",
@@ -1647,12 +1658,13 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
     assert "SUPER_SECRET_DB_PASSWORD_XYZ" not in dev_out
 
     # 2. Admin provisions MachineAccount + binds /prod & /restricted atomically via Setup Wizard
-    r_admin = client.get(f"/settings?eso_dir={prod_dir_id}", headers=admin_headers)
+    r_admin = client.get(f"/external-access?eso_dir={prod_dir_id}", headers=admin_headers)
     assert r_admin.status_code == 200
+    assert 'data-initial-tab="eso"' in r_admin.get_data(as_text=True)
     admin_csrf = _extract_csrf(r_admin.get_data(as_text=True))
 
     r_prov = client.post(
-        "/settings/eso/wizard/provision",
+        "/external-access/eso/wizard/provision",
         data={
             "_csrf_token": admin_csrf,
             "identity_mode": "create",
@@ -1706,7 +1718,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
         ma_id = ma.id
 
     r_idem = client.post(
-        "/settings/eso/wizard/provision",
+        "/external-access/eso/wizard/provision",
         data={
             "_csrf_token": admin_csrf,
             "identity_mode": "existing",
@@ -1724,7 +1736,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
 
     # 4. Live Access Tester: verifies RLS without decrypting plaintext AND intersects with caller RLS!
     r_test_admin = client.post(
-        "/settings/eso/test",
+        "/external-access/eso/test",
         data={
             "_csrf_token": admin_csrf,
             "test_ma_id": str(ma_id),
@@ -1744,12 +1756,12 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
     assert "RESTRICTED_MASTER_PLAINTEXT_999" not in admin_test_html
 
     # Caller-RLS intersection: eso-ops can list MachineAccounts & view /prod/payments, NOT /restricted!
-    ops_settings = client.get("/settings#eso", headers=ops_headers)
-    assert ops_settings.status_code == 200
-    ops_csrf = _extract_csrf(ops_settings.get_data(as_text=True))
+    ops_ea = client.get("/external-access", headers=ops_headers)
+    assert ops_ea.status_code == 200
+    ops_csrf = _extract_csrf(ops_ea.get_data(as_text=True))
 
     r_test_ops = client.post(
-        "/settings/eso/test",
+        "/external-access/eso/test",
         data={
             "_csrf_token": ops_csrf,
             "test_ma_id": str(ma_id),
@@ -1767,7 +1779,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
 
     # Out-of-scope path returns simulated HTTP 404 with remediation hint
     r_test_404 = client.post(
-        "/settings/eso/test",
+        "/external-access/eso/test",
         data={
             "_csrf_token": admin_csrf,
             "test_ma_id": str(ma_id),
@@ -1781,7 +1793,7 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
 
     # Malformed selector returns simulated HTTP 400
     r_test_400 = client.post(
-        "/settings/eso/test",
+        "/external-access/eso/test",
         data={
             "_csrf_token": admin_csrf,
             "test_ma_id": str(ma_id),
@@ -1795,9 +1807,9 @@ def test_eso_setup_wizard_flat_data_and_caller_safe_access_tester(pg_app):
     assert "HTTP 400" in r_test_400.get_data(as_text=True)
 
     # Disabled MachineAccount returns simulated HTTP 401
-    client.post(f"/machine-accounts/{ma_id}/toggle", data={"_csrf_token": admin_csrf}, headers=admin_headers)
+    client.post(f"/external-access/machine-accounts/{ma_id}/toggle", data={"_csrf_token": admin_csrf}, headers=admin_headers)
     r_test_401 = client.post(
-        "/settings/eso/test",
+        "/external-access/eso/test",
         data={
             "_csrf_token": admin_csrf,
             "test_ma_id": str(ma_id),

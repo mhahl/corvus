@@ -1,0 +1,326 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}External access{% endblock %}
+
+{% block content %}
+<div
+  class="w-full p-4 lg:p-6 space-y-5"
+  x-data="externalAccessTabs"
+  data-initial-tab="{{ initial_ea_tab|default('eso') }}"
+  data-can-view-ma="{{ '1' if can_view_ma else '0' }}"
+>
+  <!-- PageHeader -->
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <div>
+      <h1 class="sg-heading text-xl font-semibold">External access</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Machine accounts, API tokens, and External Secrets setup.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{ url_for('api_v1.openapi_spec') }}" target="_blank" rel="noopener" class="btn btn-sm">
+        {{ icon('file-code', 14) }}
+        <span>OpenAPI schema</span>
+      </a>
+      {% if can_create_ma %}
+      <div x-data="dialogOpener">
+        <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-ma" x-on:click="openById">
+          {{ icon('plus', 14) }}
+          <span>New machine account</span>
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Underline Tabs -->
+  <div role="tablist" class="tabs tabs-border border-b border-base-300">
+    {% if can_view_ma %}
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showMachineAccounts" x-bind:class="machineAccountsTabClass">
+      {{ icon('bot', 14) }}
+      <span>Machine accounts</span>
+      <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ accounts|length }}</span>
+    </button>
+    {% endif %}
+    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showEso" x-bind:class="esoTabClass">
+      {{ icon('terminal', 14) }}
+      <span>External Secrets</span>
+    </button>
+  </div>
+
+  <!-- Tab 1: Machine Accounts (Default when permitted) -->
+  {% if can_view_ma %}
+  <div x-show="isMachineAccounts" x-cloak class="space-y-5" x-data="viewMode">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="text-xs text-base-content/70">
+        API token identities for automated secret syncing and scripts.
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100">
+          <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass">
+            {{ icon('layout-grid', 13) }}
+            <span>GUI</span>
+          </button>
+          <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showYaml" x-bind:class="yamlTabClass">
+            {{ icon('code-2', 13) }}
+            <span>YAML</span>
+          </button>
+        </div>
+        <button type="button" class="btn btn-sm" x-on:click="showEso">
+          {{ icon('wand', 14) }}
+          <span>ESO setup wizard</span>
+        </button>
+      </div>
+    </div>
+
+    {% if generated_token %}
+    <div class="card card-border bg-base-100 border-warning p-4 space-y-3 sg-accent-top" x-data="copyWidget">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="sg-heading text-sm font-semibold">One-time API token for <code class="font-mono">{{ generated_account_name }}</code></h2>
+          <p class="text-xs text-base-content/70">Copy this token now. Corvus stores only a hash and will not display this token again.</p>
+        </div>
+        <button type="button" class="btn btn-sm" data-copy-target="ma-one-time-token" data-copy-sensitive="1" x-on:click="copyFromTarget">
+          <span x-show="notCopied">Copy token</span>
+          <span x-show="copied" x-cloak>Copied</span>
+        </button>
+      </div>
+      <div class="mockup-code bg-neutral text-neutral-content text-xs">
+        <pre><code id="ma-one-time-token">{{ generated_token }}</code></pre>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="text-xs font-semibold">External Secrets SecretStore (v1) example</div>
+        <button type="button" class="btn btn-xs" x-on:click="showEso">Open full ESO Setup Wizard →</button>
+      </div>
+      <textarea
+        id="ma-eso-inline-example"
+        aria-label="External Secrets SecretStore YAML example"
+        data-yaml-editor
+        readonly
+        rows="18"
+        spellcheck="false"
+        class="textarea w-full font-mono text-xs leading-5"
+      >{{ eso_store_yaml }}</textarea>
+    </div>
+    {% endif %}
+
+    <!-- GUI View -->
+    <div x-show="isGui">
+      <div class="card card-border bg-base-100 border-base-300">
+        <div class="overflow-x-auto md:overflow-visible">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Status</th>
+                <th>Token prefix</th>
+                <th>Expires</th>
+                <th>Last used</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ma in accounts %}
+              <tr x-data="dialogOpener">
+                <td>
+                  <div class="font-mono text-xs font-medium">{{ ma.name }}</div>
+                  {% if ma.description %}
+                  <div class="text-xs text-base-content/60">{{ ma.description }}</div>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if ma.enabled %}
+                  <span class="badge badge-soft badge-success badge-xs">Enabled</span>
+                  {% else %}
+                  <span class="badge badge-soft badge-error badge-xs">Disabled</span>
+                  {% endif %}
+                </td>
+                <td class="font-mono text-xs sg-tabular">
+                  {% if ma.token_prefix %}corvus_ma_{{ ma.token_prefix }}_…{% else %}-{% endif %}
+                </td>
+                <td class="font-mono text-xs sg-tabular text-base-content/70">
+                  {{ ma.expires_at.strftime('%Y-%m-%d') if ma.expires_at else 'Never' }}
+                </td>
+                <td class="font-mono text-xs sg-tabular text-base-content/70">
+                  {{ ma.last_used_at.strftime('%Y-%m-%d %H:%M UTC') if ma.last_used_at else 'Never' }}
+                </td>
+                <td class="text-right whitespace-nowrap">
+                  <details class="dropdown dropdown-end" data-action-menu>
+                    <summary class="btn btn-ghost btn-xs btn-square" aria-label="Actions for {{ ma.name }}" title="Actions">
+                      {{ icon('more-horizontal', 14) }}
+                    </summary>
+                    <ul class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box z-30 mt-1 w-48 p-1 shadow-sm text-left">
+                      <li>
+                        <button type="button" data-dialog-id="yaml-ma-{{ ma.id }}" x-on:click="openById">
+                          {{ icon('file-code', 14) }}
+                          <span>View YAML</span>
+                        </button>
+                      </li>
+                      <li>
+                        <a href="{{ url_for('web.external_access_view', eso_ma=ma.id) }}#eso">
+                          {{ icon('wand', 14) }}
+                          <span>ESO setup wizard</span>
+                        </a>
+                      </li>
+                      <li>
+                        <button type="button" data-dialog-id="modal-eso-store-snippet" x-on:click="openById">
+                          {{ icon('terminal', 14) }}
+                          <span>ESO SecretStore</span>
+                        </button>
+                      </li>
+                      {% if can_update_ma %}
+                      <li>
+                        <button
+                          type="button"
+                          data-dialog-id="modal-confirm-action"
+                          data-confirm-url="{{ url_for('web.rotate_machine_account_token', ma_id=ma.id) }}"
+                          data-confirm-title="Rotate machine token"
+                          data-confirm-message="Generate a new token for '{{ ma.name }}'? The existing token will be revoked immediately."
+                          data-confirm-label="Rotate token"
+                          data-confirm-style="primary"
+                          x-on:click="openById"
+                        >
+                          {{ icon('refresh-cw', 14) }}
+                          <span>Rotate token</span>
+                        </button>
+                      </li>
+                      <li>
+                        <form method="post" action="{{ url_for('web.toggle_machine_account', ma_id=ma.id) }}" class="p-0">
+                          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                          <button type="submit" class="w-full text-left flex items-center gap-2 px-2.5 py-1.5">
+                            {{ icon('shield-check', 14) }}
+                            <span>{% if ma.enabled %}Disable account{% else %}Enable account{% endif %}</span>
+                          </button>
+                        </form>
+                      </li>
+                      {% endif %}
+                      {% if can_delete_ma %}
+                      <li class="border-t border-base-300 mt-1 pt-1">
+                        <button
+                          type="button"
+                          class="text-error"
+                          data-dialog-id="modal-confirm-action"
+                          data-confirm-url="{{ url_for('web.delete_machine_account', ma_id=ma.id) }}"
+                          data-confirm-title="Delete machine account"
+                          data-confirm-message="Permanently delete machine account '{{ ma.name }}'? Workloads using its token will immediately lose access."
+                          data-confirm-label="Delete account"
+                          data-confirm-style="error"
+                          x-on:click="openById"
+                        >
+                          {{ icon('trash', 14) }}
+                          <span>Delete account</span>
+                        </button>
+                      </li>
+                      {% endif %}
+                    </ul>
+                  </details>
+                  <dialog id="yaml-ma-{{ ma.id }}" class="modal text-left">
+                    {% set modal_title = ma.name ~ ' (MachineAccount YAML)' %}
+                    {% set yaml_editor_id = 'yaml-ma-editor-' ~ ma.id %}
+                    {% set yaml_content = account_yamls[ma.id|string] %}
+                    {% set yaml_filename = ma.name ~ '-machine-account.yaml' %}
+                    {% set yaml_return_url = url_for('web.external_access_view') %}
+                    {% set yaml_editable = can_update_ma %}
+                    {% include 'partials/yaml_modal_editor.html' %}
+                  </dialog>
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="6" class="text-center py-8 text-xs text-base-content/60">No machine accounts created yet.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- YAML View -->
+    <div x-show="isYaml" x-cloak>
+      {% set yaml_editor_id = 'ma-yaml-editor' %}
+      {% set yaml_content = machine_accounts_all_yaml %}
+      {% set yaml_filename = 'corvus-machine-accounts.yaml' %}
+      {% set yaml_return_url = url_for('web.external_access_view') %}
+      {% include 'partials/fairway_yaml_panel.html' %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Tab 2: External Secrets Setup Wizard & Access Tester -->
+  <div x-show="isEso" x-cloak class="space-y-5">
+    {% include 'partials/settings_eso_tab.html' %}
+  </div>
+</div>
+
+{% if can_view_ma %}
+<!-- Modal: On-Demand ESO SecretStore Snippet -->
+<dialog id="modal-eso-store-snippet" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-3xl space-y-3" x-data="copyWidget">
+    <div class="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-base-300">
+      <div>
+        <h3 class="sg-heading text-base font-semibold">ESO SecretStore manifest (v1)</h3>
+        <p class="text-xs text-base-content/70 mt-0.5">
+          Store the Bearer token in a secret named <code class="font-mono">corvus-eso-token</code> (key: <code class="font-mono">token</code>) labeled <code class="font-mono">external-secrets.io/type: webhook</code>.
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a href="{{ url_for('web.external_access_view') }}#eso" class="btn btn-xs btn-primary">
+          {{ icon('wand', 12) }}
+          <span>Setup wizard</span>
+        </a>
+        <button type="button" class="btn btn-xs" data-copy-target="ma-eso-store-code" x-on:click="copyFromTarget">
+          {{ icon('copy', 13) }}
+          <span x-show="notCopied">Copy</span>
+          <span x-show="copied" x-cloak>Copied</span>
+        </button>
+        <button type="button" class="btn btn-xs" data-download-target="ma-eso-store-code" data-download-filename="corvus-secretstore.yaml" x-on:click="downloadFromTarget">
+          {{ icon('download', 13) }}
+          <span>Download .yaml</span>
+        </button>
+      </div>
+    </div>
+    <textarea
+      id="ma-eso-store-code"
+      aria-label="ESO SecretStore YAML manifest"
+      data-yaml-editor
+      readonly
+      rows="18"
+      spellcheck="false"
+      class="textarea w-full font-mono text-xs leading-5"
+    >{{ eso_store_yaml }}</textarea>
+    <div class="modal-action mt-2">
+      <button type="button" class="btn btn-sm" x-on:click="closeParent">Close</button>
+    </div>
+  </div>
+</dialog>
+{% endif %}
+
+{% if can_create_ma %}
+<!-- Modal: Create MachineAccount -->
+<dialog id="modal-new-ma" class="modal" x-data="dialogOpener">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
+    <h3 class="sg-heading text-base font-semibold">Create machine account</h3>
+    <form method="post" action="{{ url_for('web.create_machine_account_route') }}" class="mt-4 space-y-3">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <fieldset class="fieldset">
+        <label for="ma_name" class="label text-xs">Account name</label>
+        <input id="ma_name" name="name" type="text" required placeholder="eso-prod-cluster" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="ma_desc" class="label text-xs">Description</label>
+        <input id="ma_desc" name="description" type="text" placeholder="External Secrets in prod cluster" class="input input-sm w-full" />
+      </fieldset>
+      <fieldset class="fieldset">
+        <label for="ma_exp" class="label text-xs">Token expiration (days, blank = no expiry)</label>
+        <input id="ma_exp" name="expires_days" type="number" min="1" placeholder="90" class="input input-sm w-full font-mono" />
+      </fieldset>
+      <div class="modal-action">
+        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="submit" class="btn btn-sm btn-primary">Create &amp; generate token</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

@@ -92,7 +92,7 @@ up_stack() {
         --email-domain=* \
         --redirect-url=http://localhost:4180/oauth2/callback \
         --skip-provider-button=true \
-        --skip-auth-route="^/api/v1/eso/webhook$" \
+        --skip-auth-route="^/api/v1/" \
         --skip-auth-route="^/healthz$" >/dev/null
 
     "$RUNTIME" ps --filter "name=corvus-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

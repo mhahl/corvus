@@ -151,14 +151,12 @@
             </a>
           </li>
           {% endif %}
-          {% if nav_perms and nav_perms.can_view_machine_accounts %}
           <li>
-            <a href="{{ url_for('web.machine_accounts_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'machine_accounts' %}aria-current="page"{% endif %} title="Machine accounts">
-              {{ icon('bot', 16) }}
-              <span x-show="isExpanded" class="truncate">Machine accounts</span>
+            <a href="{{ url_for('web.external_access_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'external_access' %}aria-current="page"{% endif %} title="External access">
+              {{ icon('terminal', 16) }}
+              <span x-show="isExpanded" class="truncate">External access</span>
             </a>
           </li>
-          {% endif %}
         </ul>
       </div>
 
@@ -186,6 +184,19 @@
             </a>
           </li>
           {% endif %}
+        </ul>
+      </div>
+
+      <!-- Account Section -->
+      <div>
+        <div x-show="isExpanded" class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">Account</div>
+        <ul class="menu menu-sm p-0 gap-0.5 w-full">
+          <li>
+            <a href="{{ url_for('web.profile_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'profile' %}aria-current="page"{% endif %} title="Profile">
+              {{ icon('user', 16) }}
+              <span x-show="isExpanded" class="truncate">Profile</span>
+            </a>
+          </li>
           <li>
             <a href="{{ url_for('web.settings_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'settings' %}aria-current="page"{% endif %} title="Settings">
               {{ icon('settings', 16) }}
@@ -199,7 +210,7 @@
     <!-- Bottom User & Theme Footer -->
     <div class="p-2.5 border-t border-base-300 flex items-center justify-between gap-2 shrink-0" x-data="themeControl">
       {% if ctx %}
-      <a href="{{ url_for('web.settings_view') }}" class="flex items-center gap-2 min-w-0 flex-1 hover:text-primary" title="{{ ctx.subject_id }}">
+      <a href="{{ url_for('web.profile_view') }}" class="flex items-center gap-2 min-w-0 flex-1 hover:text-primary" title="{{ ctx.subject_id }}">
         <span class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-base-200 border border-base-300 shrink-0">
           {{ icon('user', 14, 'text-base-content/80') }}
         </span>

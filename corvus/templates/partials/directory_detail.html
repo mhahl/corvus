@@ -54,7 +54,7 @@
         </summary>
         <ul class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box z-30 mt-1 w-48 p-1 shadow-sm">
           <li>
-            <a href="{{ url_for('web.settings_view', eso_dir=selected_node.id) }}#eso">
+            <a href="{{ url_for('web.external_access_view', eso_dir=selected_node.id) }}#eso">
               {{ icon('terminal', 14) }}
               <span>Sync with ESO</span>
             </a>
