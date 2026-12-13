@@ -6,12 +6,18 @@ from flask import Flask, request as flask_request
 from corvus.api.v1.openapi import build_openapi_spec
 from corvus.audit.logger import redact_sensitive_dict
 from corvus.auth.api_auth import authenticate_api_bearer
-from corvus.auth.machine_token import AuthenticationError, generate_machine_token
+from corvus.auth.machine_token import (
+    AuthenticationError,
+    _verify_cached_or_argon2,
+    clear_machine_token_cache,
+    generate_machine_token,
+)
 from corvus.auth.personal_token import (
     PAT_PREFIX_TAG,
     generate_personal_token,
     parse_personal_token,
 )
+from corvus.secrets.service import escape_sql_like
 
 
 def test_generate_and_parse_personal_token():
@@ -105,10 +111,11 @@ def test_openapi_spec_structure():
         "/api/v1/tokens/{id}",
         "/api/v1/audit",
         "/api/v1/yaml",
-        "/api/v1/eso/test",
+        "/api/v1/eso/webhook",
     ]
     for path in expected_paths:
         assert path in spec["paths"], f"Missing OpenAPI path: {path}"
+    assert "/api/v1/eso/test" not in spec["paths"]
 
 
 def test_audit_log_redacts_pat_values_but_preserves_short_token_prefix():
@@ -123,3 +130,58 @@ def test_audit_log_redacts_pat_values_but_preserves_short_token_prefix():
     assert cleaned["token_prefix"] == "a1b2c3d4"
     assert cleaned["token"] == "[REDACTED]"
     assert cleaned["raw_note"] == "leaked corvus_pat_[REDACTED] here"
+
+
+def test_audit_log_preserves_safe_secret_type_metadata_keys():
+    cleaned = redact_sensitive_dict(
+        {
+            "secret_type": "database-credential",
+            "secret_type_id": "st-123",
+            "preserved_secret_fields": ["username", "host"],
+            "password": "should-be-redacted",
+        }
+    )
+    assert cleaned["secret_type"] == "database-credential"
+    assert cleaned["secret_type_id"] == "st-123"
+    assert cleaned["preserved_secret_fields"] == ["username", "host"]
+    assert cleaned["password"] == "[REDACTED]"
+
+
+def test_escape_sql_like_escapes_wildcards():
+    assert escape_sql_like(r"/prod_1/100%\team") == r"/prod\_1/100\%\\team"
+
+
+def test_machine_token_cache_hits_and_invalidates_on_hash_rotation(monkeypatch):
+    clear_machine_token_cache()
+    full_1, prefix_1, hash_1 = generate_machine_token()
+    full_2, _prefix_2, hash_2 = generate_machine_token()
+
+    calls = 0
+    from corvus.auth import machine_token as mt_mod
+
+    orig_hasher = mt_mod._HASHER
+
+    class _CountingHasher:
+        def verify(self, stored_hash: str, raw_token: str) -> bool:
+            nonlocal calls
+            calls += 1
+            return orig_hasher.verify(stored_hash, raw_token)
+
+    monkeypatch.setattr(mt_mod, "_HASHER", _CountingHasher())
+
+    _verify_cached_or_argon2(prefix_1, full_1, hash_1)
+    assert calls == 1
+    _verify_cached_or_argon2(prefix_1, full_1, hash_1)
+    assert calls == 1
+
+    # Rotating stored_hash immediately invalidates cached digest match
+    with pytest.raises(AuthenticationError):
+        _verify_cached_or_argon2(prefix_1, full_1, hash_2)
+    assert calls == 2
+
+    # Wrong token against original hash also misses cache and fails
+    with pytest.raises(AuthenticationError):
+        _verify_cached_or_argon2(prefix_1, full_2, hash_1)
+    assert calls == 3
+
+    clear_machine_token_cache()

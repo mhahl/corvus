@@ -1,17 +1,25 @@
-"""Personal Access Token (PAT) generation and Argon2id Bearer authentication with live OIDC group sync."""
+"""Personal Access Token (PAT) generation, creation, and Argon2id Bearer authentication with live OIDC group sync."""
 from __future__ import annotations
 
+import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from flask import Request
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
+from sqlalchemy.orm import Session
 
 from corvus.auth.machine_token import AuthenticationError, _HASHER
+from corvus.db.models import PersonalAccessToken
 from corvus.db.rls import RLSContext
+from corvus.secrets.service import CorvusError, PermissionDeniedError
 
 PAT_PREFIX_TAG = "corvus_pat_"
+PAT_DEFAULT_EXPIRES_DAYS = 90
+PAT_MAX_EXPIRES_DAYS = 365
+_PAT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 def generate_personal_token() -> tuple[str, str, str]:
@@ -34,6 +42,63 @@ def parse_personal_token(raw_token: str) -> tuple[str, str]:
     if len(prefix) != 8 or not secret_part:
         raise AuthenticationError("Malformed personal access token prefix")
     return raw_token, prefix
+
+
+def create_personal_access_token(
+    session: Session,
+    *,
+    ctx: RLSContext,
+    name: str,
+    description: str = "",
+    expires_days: Any = None,
+) -> tuple[PersonalAccessToken, str]:
+    """Validate identity, PAT name, uniqueness, and mandatory 1-365d expiry before minting."""
+    if ctx.subject_type != "user":
+        raise PermissionDeniedError("Only human user identities can mint personal access tokens")
+
+    clean_name = (name or "").strip()
+    if not clean_name or not _PAT_NAME_RE.match(clean_name):
+        raise CorvusError(
+            "Valid 'name' is required (alphanumeric start, '.', '_', '-', max 128 chars)",
+            status_code=400,
+        )
+
+    if expires_days in (None, ""):
+        days = PAT_DEFAULT_EXPIRES_DAYS
+    else:
+        try:
+            days = int(expires_days)
+        except (TypeError, ValueError) as exc:
+            raise CorvusError("Expiration days must be a positive integer", status_code=400) from exc
+        if days < 1 or days > PAT_MAX_EXPIRES_DAYS:
+            raise CorvusError(
+                f"Expiration days must be between 1 and {PAT_MAX_EXPIRES_DAYS}",
+                status_code=400,
+            )
+
+    existing = session.scalar(
+        select(PersonalAccessToken).where(
+            PersonalAccessToken.user_subject_id == ctx.subject_id,
+            PersonalAccessToken.name == clean_name,
+            PersonalAccessToken.revoked_at.is_(None),
+        )
+    )
+    if existing:
+        raise CorvusError(f"Active personal access token '{clean_name}' already exists", status_code=409)
+
+    expires_at = datetime.now(timezone.utc) + timedelta(days=days)
+    full_token, prefix, token_hash = generate_personal_token()
+    pat = PersonalAccessToken(
+        user_subject_id=ctx.subject_id,
+        name=clean_name,
+        description=(description or "").strip()[:500],
+        token_prefix=prefix,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    session.add(pat)
+    session.flush()
+    return pat, full_token
 
 
 def authenticate_personal_token(request: Request, engine: Engine) -> tuple[RLSContext, str]:

@@ -45,3 +45,15 @@ def test_secret_yaml_dumper_formats_multiline_as_literal_block():
     reloaded = yaml.safe_load(dumped)
     assert reloaded["spec"]["data"]["private_key"] == pem
     assert reloaded["spec"]["data"]["label"] == "single"
+
+
+@pytest.mark.parametrize("bad_name", ["../escape", "bad/slash", "has space", ".leading-dot", "-leading-dash"])
+def test_crd_metadata_name_rejects_invalid_characters(bad_name: str):
+    doc = {
+        "apiVersion": "corvus.io/v1alpha1",
+        "kind": "Directory",
+        "metadata": {"name": bad_name},
+        "spec": {"path": "/valid"},
+    }
+    with pytest.raises(Exception):
+        parse_crd_document(doc)

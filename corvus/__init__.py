@@ -14,7 +14,7 @@ from sqlalchemy.orm import joinedload
 
 from corvus.api.eso import eso_bp
 from corvus.api.v1 import api_v1_bp
-from corvus.audit.logger import configure_logging
+from corvus.audit.logger import configure_logging, write_audit_event
 from corvus.config import CorvusConfig
 from corvus.crd.seeder import seed_builtin_yaml
 from corvus.crypto.envelope import EnvelopeCrypto
@@ -64,7 +64,6 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
             "reveal_timeout_seconds": cfg.reveal_timeout_seconds,
             "expiry_warning_days": cfg.expiry_warning_days,
             "expiry_info": expiry_info,
-            "eso_base_url": cfg.eso_base_url,
         }
 
     @app.after_request
@@ -291,3 +290,53 @@ def _register_cli(app: Flask, cfg: CorvusConfig) -> None:
 
         if fail_on_expired and expired_count > 0:
             sys.exit(2)
+
+    @app.cli.command("revoke-user")
+    @click.option(
+        "--subject",
+        required=True,
+        help="User subject ID (e.g. dev@corvus.local) whose PATs and cached OIDC groups should be revoked.",
+    )
+    def revoke_user_cmd(subject: str) -> None:
+        """Revoke all active Personal Access Tokens and purge cached OIDC group memberships for an offboarded user (runs under corvus_migrator)."""
+        clean_subject = subject.strip()
+        if not clean_subject:
+            raise click.BadParameter("--subject must be non-empty")
+
+        migrator_engine = create_migrator_engine(cfg.migrator_database_url)
+        now = datetime.now(timezone.utc)
+        try:
+            with migrator_engine.begin() as conn:
+                revoked_pats = conn.execute(
+                    text(
+                        """
+                        UPDATE personal_access_tokens
+                        SET revoked_at = :now
+                        WHERE user_subject_id = :subject AND revoked_at IS NULL
+                        """
+                    ),
+                    {"now": now, "subject": clean_subject},
+                ).rowcount or 0
+                cleared_groups = conn.execute(
+                    text("DELETE FROM oidc_group_memberships WHERE user_subject_id = :subject"),
+                    {"subject": clean_subject},
+                ).rowcount or 0
+
+            write_audit_event(
+                migrator_engine,
+                actor_type="system",
+                actor_id="corvus_migrator",
+                action="revoke_user_access",
+                resource_type="users",
+                resource_path=clean_subject,
+                status="allow",
+                details={
+                    "revoked_pats": int(revoked_pats),
+                    "cleared_oidc_memberships": int(cleared_groups),
+                },
+            )
+            click.echo(
+                f"Offboarded '{clean_subject}': revoked {revoked_pats} PAT(s) and cleared {cleared_groups} cached OIDC group membership(s)."
+            )
+        finally:
+            migrator_engine.dispose()

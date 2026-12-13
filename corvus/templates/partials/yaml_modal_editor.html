@@ -21,6 +21,9 @@
         {{ icon('download', 13) }}
         <span>Download .yaml</span>
       </button>
+      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+        {{ icon('x', 15) }}
+      </button>
     </div>
   </div>
 
@@ -46,7 +49,7 @@
       class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
     >{{ yaml_content }}</textarea>
     <div class="modal-action mt-2 flex flex-wrap items-center justify-between gap-2">
-      <button type="button" class="btn btn-sm" x-on:click="closeParent">Close</button>
+      <button type="button" class="btn btn-sm" x-on:click="closeDialog">Close</button>
       <div class="flex items-center gap-2">
         <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
         <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
@@ -64,7 +67,10 @@
     class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
   >{{ yaml_content }}</textarea>
   <div class="modal-action mt-2">
-    <button type="button" class="btn btn-sm" x-on:click="closeParent">Close</button>
+    <button type="button" class="btn btn-sm" x-on:click="closeDialog">Close</button>
   </div>
   {% endif %}
 </div>
+<form method="dialog" class="modal-backdrop">
+  <button type="submit">close</button>
+</form>

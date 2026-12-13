@@ -39,10 +39,11 @@ def build_openapi_spec() -> dict[str, Any]:
             "title": "Corvus Secrets Management API",
             "version": "1.0.0",
             "description": (
-                "Full-parity REST API for automating directories, secrets, versions, metadata labels, "
+                "REST API for automating directories, secrets, versions, metadata labels, "
                 "expiry, trash, secret types, roles, role bindings, machine accounts, personal access tokens, "
-                "audit logs, declarative YAML, and External Secrets Operator integration. "
-                "Authenticate with a Bearer MachineAccount token (corvus_ma_...) or Personal Access Token (corvus_pat_...)."
+                "audit logs, declarative YAML, and External Secrets Operator webhook integration. "
+                "Personal Access Tokens (corvus_pat_...) support read/write operations per RBAC; "
+                "MachineAccount tokens (corvus_ma_...) are strictly read-only."
             ),
         },
         "components": {
@@ -50,7 +51,7 @@ def build_openapi_spec() -> dict[str, Any]:
                 "BearerAuth": {
                     "type": "http",
                     "scheme": "bearer",
-                    "bearerFormat": "corvus_pat_<prefix>_<secret> | corvus_ma_<prefix>_<secret>",
+                    "bearerFormat": "corvus_pat_<prefix>_<secret> (read/write) | corvus_ma_<prefix>_<secret> (read-only)",
                 }
             },
             "schemas": {
@@ -159,7 +160,7 @@ def build_openapi_spec() -> dict[str, Any]:
                 "post": _op("Create encrypted secret", "Secrets", body={"$ref": "#/components/schemas/CreateSecretRequest"}, status="201"),
             },
             "/api/v1/secrets/by-path": {
-                "get": _op("Get secret by path (metadata by default; pass include_data=true to decrypt)", "Secrets", params=[path_query, {"name": "include_data", "in": "query", "schema": {"type": "boolean"}}, {"name": "version", "in": "query", "schema": {"type": "integer"}}]),
+                "get": _op("Get secret metadata by path (never returns plaintext; use /value to decrypt)", "Secrets", params=[path_query]),
                 "put": _op("Update or upsert (?create=true) secret values by path", "Secrets", params=[path_query, {"name": "create", "in": "query", "schema": {"type": "boolean"}}], body={"$ref": "#/components/schemas/UpdateSecretRequest"}),
                 "patch": _op("Rename or move secret by path", "Secrets", params=[path_query], body={"type": "object"}),
                 "delete": _op("Soft-delete secret by path", "Secrets", params=[path_query]),
@@ -174,7 +175,7 @@ def build_openapi_spec() -> dict[str, Any]:
                 "put": _op("Update or clear expiry in-place by path", "Secrets", params=[path_query], body={"type": "object", "required": ["expires_at"], "properties": {"expires_at": {"type": ["string", "null"]}}}),
             },
             "/api/v1/secrets/{id}": {
-                "get": _op("Get secret by UUID (metadata by default; pass include_data=true to decrypt)", "Secrets", params=[id_param, {"name": "include_data", "in": "query", "schema": {"type": "boolean"}}, {"name": "version", "in": "query", "schema": {"type": "integer"}}]),
+                "get": _op("Get secret metadata by UUID (never returns plaintext; use /value to decrypt)", "Secrets", params=[id_param]),
                 "put": _op("Rotate/update secret values (creates new immutable version)", "Secrets", params=[id_param], body={"$ref": "#/components/schemas/UpdateSecretRequest"}),
                 "patch": _op("Rename or move secret by UUID", "Secrets", params=[id_param], body={"type": "object"}),
                 "delete": _op("Soft-delete secret by UUID", "Secrets", params=[id_param]),
@@ -262,11 +263,16 @@ def build_openapi_spec() -> dict[str, Any]:
                 "post": _op("Dry-run or apply multi-document declarative YAML", "YAML", params=[{"name": "dry_run", "in": "query", "schema": {"type": "boolean"}}], body={"type": "object"}),
             },
             "/api/v1/eso/webhook": {
-                "get": _op("External Secrets Operator webhook provider endpoint (MachineAccount token only)", "ESO"),
-                "post": _op("External Secrets Operator webhook provider endpoint (MachineAccount token only)", "ESO"),
-            },
-            "/api/v1/eso/test": {
-                "post": _op("Simulate MachineAccount access without decrypting secret values", "ESO", body={"type": "object"}),
+                "get": _op(
+                    "External Secrets Operator single-secret webhook endpoint (MachineAccount token only)",
+                    "ESO",
+                    params=[
+                        {"name": "path", "in": "query", "schema": {"type": "string"}, "example": "/prod/db"},
+                        {"name": "id", "in": "query", "schema": {"type": "string", "format": "uuid"}},
+                        {"name": "version", "in": "query", "schema": {"type": "integer"}},
+                    ],
+                ),
+                "post": _op("External Secrets Operator single-secret webhook endpoint (MachineAccount token only)", "ESO"),
             },
         },
     }

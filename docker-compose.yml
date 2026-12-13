@@ -51,7 +51,6 @@ services:
       CORVUS_BOOTSTRAP_ADMIN_GROUP: "admins"
       CORVUS_BOOTSTRAP_ADMIN_USER: "admin@corvus.local"
       CORVUS_CSRF_COOKIE_SECURE: "false"
-      CORVUS_ESO_BASE_URL: "http://corvus:8080"
       CORVUS_LOG_LEVEL: "INFO"
     ports:
       # Exposed for direct ESO webhook testing in local dev; in prod restrict via NetworkPolicy

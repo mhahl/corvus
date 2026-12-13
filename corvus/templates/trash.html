@@ -31,8 +31,12 @@
     {% endif %}
   </div>
 
-  <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
+  <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
     {% if deleted_nodes %}
+    <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+      <span class="sg-heading text-xs font-semibold">Soft-deleted items ({{ deleted_nodes|length }})</span>
+      <input type="search" aria-label="Filter trash items" placeholder="Filter deleted items…" class="input input-xs font-mono w-56" x-model="query" x-on:input="applyFilter" />
+    </div>
     <div class="overflow-x-auto">
       <table class="table table-sm">
         <thead>
@@ -46,11 +50,13 @@
         </thead>
         <tbody>
           {% for n in deleted_nodes %}
-          <tr x-data="dialogOpener">
+          <tr x-data="dialogOpener" data-filter-row="{{ n.full_path }} {{ n.node_type }} {{ n.deleted_by or '' }}">
             <td class="font-mono text-xs">{{ n.full_path }}</td>
-            <td><span class="badge badge-ghost badge-xs">{{ n.node_type }}</span></td>
+            <td>
+              <span class="badge badge-ghost badge-xs">{{ 'Directory' if n.node_type == 'directory' else 'Secret' }}</span>
+            </td>
             <td class="font-mono text-xs">{{ n.deleted_by or '-' }}</td>
-            <td class="font-mono text-xs sg-tabular">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S') if n.deleted_at else '-' }}</td>
+            <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S UTC') if n.deleted_at else '-' }}</td>
             <td class="text-right whitespace-nowrap space-x-1">
               <form method="post" action="{{ url_for('web.restore_node_route', node_id=n.id) }}" class="inline">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
@@ -59,6 +65,7 @@
                   <span>Restore</span>
                 </button>
               </form>
+              {% if nav_perms and nav_perms.can_purge_any %}
               <button
                 type="button"
                 class="btn btn-ghost btn-xs text-error"
@@ -70,9 +77,13 @@
                 data-confirm-style="error"
                 x-on:click="openById"
               >Purge permanently</button>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}
+          <tr x-show="hasNoMatches" x-cloak>
+            <td colspan="5" class="text-center py-6 text-xs text-base-content/60">No deleted items match your filter.</td>
+          </tr>
         </tbody>
       </table>
     </div>

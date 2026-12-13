@@ -8,7 +8,7 @@
       {% set node_labels = (node.secret.custom_metadata or {}) if (node.node_type == 'secret' and node.secret) else {} %}
       <li data-tree-path="{{ node.full_path }}"{% if node_labels %} data-tree-labels="{% for lk, lv in node_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}"{% endif %}>
         {% if node.node_type == 'directory' %}
-        <div x-data="treeBranch">
+        <div x-data="treeBranch" data-branch-path="{{ node.full_path }}">
           <div
             data-tree-row
             data-active="{{ 'true' if is_selected else 'false' }}"

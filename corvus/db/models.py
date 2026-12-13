@@ -242,7 +242,7 @@ class PersonalAccessToken(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     token_prefix: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
     token_hash: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

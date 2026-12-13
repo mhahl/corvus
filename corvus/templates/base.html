@@ -28,7 +28,7 @@
       </a>
     </div>
     <div class="flex items-center gap-1" x-data="themeControl">
-      <button type="button" class="btn btn-ghost btn-sm btn-square" data-open-command-palette="1" title="Quick search (Ctrl+K)" aria-label="Open quick search">
+      <button type="button" class="btn btn-ghost btn-sm btn-square" data-open-command-palette="1" title="Quick search (Ctrl+K / ⌘K)" aria-label="Open quick search">
         {{ icon('search', 16) }}
       </button>
       <button type="button" class="btn btn-ghost btn-sm btn-square" x-on:click="toggleLightDark" title="Toggle theme" aria-label="Toggle light or dark theme">
@@ -81,14 +81,14 @@
         data-open-command-palette="1"
         class="btn btn-sm w-full justify-between font-normal bg-base-200/70 border-base-300 text-base-content/70 hover:text-base-content"
         x-bind:class="navLinkClasses"
-        title="Quick search (⌘K / Ctrl+K)"
+        title="Quick search (Ctrl+K / ⌘K)"
         aria-label="Quick search"
       >
         <span class="flex items-center gap-2 min-w-0">
           {{ icon('search', 14) }}
           <span x-show="isExpanded" class="text-xs truncate">Search…</span>
         </span>
-        <kbd x-show="isExpanded" class="kbd kbd-xs font-mono">⌘K</kbd>
+        <kbd x-show="isExpanded" data-shortcut-kbd class="kbd kbd-xs font-mono">Ctrl+K</kbd>
       </button>
     </div>
 
@@ -151,12 +151,14 @@
             </a>
           </li>
           {% endif %}
+          {% if nav_perms and nav_perms.can_view_machine_accounts %}
           <li>
-            <a href="{{ url_for('web.external_access_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'external_access' %}aria-current="page"{% endif %} title="External access">
-              {{ icon('terminal', 16) }}
-              <span x-show="isExpanded" class="truncate">External access</span>
+            <a href="{{ url_for('web.machine_accounts_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'machine_accounts' %}aria-current="page"{% endif %} title="Machine accounts">
+              {{ icon('bot', 16) }}
+              <span x-show="isExpanded" class="truncate">Machine accounts</span>
             </a>
           </li>
+          {% endif %}
         </ul>
       </div>
 
@@ -168,12 +170,6 @@
             <a href="{{ url_for('web.secret_types_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'secret_types' %}aria-current="page"{% endif %} title="Secret types">
               {{ icon('layers', 16) }}
               <span x-show="isExpanded" class="truncate">Secret types</span>
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('web.yaml_console') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'yaml' %}aria-current="page"{% endif %} title="YAML configuration">
-              {{ icon('file-code', 16) }}
-              <span x-show="isExpanded" class="truncate">YAML</span>
             </a>
           </li>
           {% if nav_perms and nav_perms.can_view_audit %}
@@ -236,8 +232,11 @@
       {% if messages %}
       <div class="px-4 lg:px-6 pt-3 space-y-2 w-full">
         {% for category, message in messages %}
-        <div role="alert" class="alert alert-soft {% if category == 'error' %}alert-error{% elif category == 'warning' %}alert-warning{% else %}alert-success{% endif %} py-2 text-xs">
+        <div role="alert" x-data="dismissibleBanner" x-show="visible" class="alert alert-soft {% if category == 'error' %}alert-error{% elif category == 'warning' %}alert-warning{% else %}alert-success{% endif %} py-2 text-xs flex items-center justify-between gap-2">
           <span>{{ message }}</span>
+          <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" x-on:click="dismiss" title="Dismiss" aria-label="Dismiss notification">
+            {{ icon('x', 13) }}
+          </button>
         </div>
         {% endfor %}
       </div>
@@ -260,7 +259,7 @@
           x-model="query"
           x-on:input="onInput"
           x-on:keydown="onKeydown"
-          placeholder="Jump to secret, path, label (env=prod), cert CN, directory, group, or role…"
+          placeholder="Jump to secret, path, label (env=prod), group, role, machine account, or page…"
           aria-label="Global quick search"
           autocomplete="off"
           class="grow bg-transparent text-sm outline-none font-mono"
@@ -270,7 +269,7 @@
       <div class="max-h-96 overflow-y-auto p-2 space-y-1">
         <div x-show="isLoading" x-cloak class="px-3 py-6 text-center text-xs text-base-content/60">Searching…</div>
         <div x-show="showEmptyHint" class="px-3 py-6 text-center text-xs text-base-content/60">
-          Type to search secrets (including certificate CN, username, SSH fingerprint), directories, groups, and roles.
+          Type to search secrets, labels, directories, groups, roles, machine accounts, secret types, and pages.
         </div>
         <div x-show="showNoResults" x-cloak class="px-3 py-6 text-center text-xs text-base-content/60">
           No accessible items matched your search.
@@ -305,18 +304,26 @@
   <!-- Global Shared Confirmation Modal (RBAC, Groups, Secret Types, Machine Accounts, Trash) -->
   <dialog id="modal-confirm-action" class="modal" x-data="dialogOpener">
     <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-      <h3 class="sg-heading text-base font-semibold" data-confirm-title-label>Confirm action</h3>
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="sg-heading text-base font-semibold" data-confirm-title-label>Confirm action</h3>
+        <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+          {{ icon('x', 15) }}
+        </button>
+      </div>
       <p class="text-xs text-base-content/75 mt-2" data-confirm-message-label></p>
       <form method="post" action="#" class="mt-4">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <input type="hidden" name="redirect_node_id" value="" />
         <input type="hidden" name="redirect_to" value="" />
         <div class="modal-action">
-          <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+          <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
           <button type="submit" class="btn btn-sm btn-error" data-confirm-submit-btn>Confirm</button>
         </div>
       </form>
     </div>
+    <form method="dialog" class="modal-backdrop">
+      <button type="submit">close</button>
+    </form>
   </dialog>
 </body>
 </html>

@@ -59,7 +59,7 @@ class CorvusConfig:
     csrf_cookie_secure: bool = True
     log_level: str = "INFO"
     environment: str = "production"
-    eso_base_url: str = "https://corvus.example.com"
+    eso_audit_dedupe_seconds: int = 300
     sign_out_url: str = "/oauth2/sign_out"
 
     @classmethod
@@ -101,6 +101,6 @@ class CorvusConfig:
             csrf_cookie_secure=_parse_bool(os.environ.get("CORVUS_CSRF_COOKIE_SECURE"), default=True),
             log_level=os.environ.get("CORVUS_LOG_LEVEL", "INFO").upper(),
             environment=os.environ.get("CORVUS_ENV", "production"),
-            eso_base_url=os.environ.get("CORVUS_ESO_BASE_URL", "https://corvus.example.com").rstrip("/"),
+            eso_audit_dedupe_seconds=max(0, int(os.environ.get("CORVUS_ESO_AUDIT_DEDUPE_SECONDS", "300"))),
             sign_out_url=os.environ.get("CORVUS_SIGN_OUT_URL", "/oauth2/sign_out").strip() or "/oauth2/sign_out",
         )

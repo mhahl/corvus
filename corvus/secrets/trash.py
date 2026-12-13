@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from corvus.db.models import Node
+from corvus.secrets.errors import (
+    CorvusError,
+    NotFoundError,
+    PermissionDeniedError,
+    has_permission,
+)
+
+
+def soft_delete_node(
+    session: Session,
+    *,
+    node_id: uuid.UUID,
+    deleted_by: str,
+    recursive: bool = False,
+) -> list[Node]:
+    node = session.get(Node, node_id)
+    if not node or node.deleted_at is not None:
+        raise NotFoundError("Node not found")
+
+    resource = "directories" if node.node_type == "directory" else "secrets"
+    if not has_permission(session, node.ancestor_ltree, resource, "delete"):
+        raise PermissionDeniedError(f"Not permitted to delete {node.full_path}")
+
+    descendants = list(
+        session.scalars(
+            select(Node).where(
+                text("nodes.ancestor_ltree <@ CAST(:ltree AS ltree)"),
+                Node.id != node.id,
+                Node.deleted_at.is_(None),
+            ).params(ltree=node.ancestor_ltree)
+        )
+    )
+    if descendants and not recursive:
+        raise CorvusError(
+            f"Directory '{node.full_path}' is not empty ({len(descendants)} child item(s)). Confirm recursive deletion to proceed.",
+            status_code=409,
+        )
+
+    now = datetime.now(timezone.utc)
+    affected = [node, *descendants]
+    for item in affected:
+        item_res = "directories" if item.node_type == "directory" else "secrets"
+        if not has_permission(session, item.ancestor_ltree, item_res, "delete"):
+            raise PermissionDeniedError(f"Not permitted to delete child {item.full_path}")
+        item.deleted_at = now
+        item.deleted_by = deleted_by
+        item.updated_at = now
+
+    session.flush()
+    return affected
+
+
+def restore_node(session: Session, *, node_id: uuid.UUID) -> list[Node]:
+    node = session.get(Node, node_id)
+    if not node or node.deleted_at is None:
+        raise NotFoundError("Deleted node not found")
+
+    if node.parent_id is not None:
+        parent = session.get(Node, node.parent_id)
+        if not parent or parent.deleted_at is not None:
+            raise CorvusError(
+                "Restore the parent directory first before restoring this item.",
+                status_code=409,
+            )
+
+    conflict = session.scalar(
+        select(Node).where(Node.full_path == node.full_path, Node.deleted_at.is_(None))
+    )
+    if conflict:
+        raise CorvusError(
+            f"An active node already exists at '{node.full_path}'. Rename or delete it before restoring.",
+            status_code=409,
+        )
+
+    resource = "directories" if node.node_type == "directory" else "secrets"
+    if not has_permission(session, node.ancestor_ltree, resource, "restore"):
+        raise PermissionDeniedError(f"Not permitted to restore {node.full_path}")
+
+    descendants = list(
+        session.scalars(
+            select(Node).where(
+                text("nodes.ancestor_ltree <@ CAST(:ltree AS ltree)"),
+                Node.id != node.id,
+                Node.deleted_at.is_not(None),
+            ).params(ltree=node.ancestor_ltree)
+        )
+    )
+    affected = [node, *descendants]
+    now = datetime.now(timezone.utc)
+    for item in affected:
+        item_res = "directories" if item.node_type == "directory" else "secrets"
+        if not has_permission(session, item.ancestor_ltree, item_res, "restore"):
+            raise PermissionDeniedError(f"Not permitted to restore child {item.full_path}")
+        item.deleted_at = None
+        item.deleted_by = None
+        item.updated_at = now
+
+    session.flush()
+    return affected
+
+
+def purge_node(session: Session, *, node_id: uuid.UUID) -> Node:
+    node = session.get(Node, node_id)
+    if not node or node.deleted_at is None:
+        raise NotFoundError("Soft-deleted node not found")
+
+    resource = "directories" if node.node_type == "directory" else "secrets"
+    if not has_permission(session, node.ancestor_ltree, resource, "purge"):
+        raise PermissionDeniedError(f"Not permitted to permanently purge {node.full_path}")
+
+    session.delete(node)
+    session.flush()
+    return node
+
+
+def purge_all_trash(session: Session) -> list[str]:
+    """Permanently purge all RLS-visible soft-deleted items that the caller is permitted to purge."""
+    deleted_nodes = list(
+        session.scalars(
+            select(Node)
+            .where(Node.deleted_at.is_not(None))
+            .order_by(func.length(Node.full_path).desc())
+        )
+    )
+    purged_paths: list[str] = []
+    for node in deleted_nodes:
+        resource = "directories" if node.node_type == "directory" else "secrets"
+        if not has_permission(session, node.ancestor_ltree, resource, "purge"):
+            continue
+        live = session.get(Node, node.id)
+        if live is None:
+            continue
+        purged_paths.append(live.full_path)
+        session.delete(live)
+    session.flush()
+    return purged_paths

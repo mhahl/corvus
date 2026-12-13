@@ -1,12 +1,22 @@
 {% from 'macros/icons.html' import icon %}
-<div class="space-y-4" x-data="tabSwitcher" data-active-dir-id="{{ selected_node.id }}" data-active-node-id="{{ selected_node.id }}">
+{% from 'macros/new_secret_dropdown.html' import new_secret_dropdown %}
+<div class="space-y-4" x-data="tabSwitcher" data-active-dir-id="{{ selected_node.id }}" data-active-dir-path="{{ selected_node.full_path }}" data-active-node-id="{{ selected_node.id }}">
   <!-- Breadcrumbs & PageHeader -->
   <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-base-300">
     <div class="space-y-1 min-w-0">
       <nav aria-label="Breadcrumb" class="text-xs text-base-content/70">
         <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <li>
-            <a href="{{ url_for('web.index') }}" class="hover:text-base-content hover:underline">Root</a>
+            <a
+              href="{{ url_for('web.index') }}"
+              hx-get="{{ url_for('web.index') }}"
+              hx-target="#detail-pane"
+              hx-select="#detail-pane"
+              hx-swap="outerHTML"
+              hx-push-url="true"
+              data-tree-select-id=""
+              class="hover:text-base-content hover:underline"
+            >Root</a>
           </li>
           {% for bc in breadcrumbs %}
           <li class="inline-flex items-center gap-1.5 min-w-0">
@@ -24,7 +34,7 @@
           {% endfor %}
         </ol>
       </nav>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         {{ icon('folder-open', 20, 'text-primary') }}
         <h1 class="sg-heading text-xl font-semibold truncate">{{ selected_node.name }}</h1>
         <span class="badge badge-soft badge-sm font-mono">{{ selected_node.full_path }}</span>
@@ -36,29 +46,27 @@
 
     <div class="flex flex-wrap items-center gap-2" x-data="dialogOpener">
       {% if perms.create_dir %}
-      <button type="button" class="btn btn-sm" data-dialog-id="modal-new-subdir" x-on:click="openById">
+      <button
+        type="button"
+        class="btn btn-sm"
+        data-dialog-id="modal-global-new-dir"
+        data-parent-id="{{ selected_node.id }}"
+        x-on:click="openById"
+      >
         {{ icon('folder-plus', 14) }}
         <span>New directory</span>
       </button>
       {% endif %}
       {% if perms.create_secret %}
-      <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-secret" x-on:click="openById">
-        {{ icon('plus', 14) }}
-        <span>New secret</span>
-      </button>
+      {{ new_secret_dropdown(parent_id=selected_node.id, parent_path=selected_node.full_path, size='sm', primary=true) }}
       {% endif %}
+      {% if perms.update or perms.delete %}
       <details class="dropdown dropdown-end" data-action-menu>
         <summary class="btn btn-sm">
           <span>Actions</span>
           {{ icon('chevron-down', 14) }}
         </summary>
         <ul class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box z-30 mt-1 w-48 p-1 shadow-sm">
-          <li>
-            <a href="{{ url_for('web.external_access_view', eso_dir=selected_node.id) }}#eso">
-              {{ icon('terminal', 14) }}
-              <span>Sync with ESO</span>
-            </a>
-          </li>
           {% if perms.update %}
           <li>
             <button type="button" data-dialog-id="modal-rename-dir" x-on:click="openById">
@@ -68,8 +76,17 @@
           </li>
           {% endif %}
           {% if perms.delete %}
-          <li class="border-t border-base-300 mt-1 pt-1">
-            <button type="button" class="text-error" data-dialog-id="modal-delete-dir" x-on:click="openById">
+          <li class="{% if perms.update %}border-t border-base-300 mt-1 pt-1{% endif %}">
+            <button
+              type="button"
+              class="text-error"
+              data-dialog-id="modal-global-delete"
+              data-delete-url="{{ url_for('web.delete_node_route', node_id=selected_node.id) }}"
+              data-delete-path="{{ selected_node.full_path }}"
+              data-delete-is-dir="true"
+              data-delete-has-children="{{ 'true' if children else 'false' }}"
+              x-on:click="openById"
+            >
               {{ icon('trash', 14) }}
               <span>Delete directory</span>
             </button>
@@ -77,6 +94,7 @@
           {% endif %}
         </ul>
       </details>
+      {% endif %}
     </div>
   </div>
 
@@ -102,19 +120,19 @@
 
   <!-- Primer Underline Tabs -->
   <div role="tablist" class="tabs tabs-border border-b border-base-300">
-    <button type="button" role="tab" class="tab text-sm" x-on:click="showOverview" x-bind:class="overviewTabClass">
+    <button type="button" role="tab" data-tab-trigger="overview" class="tab text-sm" x-on:click="showOverview" x-bind:class="overviewTabClass" x-bind:aria-selected="overviewSelected">
       Contents ({{ children|length }})
     </button>
-    <button type="button" role="tab" class="tab text-sm" x-on:click="showPermissions" x-bind:class="permissionsTabClass">
+    <button type="button" role="tab" data-tab-trigger="permissions" class="tab text-sm" x-on:click="showPermissions" x-bind:class="permissionsTabClass" x-bind:aria-selected="permissionsSelected">
       Permissions ({{ bindings|length }})
     </button>
-    <button type="button" role="tab" class="tab text-sm" x-on:click="showYaml" x-bind:class="yamlTabClass">
+    <button type="button" role="tab" data-tab-trigger="yaml" class="tab text-sm" x-on:click="showYaml" x-bind:class="yamlTabClass" x-bind:aria-selected="yamlSelected">
       YAML
     </button>
   </div>
 
   <!-- Tab: Contents -->
-  <div x-show="isOverview">
+  <div role="tabpanel" x-show="isOverview">
     <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
       {% if children %}
       <div class="sg-table-bar px-4 py-2 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
@@ -128,8 +146,8 @@
               <th>Name</th>
               <th>Type</th>
               <th>Expiry</th>
-              <th>Modified</th>
-              <th>Last accessed</th>
+              <th>Modified (UTC)</th>
+              <th>Last accessed (UTC)</th>
               <th>Created by</th>
               <th class="text-right">Actions</th>
             </tr>
@@ -197,10 +215,10 @@
                 {% endif %}
               </td>
               <td class="font-mono text-xs sg-tabular text-base-content/70">
-                {{ child.updated_at.strftime('%Y-%m-%d %H:%M') if child.updated_at else '-' }}
+                {{ child.updated_at.strftime('%Y-%m-%d %H:%M UTC') if child.updated_at else '-' }}
               </td>
               <td class="font-mono text-xs sg-tabular text-base-content/70">
-                {{ child.last_accessed_at.strftime('%Y-%m-%d %H:%M') if child.last_accessed_at else 'Never' }}
+                {{ child.last_accessed_at.strftime('%Y-%m-%d %H:%M UTC') if child.last_accessed_at else 'Never' }}
               </td>
               <td class="font-mono text-xs text-base-content/70 truncate max-w-40">{{ child.created_by }}</td>
               <td class="text-right whitespace-nowrap space-x-1" x-data="dialogOpener">
@@ -212,7 +230,7 @@
                   data-tree-select-id="{{ child.id }}"
                   class="btn btn-ghost btn-xs"
                 >Open</a>
-                {% if child.node_type == 'secret' and perms.update %}
+                {% if child.node_type == 'secret' and perms.update_secret %}
                 <a
                   href="{{ url_for('web.node_detail', node_id=child.id) }}#edit"
                   hx-get="{{ url_for('web.node_detail', node_id=child.id) }}"
@@ -223,7 +241,7 @@
                   class="btn btn-ghost btn-xs"
                 >Edit</a>
                 {% endif %}
-                {% if perms.delete %}
+                {% if (child.node_type == 'directory' and perms.delete) or (child.node_type == 'secret' and perms.delete_secret) %}
                 <button
                   type="button"
                   class="btn btn-ghost btn-xs text-error"
@@ -237,6 +255,9 @@
               </td>
             </tr>
             {% endfor %}
+            <tr x-show="hasNoMatches" x-cloak>
+              <td colspan="7" class="text-center py-6 text-xs text-base-content/60">No items match your filter.</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -249,16 +270,19 @@
         <p class="text-xs text-base-content/70 mt-1">Create a nested directory or store an encrypted secret here.</p>
         <div class="flex items-center justify-center gap-2 mt-4" x-data="dialogOpener">
           {% if perms.create_dir %}
-          <button type="button" class="btn btn-sm" data-dialog-id="modal-new-subdir" x-on:click="openById">
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-dialog-id="modal-global-new-dir"
+            data-parent-id="{{ selected_node.id }}"
+            x-on:click="openById"
+          >
             {{ icon('folder-plus', 14) }}
             <span>New directory</span>
           </button>
           {% endif %}
           {% if perms.create_secret %}
-          <button type="button" class="btn btn-sm" data-dialog-id="modal-new-secret" x-on:click="openById">
-            {{ icon('plus', 14) }}
-            <span>New secret</span>
-          </button>
+          {{ new_secret_dropdown(parent_id=selected_node.id, parent_path=selected_node.full_path, size='sm', primary=true) }}
           {% endif %}
         </div>
       </div>
@@ -267,7 +291,7 @@
   </div>
 
   <!-- Tab: Scoped Permissions (RoleBindings: 8-col Table | 4-col Sticky Add Binding Form) -->
-  <div x-show="isPermissions" x-cloak class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+  <div role="tabpanel" x-show="isPermissions" x-cloak class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
     <div class="{% if perms.manage_rbac %}xl:col-span-8{% else %}xl:col-span-12{% endif %} card card-border bg-base-100 border-base-300 overflow-hidden">
       <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between">
         <span class="text-xs font-semibold">Directory RoleBindings on <code class="font-mono">{{ selected_node.full_path }}</code></span>
@@ -280,7 +304,7 @@
               <th>Binding</th>
               <th>Role</th>
               <th>Subjects</th>
-              <th class="text-right">Action</th>
+              {% if perms.delete_binding %}<th class="text-right">Action</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -293,6 +317,7 @@
                 <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
                 {% endfor %}
               </td>
+              {% if perms.delete_binding %}
               <td class="text-right" x-data="dialogOpener">
                 <button
                   type="button"
@@ -307,20 +332,28 @@
                   x-on:click="openById"
                 >Remove</button>
               </td>
+              {% endif %}
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
       {% else %}
-      <div class="p-6 text-center text-xs text-base-content/60">
+      <div class="p-8 text-center sg-grid-bg text-xs text-base-content/70">
         No direct RoleBindings on this directory. Permissions may still be inherited from parent directories or ClusterRoleBindings.
       </div>
       {% endif %}
     </div>
 
     {% if perms.manage_rbac %}
-    <form method="post" action="{{ url_for('web.create_binding_route') }}" class="xl:col-span-4 xl:sticky xl:top-4 card card-border bg-base-100 border-base-300 overflow-hidden">
+    <form
+      method="post"
+      action="{{ url_for('web.create_binding_route') }}"
+      hx-post="{{ url_for('web.create_binding_route') }}"
+      hx-target="#dir-rb-feedback-{{ selected_node.id }}"
+      hx-swap="innerHTML"
+      class="xl:col-span-4 xl:sticky xl:top-4 card card-border bg-base-100 border-base-300 overflow-hidden"
+    >
       <div class="sg-box-bar px-4 py-2.5 border-b border-base-300">
         <h3 class="sg-heading text-xs font-semibold">Add directory RoleBinding</h3>
       </div>
@@ -328,9 +361,10 @@
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <input type="hidden" name="scope_node_id" value="{{ selected_node.id }}" />
         <input type="hidden" name="redirect_node_id" value="{{ selected_node.id }}" />
+        <div id="dir-rb-feedback-{{ selected_node.id }}" data-form-feedback="1"></div>
         <fieldset class="fieldset">
           <label for="dir_rb_name" class="label text-xs">Binding name</label>
-          <input id="dir_rb_name" name="name" type="text" required placeholder="prod-devs-viewer" class="input input-sm w-full font-mono" />
+          <input id="dir_rb_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="prod-devs-viewer" class="input input-sm w-full font-mono" />
         </fieldset>
         <fieldset class="fieldset">
           <label for="dir_rb_role" class="label text-xs">Role</label>
@@ -362,117 +396,39 @@
     {% endif %}
   </div>
 
-  <!-- Tab: CRD YAML (Fairway CodeMirror 6 Editor) -->
-  <div x-show="isYaml" x-cloak class="space-y-3">
+  <!-- Tab: CRD YAML (CodeMirror 6 Editor) -->
+  <div role="tabpanel" x-show="isYaml" x-cloak class="space-y-3">
     {% set yaml_editor_id = 'dir-yaml-editor-' ~ selected_node.id %}
     {% set yaml_content = yaml_preview %}
     {% set yaml_filename = selected_node.name ~ '-directory.yaml' %}
-    {% set yaml_return_url = url_for('web.node_detail', node_id=selected_node.id) %}
-    {% include 'partials/fairway_yaml_panel.html' %}
+    {% set yaml_return_url = url_for('web.node_detail', node_id=selected_node.id) ~ '#yaml' %}
+    {% set yaml_editable = perms.yaml_editable %}
+    {% include 'partials/crd_yaml_panel.html' %}
   </div>
 </div>
 
-<!-- Modals -->
-<dialog id="modal-new-subdir" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <h3 class="sg-heading text-base font-semibold">New directory under <span class="font-mono">{{ selected_node.full_path }}</span></h3>
-    <form method="post" action="{{ url_for('web.create_directory_route') }}" class="mt-4 space-y-3">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <input type="hidden" name="parent_id" value="{{ selected_node.id }}" />
-      <fieldset class="fieldset">
-        <label for="subdir_name" class="label text-xs">Directory name</label>
-        <input id="subdir_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="payments" class="input input-sm w-full font-mono" />
-      </fieldset>
-      <div class="modal-action">
-        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary">Create directory</button>
-      </div>
-    </form>
-  </div>
-</dialog>
-
-<dialog id="modal-new-secret" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-xl">
-    <h3 class="sg-heading text-base font-semibold">New secret in <span class="font-mono">{{ selected_node.full_path }}</span></h3>
-    <form method="post" action="{{ url_for('web.create_secret_route') }}" class="mt-4 space-y-3">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <input type="hidden" name="parent_id" value="{{ selected_node.id }}" />
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <fieldset class="fieldset">
-          <label for="new_secret_name" class="label text-xs">Secret name</label>
-          <input id="new_secret_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="postgres-primary" class="input input-sm w-full font-mono" />
-        </fieldset>
-        <fieldset class="fieldset">
-          <label for="new_secret_type" class="label text-xs">Secret type</label>
-          <select
-            id="new_secret_type"
-            name="secret_type_id"
-            class="select select-sm w-full"
-            hx-get="{{ url_for('web.secret_fields_partial') }}?prefix=dir_"
-            hx-target="#dynamic-secret-fields"
-            hx-trigger="change"
-          >
-            {% for st in secret_types %}
-            <option value="{{ st.id }}">{{ st.display_name }} ({{ st.name }})</option>
-            {% endfor %}
-          </select>
-        </fieldset>
-      </div>
-      <div id="dynamic-secret-fields" class="space-y-2 border-t border-base-300 pt-3">
-        {% if default_secret_schema %}
-          {% set schema = default_secret_schema %}
-          {% set values = {} %}
-          {% set is_edit = false %}
-          {% set field_id_prefix = 'dir_' %}
-          {% include 'partials/secret_type_fields.html' %}
-        {% endif %}
-      </div>
-      <fieldset class="fieldset border-t border-base-300 pt-3">
-        <label for="dir_secret_change_note" class="label text-xs">Initial version note (optional)</label>
-        <input id="dir_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Initial database credentials" class="input input-sm w-full" />
-      </fieldset>
-      <details class="border-t border-base-300 pt-3 group">
-        <summary class="flex items-center justify-between gap-2 text-xs font-medium cursor-pointer select-none text-base-content/85 hover:text-base-content">
-          <span class="inline-flex items-center gap-1.5">
-            {{ icon('tag', 13, 'text-base-content/65') }}
-            <span>Metadata labels (optional)</span>
-          </span>
-          <span class="text-[11px] text-base-content/55 group-open:hidden">Expand</span>
-        </summary>
-        <div class="mt-2.5">
-          {% set initial_metadata = {} %}
-          {% include 'partials/metadata_kv_editor.html' %}
-        </div>
-      </details>
-      <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label for="new_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>
-          <div class="flex items-center gap-1">
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set30d">+30d</button>
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set90d">+90d</button>
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set365d">+1y</button>
-            <button type="button" class="btn btn-ghost btn-xs" x-on:click="clearExpiry">Clear</button>
-          </div>
-        </div>
-        <input id="new_secret_expires_at" name="expires_at" type="datetime-local" class="input input-sm w-full font-mono" />
-        <p class="text-[11px] text-base-content/60">Leave blank for no expiry (X.509 certificates automatically sync from certificate validity).</p>
-      </fieldset>
-      <div class="modal-action">
-        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary">Create secret</button>
-      </div>
-    </form>
-  </div>
-</dialog>
-
+<!-- Rename / Move Directory Modal -->
 <dialog id="modal-rename-dir" class="modal" x-data="dialogOpener">
   <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <h3 class="sg-heading text-base font-semibold">Rename or move directory</h3>
-    <form method="post" action="{{ url_for('web.rename_move_route', node_id=selected_node.id) }}" class="mt-4 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="sg-heading text-base font-semibold">Rename or move directory</h3>
+      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+        {{ icon('x', 15) }}
+      </button>
+    </div>
+    <form
+      method="post"
+      action="{{ url_for('web.rename_move_route', node_id=selected_node.id) }}"
+      hx-post="{{ url_for('web.rename_move_route', node_id=selected_node.id) }}"
+      hx-target="#modal-rename-dir-feedback"
+      hx-swap="innerHTML"
+      class="mt-4 space-y-3"
+    >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <div id="modal-rename-dir-feedback" data-form-feedback="1"></div>
       <fieldset class="fieldset">
         <label for="rename_dir_name" class="label text-xs">Name</label>
-        <input id="rename_dir_name" name="new_name" type="text" value="{{ selected_node.name }}" required class="input input-sm w-full font-mono" />
+        <input id="rename_dir_name" name="new_name" type="text" value="{{ selected_node.name }}" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" class="input input-sm w-full font-mono" />
       </fieldset>
       <fieldset class="fieldset">
         <label for="move_dir_dest" class="label text-xs">Parent directory</label>
@@ -487,31 +443,12 @@
         </select>
       </fieldset>
       <div class="modal-action">
-        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
+        <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">Save changes</button>
       </div>
     </form>
   </div>
-</dialog>
-
-<dialog id="modal-delete-dir" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <h3 class="sg-heading text-base font-semibold text-error">Delete directory</h3>
-    <p class="text-xs text-base-content/75 mt-2">
-      Move <code class="font-mono">{{ selected_node.full_path }}</code> to Trash. Soft-deleted secrets are immediately inaccessible to External Secrets Operator.
-    </p>
-    <form method="post" action="{{ url_for('web.delete_node_route', node_id=selected_node.id) }}" class="mt-4 space-y-3">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      {% if children %}
-      <label class="flex items-center gap-2 text-xs cursor-pointer p-2.5 rounded-md bg-base-200 border border-base-300">
-        <input type="checkbox" name="recursive" value="true" required class="checkbox checkbox-sm checkbox-error" />
-        <span>Recursively move all {{ children|length }} child item(s) to Trash</span>
-      </label>
-      {% endif %}
-      <div class="modal-action">
-        <button type="button" class="btn btn-sm" x-on:click="closeParent">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-error">Move to Trash</button>
-      </div>
-    </form>
-  </div>
+  <form method="dialog" class="modal-backdrop">
+    <button type="submit">close</button>
+  </form>
 </dialog>

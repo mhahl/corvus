@@ -10,4 +10,3 @@ data:
   CORVUS_REVEAL_TIMEOUT_SECONDS: "60"
   CORVUS_LOG_LEVEL: "INFO"
   CORVUS_BOOTSTRAP_ADMIN_GROUP: "admins"
-  CORVUS_ESO_BASE_URL: "http://corvus.corvus.svc.cluster.local:8080"

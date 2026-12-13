@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from corvus.db.models import Node, Role, RoleBinding
@@ -254,6 +254,17 @@ def create_or_update_role_binding(
         if not has_permission(session, scope_ltree, "roleBindings", "create"):
             raise PermissionDeniedError("Not permitted to create RoleBinding at this scope")
         assert_no_binding_escalation(session, role, scope_ltree)
+        name_taken = bool(
+            session.execute(
+                text("SELECT app.role_binding_name_exists(:name)"),
+                {"name": clean_name},
+            ).scalar_one()
+        )
+        if name_taken:
+            raise CorvusError(
+                f"RoleBinding name '{clean_name}' is already in use",
+                status_code=409,
+            )
 
     binding = RoleBinding(
         name=clean_name,

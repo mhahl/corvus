@@ -5,19 +5,15 @@ from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import select, text
-from sqlalchemy.orm import joinedload
 
 from corvus.audit.logger import write_audit_event
 from corvus.auth.machine_token import AuthenticationError, authenticate_machine_token
 from corvus.auth.oidc_proxy import get_client_ip
-from corvus.db.models import Node, Secret
+from corvus.db.models import Node
 from corvus.db.rls import rls_session
-from corvus.eso.manifests import flatten_prefix_secrets
 from corvus.secrets.expiry import evaluate_expiry
-from corvus.secrets.metadata import parse_selector_expression
 from corvus.secrets.service import (
     CorvusError,
-    NotFoundError,
     PermissionDeniedError,
     decrypt_secret_version,
     normalize_path,
@@ -36,17 +32,19 @@ def _extract_params() -> dict[str, Any]:
 
 @eso_bp.route("/webhook", methods=["GET", "POST"])
 def eso_webhook():
-    """External Secrets Operator (ESO) Webhook provider endpoint.
+    """External Secrets Operator (ESO) Webhook provider endpoint (single-secret only).
 
-    Strictly authenticates via MachineAccount Bearer tokens only (never proxy headers/cookies).
+    Strictly authenticates via read-only MachineAccount Bearer tokens (never proxy headers/cookies/PATs).
     Supports:
-      - Single secret: ?path=/prod/app/db or ?id=<uuid> (optional &version=<int>)
-      - Directory bulk fetch: ?prefix=/prod/app/
+      - ?path=/prod/app/db (optional &version=<int>)
+      - ?id=<uuid> (optional &version=<int>)
     """
     engine = current_app.extensions["corvus_engine"]
     session_factory = current_app.extensions["corvus_session_factory"]
     crypto = current_app.extensions["corvus_crypto"]
-    warning_days = current_app.extensions["corvus_config"].expiry_warning_days
+    cfg = current_app.extensions["corvus_config"]
+    warning_days = cfg.expiry_warning_days
+    dedupe_seconds = cfg.eso_audit_dedupe_seconds
     source_ip = get_client_ip(request)
 
     try:
@@ -69,6 +67,17 @@ def eso_webhook():
     id_param = (params.get("id") or "").strip()
     prefix_param = (params.get("prefix") or "").strip()
     selector_param = (params.get("selector") or "").strip()
+
+    if prefix_param or selector_param:
+        return (
+            jsonify(
+                {
+                    "error": "Bulk 'prefix' and 'selector' queries are not supported on the ESO webhook; query a single secret via 'path' or 'id'"
+                }
+            ),
+            400,
+        )
+
     version_raw = params.get("version")
     version_int: int | None = None
     if version_raw not in (None, ""):
@@ -76,92 +85,14 @@ def eso_webhook():
             version_int = int(version_raw)
         except (TypeError, ValueError):
             return jsonify({"error": "Invalid 'version' parameter; must be an integer"}), 400
+        if version_int < 1:
+            return jsonify({"error": "Invalid 'version' parameter; must be >= 1"}), 400
 
-    selector_clauses: list[tuple[str, str | None]] = []
-    if selector_param:
-        try:
-            selector_clauses = parse_selector_expression(selector_param)
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 400
-
-    if not path_param and not id_param and not prefix_param:
-        return jsonify({"error": "Provide 'path', 'id', or 'prefix'"}), 400
+    if not path_param and not id_param:
+        return jsonify({"error": "Provide 'path' or 'id'"}), 400
 
     try:
         with rls_session(session_factory, ctx) as session:
-            if prefix_param:
-                clean_prefix = normalize_path(prefix_param).rstrip("/")
-                like_pattern = f"{clean_prefix}/%" if clean_prefix else "/%"
-                stmt = (
-                    select(Node)
-                    .join(Secret, Secret.node_id == Node.id)
-                    .options(joinedload(Node.secret).joinedload(Secret.secret_type))
-                    .where(
-                        Node.node_type == "secret",
-                        Node.deleted_at.is_(None),
-                        Node.full_path.like(like_pattern),
-                    )
-                )
-                for sel_k, sel_v in selector_clauses:
-                    if sel_v is None:
-                        stmt = stmt.where(Secret.custom_metadata.has_key(sel_k))
-                    else:
-                        stmt = stmt.where(Secret.custom_metadata.contains({sel_k: sel_v}))
-
-                nodes = list(session.scalars(stmt.order_by(Node.full_path.asc())))
-                results: dict[str, Any] = {}
-                for node in nodes:
-                    try:
-                        n, sec, sv, payload = decrypt_secret_version(
-                            session, crypto, node_id=node.id
-                        )
-                        exp = evaluate_expiry(sec.expires_at, warning_days=warning_days)
-                        results[n.full_path] = {
-                            "id": str(n.id),
-                            "name": n.name,
-                            "type": sec.secret_type.name,
-                            "version": sv.version,
-                            "data": payload,
-                            "expires_at": exp.isoformat,
-                            "expired": exp.is_expired,
-                            "days_remaining": exp.days_remaining,
-                            "metadata": sec.non_sensitive_meta,
-                            "labels": sec.custom_metadata or {},
-                        }
-                        write_audit_event(
-                            engine,
-                            actor_type=ctx.subject_type,
-                            actor_id=ctx.subject_id,
-                            action="eso_fetch",
-                            resource_type="secrets",
-                            resource_id=str(n.id),
-                            resource_path=n.full_path,
-                            status="allow",
-                            source_ip=source_ip,
-                            details={
-                                "mode": "prefix",
-                                "prefix": clean_prefix,
-                                "selector": selector_param or None,
-                                "version": sv.version,
-                                "expired": exp.is_expired,
-                                "expires_at": exp.isoformat,
-                            },
-                        )
-                    except (PermissionDeniedError, NotFoundError):
-                        continue
-
-                flat_data = flatten_prefix_secrets(clean_prefix, results)
-                return jsonify(
-                    {
-                        "prefix": clean_prefix or "/",
-                        "selector": selector_param or None,
-                        "count": len(results),
-                        "secrets": results,
-                        "flat_data": flat_data,
-                    }
-                )
-
-            # Single secret resolution
             target_node: Node | None = None
             if id_param:
                 try:
@@ -204,23 +135,44 @@ def eso_webhook():
                 session, crypto, node_id=target_node.id, version=version_int
             )
             exp = evaluate_expiry(sec.expires_at, warning_days=warning_days)
-            write_audit_event(
-                engine,
-                actor_type=ctx.subject_type,
-                actor_id=ctx.subject_id,
-                action="eso_fetch",
-                resource_type="secrets",
-                resource_id=str(n.id),
-                resource_path=n.full_path,
-                status="allow",
-                source_ip=source_ip,
-                details={
-                    "mode": "single",
-                    "version": sv.version,
-                    "expired": exp.is_expired,
-                    "expires_at": exp.isoformat,
-                },
+
+            should_log = bool(
+                session.execute(
+                    text(
+                        """
+                        SELECT app.should_log_eso_fetch(
+                            :actor_id, :resource_id, :version, :source_ip, :dedupe_seconds
+                        )
+                        """
+                    ),
+                    {
+                        "actor_id": ctx.subject_id,
+                        "resource_id": str(n.id),
+                        "version": sv.version,
+                        "source_ip": source_ip,
+                        "dedupe_seconds": dedupe_seconds,
+                    },
+                ).scalar_one()
             )
+            if should_log:
+                write_audit_event(
+                    engine,
+                    actor_type=ctx.subject_type,
+                    actor_id=ctx.subject_id,
+                    action="eso_fetch",
+                    resource_type="secrets",
+                    resource_id=str(n.id),
+                    resource_path=n.full_path,
+                    status="allow",
+                    source_ip=source_ip,
+                    details={
+                        "mode": "single",
+                        "version": sv.version,
+                        "expired": exp.is_expired,
+                        "expires_at": exp.isoformat,
+                    },
+                )
+
             return jsonify(
                 {
                     "id": str(n.id),
@@ -248,7 +200,7 @@ def eso_webhook():
             actor_id=ctx.subject_id,
             action="eso_fetch",
             resource_type="secrets",
-            resource_path=path_param or prefix_param or None,
+            resource_path=path_param or id_param or None,
             status="deny",
             source_ip=source_ip,
             details={"reason": exc.message},

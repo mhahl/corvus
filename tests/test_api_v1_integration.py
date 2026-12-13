@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
 
 from corvus.auth.machine_token import generate_machine_token
-from corvus.db.models import AuditLog, MachineAccount, PersonalAccessToken, SecretType
+from corvus.db.models import AuditLog, MachineAccount, Node, PersonalAccessToken, SecretType
 from corvus.db.rls import RLSContext, rls_session
 from corvus.rbac.service import create_or_update_role_binding
 from corvus.secrets.service import create_directory, create_secret
@@ -129,20 +129,39 @@ def test_api_v1_pat_lifecycle_live_groups_and_admin_revoke(pg_app):
     assert dev_who.status_code == 200
     assert dev_who.get_json()["groups"] == ["developers"]
 
-    # Dev cannot see admin's PATs
+    # Dev cannot see admin's PATs; PATs are strictly self-only even for admins
     dev_list = client.get("/api/v1/tokens?all=true", headers=_bearer(dev_pat))
     assert dev_list.status_code == 200
     assert all(t["user_subject_id"] == "dev@corvus.local" for t in dev_list.get_json()["tokens"])
 
-    # Admin lists all user tokens and revokes dev's PAT (offboarding/incident response)
-    admin_all = client.get("/api/v1/tokens?all=true", headers=_bearer(admin_pat))
-    assert admin_all.status_code == 200
-    dev_tokens = [t for t in admin_all.get_json()["tokens"] if t["user_subject_id"] == "dev@corvus.local"]
-    assert len(dev_tokens) == 1
-    dev_pat_id = dev_tokens[0]["id"]
+    admin_list = client.get("/api/v1/tokens?all=true", headers=_bearer(admin_pat))
+    assert admin_list.status_code == 200
+    assert all(t["user_subject_id"] == "admin@corvus.local" for t in admin_list.get_json()["tokens"])
 
-    admin_rev = client.delete(f"/api/v1/tokens/{dev_pat_id}", headers=_bearer(admin_pat))
-    assert admin_rev.status_code == 200
+    # Mandatory expiry enforcement (1..365 days; omitting expires_days defaults to 90d)
+    assert client.post("/api/v1/tokens", headers=_bearer(admin_pat), json={"name": "bad-0", "expires_days": 0}).status_code == 400
+    assert client.post("/api/v1/tokens", headers=_bearer(admin_pat), json={"name": "bad-366", "expires_days": 366}).status_code == 400
+
+    default_exp = client.post("/api/v1/tokens", headers=_bearer(admin_pat), json={"name": "default-exp"})
+    assert default_exp.status_code == 201
+    assert default_exp.get_json()["personal_access_token"]["expires_at"] is not None
+
+    # Web UI duplicate active PAT name is gracefully rejected (no 500 error)
+    dup_profile = client.get("/profile", headers=_proxy_headers("dev@corvus.local", "developers"))
+    dup_csrf = _extract_csrf(dup_profile.get_data(as_text=True))
+    dup_post = client.post(
+        "/profile/tokens",
+        data={"_csrf_token": dup_csrf, "name": "dev-laptop", "expires_days": "30"},
+        headers=_proxy_headers("dev@corvus.local", "developers"),
+        follow_redirects=True,
+    )
+    assert dup_post.status_code == 200
+    assert "already exists" in dup_post.get_data(as_text=True).lower()
+
+    # Offboarding CLI revokes all active PATs and clears cached group memberships for user
+    cli = pg_app.test_cli_runner()
+    rev_cli = cli.invoke(args=["revoke-user", "--subject", "dev@corvus.local"])
+    assert rev_cli.exit_code == 0
     assert client.get("/api/v1/whoami", headers=_bearer(dev_pat)).status_code == 401
 
     # Expired PAT is rejected with 401
@@ -262,54 +281,56 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
     assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(ro_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(ro_token), json={"name": "no"}).status_code == 403
 
-    # Write-enabled MachineAccount (secret-editor on /apps): full CRUD under /apps, blocked elsewhere
-    mkdir_rw = client.post(
-        "/api/v1/directories",
-        headers=_bearer(rw_token),
-        json={"path": "/apps/payments"},
-    )
-    assert mkdir_rw.status_code == 201
+    # MachineAccount bound to secret-editor can STILL only read under /apps;
+    # all mutating API methods are blocked (403) AND PostgreSQL RLS blocks SQL writes!
+    rw_val = client.get("/api/v1/secrets/by-path/value?path=/apps/existing-key", headers=_bearer(rw_token))
+    assert rw_val.status_code == 200
+    assert rw_val.get_json()["data"]["content"] == "hello-apps"
 
-    upsert_rw = client.put(
-        "/api/v1/secrets/by-path?path=/apps/payments/stripe&create=true",
-        headers=_bearer(rw_token),
-        json={"secret_type": "text", "data": {"content": "sk_live_1"}, "labels": {"env": "prod"}},
-    )
-    assert upsert_rw.status_code == 201
-
-    upd_rw = client.put(
-        "/api/v1/secrets/by-path?path=/apps/payments/stripe",
-        headers=_bearer(rw_token),
-        json={"data": {"content": "sk_live_2"}, "change_note": "rotated"},
-    )
-    assert upd_rw.status_code == 200
-    assert upd_rw.get_json()["version"]["version"] == 2
-
-    lbl_rw = client.patch(
-        "/api/v1/secrets/by-path/metadata?path=/apps/payments/stripe",
-        headers=_bearer(rw_token),
-        json={"labels": {"env": "prod", "tier": "backend"}},
-    )
-    assert lbl_rw.status_code == 200
-    assert lbl_rw.get_json()["labels"] == {"env": "prod", "tier": "backend"}
-
-    del_rw = client.delete("/api/v1/secrets/by-path?path=/apps/payments/stripe", headers=_bearer(rw_token))
-    assert del_rw.status_code == 200
-
-    # Blocked from writing outside /apps and blocked from minting PATs
     assert (
-        client.post("/api/v1/directories", headers=_bearer(rw_token), json={"path": "/outside"}).status_code
-        in (403, 404)
+        client.post(
+            "/api/v1/directories",
+            headers=_bearer(rw_token),
+            json={"path": "/apps/payments"},
+        ).status_code
+        == 403
     )
     assert (
         client.put(
-            "/api/v1/secrets/by-path?path=/restricted/evil&create=true",
+            "/api/v1/secrets/by-path?path=/apps/payments/stripe&create=true",
             headers=_bearer(rw_token),
-            json={"secret_type": "text", "data": {"content": "x"}},
+            json={"secret_type": "text", "data": {"content": "sk_live_1"}},
         ).status_code
-        in (403, 404)
+        == 403
     )
+    assert (
+        client.put(
+            "/api/v1/secrets/by-path?path=/apps/existing-key",
+            headers=_bearer(rw_token),
+            json={"data": {"content": "sk_live_2"}},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            "/api/v1/secrets/by-path/metadata?path=/apps/existing-key",
+            headers=_bearer(rw_token),
+            json={"labels": {"env": "prod"}},
+        ).status_code
+        == 403
+    )
+    assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(rw_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(rw_token), json={"name": "no"}).status_code == 403
+
+    # Verify PostgreSQL FORCE ROW LEVEL SECURITY itself rejects machine_account writes even with secret-editor role
+    with rls_session(sf, ADMIN_CTX) as session:
+        apps_node = session.scalar(select(Node.id).where(Node.full_path == "/apps"))
+        assert apps_node is not None
+
+    ma_ctx = RLSContext(subject_type="machine_account", subject_id="ma-rw")
+    with pytest.raises(ProgrammingError):
+        with rls_session(sf, ma_ctx) as session:
+            create_directory(session, name="rls-bypass-test", parent_id=apps_node, created_by="ma-rw")
 
 
 def test_api_v1_full_vault_parity_and_audit_tagging(pg_app):
@@ -359,18 +380,20 @@ def test_api_v1_full_vault_parity_and_audit_tagging(pg_app):
     assert up2.status_code == 200
     assert up2.get_json()["version"]["version"] == 2
 
-    # 3. Default GET is metadata-only; ?include_data=true and /value return plaintext
+    # 3. Metadata GET rejects ?include_data; plaintext uses /value
     meta_only = client.get("/api/v1/secrets/by-path?path=/prod/payments/api-v2/stripe", headers=_bearer(pat))
     assert meta_only.status_code == 200
     assert "data" not in meta_only.get_json()
     assert meta_only.get_json()["labels"] == {"app": "billing", "env": "prod"}
 
-    with_data = client.get(
-        "/api/v1/secrets/by-path?path=/prod/payments/api-v2/stripe&include_data=true",
-        headers=_bearer(pat),
+    assert (
+        client.get(
+            "/api/v1/secrets/by-path?path=/prod/payments/api-v2/stripe&include_data=true",
+            headers=_bearer(pat),
+        ).status_code
+        == 400
     )
-    assert with_data.status_code == 200
-    assert with_data.get_json()["data"]["password"] == "pw2"
+    assert client.get(f"/api/v1/secrets/{sec_id}?include_data=true", headers=_bearer(pat)).status_code == 400
 
     val = client.get("/api/v1/secrets/by-path/value?path=/prod/payments/api-v2/stripe", headers=_bearer(pat))
     assert val.status_code == 200
@@ -418,7 +441,7 @@ def test_api_v1_full_vault_parity_and_audit_tagging(pg_app):
     assert vers.status_code == 200
     assert len(vers.get_json()["versions"]) == 2
 
-    v1 = client.get(f"/api/v1/secrets/{sec_id}/versions/1?include_data=true", headers=_bearer(pat))
+    v1 = client.get(f"/api/v1/secrets/{sec_id}/versions/1", headers=_bearer(pat))
     assert v1.status_code == 200
     assert v1.get_json()["data"]["password"] == "pw1"
 
@@ -567,6 +590,31 @@ def test_api_v1_admin_parity_rbac_types_ma_audit_yaml_eso(pg_app):
         },
     )
     assert esc.status_code == 403
+
+    # Cross-RLS duplicate RoleBinding name returns 409 Conflict instead of 500
+    hidden_rb = client.post(
+        "/api/v1/role-bindings",
+        headers=_bearer(pat),
+        json={
+            "name": "admin-only-rb-name",
+            "role_name": "secret-viewer",
+            "subjects": [{"kind": "Group", "name": "admins"}],
+        },
+    )
+    assert hidden_rb.status_code == 201
+    dup_rb = client.post(
+        "/api/v1/role-bindings",
+        headers=_bearer(dev_pat),
+        json={
+            "name": "admin-only-rb-name",
+            "role_name": "custom-reader",
+            "scope_node_id": dir_id,
+            "subjects": [{"kind": "Group", "name": "developers"}],
+        },
+    )
+    assert dup_rb.status_code == 409
+    assert client.delete(f"/api/v1/role-bindings/{hidden_rb.get_json()['role_binding']['id']}", headers=_bearer(pat)).status_code == 200
+
     assert client.delete(f"/api/v1/role-bindings/{sa_rb_id}", headers=_bearer(pat)).status_code == 200
 
     assert client.delete(f"/api/v1/role-bindings/{rb_id}", headers=_bearer(pat)).status_code == 200
@@ -592,15 +640,37 @@ def test_api_v1_admin_parity_rbac_types_ma_audit_yaml_eso(pg_app):
     assert rot.status_code == 200
     assert rot.get_json()["token"] != ma_tok1
 
-    eso_test = client.post(
-        "/api/v1/eso/test",
-        headers=_bearer(pat),
-        json={"machine_account_id": ma_id, "mode": "prefix", "prefix": "/team-a/"},
+    # Removed /api/v1/eso/test endpoint returns 404
+    assert (
+        client.post(
+            "/api/v1/eso/test",
+            headers=_bearer(pat),
+            json={"machine_account_id": ma_id, "mode": "prefix", "prefix": "/team-a/"},
+        ).status_code
+        == 404
     )
-    assert eso_test.status_code == 200
-    assert eso_test.get_json()["account_name"] == "eso-ci"
 
     assert client.delete(f"/api/v1/machine-accounts/{ma_id}", headers=_bearer(pat)).status_code == 200
+
+    # Escaped LIKE prefix query: /prod_1/ does not match /prod-1/
+    assert client.post("/api/v1/directories", headers=_bearer(pat), json={"path": "/prod_1"}).status_code == 201
+    assert client.post("/api/v1/directories", headers=_bearer(pat), json={"path": "/prod-1"}).status_code == 201
+    assert client.post(
+        "/api/v1/secrets",
+        headers=_bearer(pat),
+        json={"parent_path": "/prod_1", "name": "k1", "secret_type": "text", "data": {"content": "1"}},
+    ).status_code == 201
+    assert client.post(
+        "/api/v1/secrets",
+        headers=_bearer(pat),
+        json={"parent_path": "/prod-1", "name": "k2", "secret_type": "text", "data": {"content": "2"}},
+    ).status_code == 201
+    pref_esc = client.get("/api/v1/secrets?prefix=/prod_1/", headers=_bearer(pat))
+    assert pref_esc.status_code == 200
+    assert [s["path"] for s in pref_esc.get_json()["secrets"]] == ["/prod_1/k1"]
+    dir_esc = client.get("/api/v1/directories?prefix=/prod_1/", headers=_bearer(pat))
+    assert dir_esc.status_code == 200
+    assert [d["path"] for d in dir_esc.get_json()["directories"]] == ["/prod_1"]
 
     # 5. Audit JSON & CSV
     aud_json = client.get("/api/v1/audit?limit=10", headers=_bearer(pat))

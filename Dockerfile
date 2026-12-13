@@ -32,6 +32,7 @@ COPY docker/entrypoint.sh /usr/local/bin/corvus-entrypoint.sh
 
 # Copy compiled zero-CDN static assets from Stage 1
 COPY --from=assets /build/corvus/static/css/app.css ./corvus/static/css/app.css
+COPY --from=assets /build/corvus/static/js/app.js ./corvus/static/js/app.js
 COPY --from=assets /build/corvus/static/js/htmx.min.js ./corvus/static/js/htmx.min.js
 COPY --from=assets /build/corvus/static/js/alpine-csp.min.js ./corvus/static/js/alpine-csp.min.js
 COPY --from=assets /build/corvus/static/js/yaml-editor.min.js ./corvus/static/js/yaml-editor.min.js

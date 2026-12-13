@@ -30,7 +30,7 @@ from corvus.secrets.expiry import evaluate_expiry
 from corvus.secrets.service import (
     CorvusError,
     NotFoundError,
-    create_directory,
+    ensure_directory_hierarchy,
     get_masked_secret_fields,
     normalize_path,
 )
@@ -110,41 +110,6 @@ def parse_uuid_param(raw: Any, label: str = "id") -> uuid.UUID:
         return uuid.UUID(str(raw).strip())
     except (TypeError, ValueError) as exc:
         raise CorvusError(f"Invalid UUID for '{label}'", status_code=400) from exc
-
-
-def ensure_directory_hierarchy(
-    session: Session,
-    full_path: str,
-    *,
-    created_by: str,
-) -> tuple[Node, bool]:
-    """Ensure every directory segment in `full_path` exists (mkdir -p) under caller RLS."""
-    clean = normalize_path(full_path)
-    if clean == "/":
-        raise CorvusError("Directory path cannot be '/'", status_code=400)
-    segments = [seg for seg in clean.split("/") if seg]
-    parent: Node | None = None
-    created_any = False
-    running = ""
-    for seg in segments:
-        running = f"{running}/{seg}"
-        existing = session.scalar(
-            select(Node).where(Node.full_path == running, Node.deleted_at.is_(None))
-        )
-        if existing:
-            if existing.node_type != "directory":
-                raise CorvusError(f"Path '{running}' exists as a secret, not a directory", status_code=409)
-            parent = existing
-        else:
-            parent = create_directory(
-                session,
-                name=seg,
-                parent_id=parent.id if parent else None,
-                created_by=created_by,
-            )
-            created_any = True
-    assert parent is not None
-    return parent, created_any
 
 
 def resolve_parent_dir(
@@ -355,6 +320,35 @@ def authenticate_api_v1_request():
             details={"reason": exc.message, "method": request.method},
         )
         return jsonify({"error": exc.message, "status": 401}), 401
+
+    if method == "machine_account" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        write_audit_event(
+            engine,
+            actor_type=ctx.subject_type,
+            actor_id=ctx.subject_id,
+            actor_groups=ctx.groups,
+            action="api_write_denied",
+            resource_type="api_v1",
+            resource_path=request.path,
+            status="deny",
+            source_ip=source_ip,
+            details={
+                "source": "api_v1",
+                "auth_method": method,
+                "token_prefix": prefix,
+                "method": request.method,
+                "reason": "Machine accounts are read-only",
+            },
+        )
+        return (
+            jsonify(
+                {
+                    "error": "Machine accounts are read-only; use a Personal Access Token (corvus_pat_...) for write operations",
+                    "status": 403,
+                }
+            ),
+            403,
+        )
 
     g.rls_ctx = ctx
     g.api_auth_method = method

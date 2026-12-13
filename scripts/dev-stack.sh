@@ -68,7 +68,6 @@ up_stack() {
         -e CORVUS_BOOTSTRAP_ADMIN_GROUP=admins \
         -e CORVUS_BOOTSTRAP_ADMIN_USER=admin@corvus.local \
         -e CORVUS_CSRF_COOKIE_SECURE=false \
-        -e CORVUS_ESO_BASE_URL="http://corvus:8080" \
         -e CORVUS_LOG_LEVEL=INFO \
         localhost/corvus:dev >/dev/null
 
@@ -117,7 +116,6 @@ reload_app() {
         -e CORVUS_BOOTSTRAP_ADMIN_GROUP=admins \
         -e CORVUS_BOOTSTRAP_ADMIN_USER=admin@corvus.local \
         -e CORVUS_CSRF_COOKIE_SECURE=false \
-        -e CORVUS_ESO_BASE_URL="http://corvus:8080" \
         -e CORVUS_LOG_LEVEL=INFO \
         localhost/corvus:dev >/dev/null
     for _ in $(seq 1 30); do

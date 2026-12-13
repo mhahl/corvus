@@ -3,6 +3,7 @@
 {% block title %}YAML configuration{% endblock %}
 
 {% block content %}
+{% set is_editable = yaml_editable if yaml_editable is defined else true %}
 <div class="w-full p-4 lg:p-6 space-y-6">
   <div class="pb-3 border-b border-base-300">
     <h1 class="sg-heading text-xl font-semibold">YAML configuration</h1>
@@ -11,64 +12,82 @@
     </p>
   </div>
 
-  {% if error_message %}
-  <div role="alert" class="alert alert-soft alert-error text-xs">
-    <span>{{ error_message }}</span>
-  </div>
-  {% endif %}
-
-  {% if results %}
-  <div class="card card-border bg-base-100 border-base-300 p-4 space-y-2">
-    <div class="text-xs font-semibold">
-      {% if results[0].dry_run %}Dry-run validation passed (no changes persisted){% else %}Applied resources{% endif %}
-    </div>
-    <ul class="text-xs font-mono space-y-1">
-      {% for r in results %}
-      <li>
-        <span class="badge badge-soft badge-success badge-xs mr-1">{{ r.action }}</span>
-        {{ r.kind }}/{{ r.name }}
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
     <!-- Left: Apply / Dry-Run -->
-    <form
-      method="post"
-      action="{{ url_for('web.yaml_console') }}"
-      hx-post="{{ url_for('web.yaml_console') }}"
-      hx-target="#yaml-console-feedback"
-      hx-swap="innerHTML"
-      class="card card-border bg-base-100 border-base-300 p-4 space-y-3"
-    >
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div class="flex items-center justify-between">
-        <h2 class="sg-heading text-sm font-semibold">Apply YAML</h2>
-        <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+    <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="copyWidget">
+      <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          {{ icon('file-code', 15, 'text-accent') }}
+          <h2 class="sg-heading text-xs font-semibold">{% if is_editable %}Apply YAML{% else %}Declarative YAML{% endif %}</h2>
+          <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+          {% if not is_editable %}
+          <span class="badge badge-ghost badge-xs">Read-only</span>
+          {% endif %}
+        </div>
+        {% if is_editable %}
+        <div class="flex items-center gap-1.5">
+          <button type="button" class="btn btn-xs" data-copy-target="apply-crd-yaml" x-on:click="copyFromTarget">
+            {{ icon('copy', 13) }}
+            <span x-show="notCopied">Copy</span>
+            <span x-show="copied" x-cloak>Copied</span>
+          </button>
+        </div>
+        {% endif %}
       </div>
-      <div id="yaml-console-feedback" data-yaml-feedback="1"></div>
-      <textarea
-        name="yaml_text"
-        aria-label="YAML configuration"
-        data-yaml-editor
-        data-yaml-height="tall"
-        rows="28"
-        spellcheck="false"
-        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 resize-y"
-        placeholder="apiVersion: corvus.io/v1alpha1&#10;kind: Directory&#10;metadata:&#10;  name: prod&#10;spec:&#10;  path: /prod"
-      >{{ yaml_input }}</textarea>
-      <div class="flex justify-end gap-2">
-        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
-        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+
+      {% if is_editable %}
+      <form
+        method="post"
+        action="{{ url_for('web.yaml_console') }}"
+        hx-post="{{ url_for('web.yaml_console') }}"
+        hx-target="#yaml-console-feedback"
+        hx-swap="innerHTML"
+        class="p-4 space-y-3"
+      >
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <div id="yaml-console-feedback" data-yaml-feedback="1">
+          {% include 'partials/crd_yaml_feedback.html' %}
+        </div>
+        <textarea
+          id="apply-crd-yaml"
+          name="yaml_text"
+          aria-label="YAML configuration"
+          data-yaml-editor
+          data-yaml-height="tall"
+          rows="28"
+          spellcheck="false"
+          class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
+          placeholder="apiVersion: corvus.io/v1alpha1&#10;kind: Directory&#10;metadata:&#10;  name: prod&#10;spec:&#10;  path: /prod"
+        >{{ yaml_input }}</textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-base-content/60">Multi-document YAML (<code class="font-mono">---</code>) supported.</span>
+          <div class="flex items-center gap-2">
+            <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+            <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+          </div>
+        </div>
+      </form>
+      {% else %}
+      <div class="p-8 text-center sg-grid-bg space-y-2">
+        <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300">
+          {{ icon('lock', 18, 'text-base-content/60') }}
+        </div>
+        <h3 class="sg-heading text-sm font-semibold">Read-only YAML access</h3>
+        <p class="text-xs text-base-content/70 max-w-sm mx-auto">
+          Your account does not hold write permissions for declarative CRD resources. You can inspect, copy, or download your accessible configuration from the Exported YAML panel.
+        </p>
       </div>
-    </form>
+      {% endif %}
+    </div>
 
     <!-- Right: Current Export (Read-only CodeMirror 6 YAML Editor) -->
-    <div class="card card-border bg-base-100 border-base-300 p-4 space-y-3" x-data="copyWidget">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">Exported YAML</h2>
+    <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="copyWidget">
+      <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          {{ icon('file-code', 15, 'text-primary') }}
+          <h2 class="sg-heading text-xs font-semibold">Exported YAML</h2>
+          <span class="badge badge-ghost badge-xs">Read-only</span>
+        </div>
         <div class="flex items-center gap-1.5">
           <button type="button" class="btn btn-xs" data-copy-target="exported-crd-yaml" x-on:click="copyFromTarget">
             {{ icon('copy', 13) }}
@@ -81,16 +100,21 @@
           </button>
         </div>
       </div>
-      <textarea
-        id="exported-crd-yaml"
-        aria-label="Exported YAML configuration"
-        data-yaml-editor
-        data-yaml-height="tall"
-        readonly
-        rows="28"
-        spellcheck="false"
-        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5"
-      >{{ exported_yaml }}</textarea>
+      <div class="p-4 space-y-3">
+        <textarea
+          id="exported-crd-yaml"
+          aria-label="Exported YAML configuration"
+          data-yaml-editor
+          data-yaml-height="tall"
+          readonly
+          rows="28"
+          spellcheck="false"
+          class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content"
+        >{{ exported_yaml }}</textarea>
+        <div class="text-xs text-base-content/60">
+          Scoped to resources visible under your current permissions. Secret plaintext is never exported here.
+        </div>
+      </div>
     </div>
   </div>
 </div>

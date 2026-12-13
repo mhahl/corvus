@@ -60,11 +60,11 @@
   <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
     <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
       <div role="tablist" class="tabs tabs-box tabs-xs bg-base-100" aria-label="Expiry window filter">
-        <a href="{{ url_for('web.expiring_view', window='all') }}" role="tab" class="tab text-xs {% if window == 'all' %}tab-active{% endif %}">All tracked ({{ total_tracked }})</a>
-        <a href="{{ url_for('web.expiring_view', window='expired') }}" role="tab" class="tab text-xs {% if window == 'expired' %}tab-active{% endif %}">Expired ({{ expired_count }})</a>
-        <a href="{{ url_for('web.expiring_view', window='7') }}" role="tab" class="tab text-xs {% if window == '7' %}tab-active{% endif %}">≤ 7d</a>
-        <a href="{{ url_for('web.expiring_view', window='30') }}" role="tab" class="tab text-xs {% if window == '30' %}tab-active{% endif %}">≤ 30d</a>
-        <a href="{{ url_for('web.expiring_view', window='90') }}" role="tab" class="tab text-xs {% if window == '90' %}tab-active{% endif %}">≤ 90d</a>
+        <a href="{{ url_for('web.expiring_view', window='all') }}" role="tab" aria-selected="{{ 'true' if window == 'all' else 'false' }}" class="tab text-xs {% if window == 'all' %}tab-active{% endif %}">All tracked ({{ total_tracked }})</a>
+        <a href="{{ url_for('web.expiring_view', window='expired') }}" role="tab" aria-selected="{{ 'true' if window == 'expired' else 'false' }}" class="tab text-xs {% if window == 'expired' %}tab-active{% endif %}">Expired ({{ expired_count }})</a>
+        <a href="{{ url_for('web.expiring_view', window='7') }}" role="tab" aria-selected="{{ 'true' if window == '7' else 'false' }}" class="tab text-xs {% if window == '7' %}tab-active{% endif %}">≤ 7d</a>
+        <a href="{{ url_for('web.expiring_view', window='30') }}" role="tab" aria-selected="{{ 'true' if window == '30' else 'false' }}" class="tab text-xs {% if window == '30' %}tab-active{% endif %}">≤ 30d</a>
+        <a href="{{ url_for('web.expiring_view', window='90') }}" role="tab" aria-selected="{{ 'true' if window == '90' else 'false' }}" class="tab text-xs {% if window == '90' %}tab-active{% endif %}">≤ 90d</a>
       </div>
       <input
         type="search"
@@ -97,12 +97,30 @@
           {% set sec_labels = sec.custom_metadata or {} %}
           <tr class="hover:bg-base-200/50" data-filter-row="{{ n.full_path }} {{ sec.secret_type.display_name }} {{ exp.status }} {{ exp.badge_label }} {% for lk, lv in sec_labels|dictsort %}{{ lk }}={{ lv }} {% endfor %}">
             <td>
-              <a href="{{ url_for('web.node_detail', node_id=n.id) }}" class="flex items-center gap-2 font-medium hover:text-primary">
-                {{ icon('key-round', 15, 'text-base-content/70') }}
-                <span class="font-mono text-xs">{{ n.full_path }}</span>
-              </a>
+              <div class="space-y-1">
+                <a href="{{ url_for('web.node_detail', node_id=n.id) }}" class="flex items-center gap-2 font-medium hover:text-primary">
+                  {{ icon('key-round', 15, 'text-accent') }}
+                  <span class="font-mono text-xs">{{ n.full_path }}</span>
+                </a>
+                {% if sec_labels %}
+                <div class="flex flex-wrap items-center gap-1 pl-6">
+                  {% set sorted_labels = sec_labels|dictsort %}
+                  {% for lk, lv in sorted_labels[:3] %}
+                  <button
+                    type="button"
+                    data-label-search="{{ lk }}={{ lv }}"
+                    title="Search vault for {{ lk }}={{ lv }}"
+                    class="badge badge-ghost badge-xs font-mono cursor-pointer hover:badge-primary transition-colors"
+                  >{{ lk }}{% if lv != '' %}={{ lv }}{% endif %}</button>
+                  {% endfor %}
+                  {% if sorted_labels|length > 3 %}
+                  <span class="badge badge-ghost badge-xs font-mono text-base-content/60">+{{ sorted_labels|length - 3 }}</span>
+                  {% endif %}
+                </div>
+                {% endif %}
+              </div>
             </td>
-            <td><span class="badge badge-ghost badge-xs">{{ sec.secret_type.display_name }}</span></td>
+            <td><span class="badge badge-soft badge-accent badge-xs">{{ sec.secret_type.display_name }}</span></td>
             <td>
               {% if exp.is_expired %}
                 <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ exp.badge_label }}</span>
@@ -124,6 +142,9 @@
             </td>
           </tr>
           {% endfor %}
+          <tr x-show="hasNoMatches" x-cloak>
+            <td colspan="6" class="text-center py-6 text-xs text-base-content/60">No expiring secrets match your filter.</td>
+          </tr>
         </tbody>
       </table>
     </div>

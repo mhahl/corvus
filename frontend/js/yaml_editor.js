@@ -1,5 +1,5 @@
 /**
- * Corvus Web Console — CodeMirror 6 YAML Editor (ported from Fairway)
+ * Corvus Web Console — CodeMirror 6 YAML Editor
  * Live YAML AST highlighting, js-yaml diagnostics, Sigaint v3.0 theme sync,
  * read-only support, and transparent textarea binding.
  */

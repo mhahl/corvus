@@ -2,6 +2,7 @@
 <div
   class="space-y-2.5"
   x-data="metadataEditor"
+  x-bind:data-metadata-invalid="invalidAttr"
   data-initial-metadata="{{ (initial_metadata or {}) | tojson | forceescape }}"
 >
   <input type="hidden" name="custom_metadata_json" x-bind:value="serialized" />

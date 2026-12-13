@@ -1,12 +1,16 @@
 {% from 'macros/icons.html' import icon %}
-{# Reusable Fairway-style interactive CRD YAML editor panel #}
-{# Expects: yaml_editor_id, yaml_content, yaml_filename, yaml_return_url #}
+{# Reusable interactive CRD YAML editor panel #}
+{# Expects: yaml_editor_id, yaml_content, yaml_filename, yaml_return_url; optional: yaml_editable (default true) #}
+{% set is_editable = yaml_editable if yaml_editable is defined else true %}
 <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="copyWidget">
   <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       {{ icon('file-code', 15, 'text-accent') }}
       <span class="sg-heading text-xs font-semibold">YAML configuration</span>
       <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+      {% if not is_editable %}
+      <span class="badge badge-ghost badge-xs">Read-only</span>
+      {% endif %}
     </div>
     <div class="flex items-center gap-1.5">
       <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
@@ -20,6 +24,7 @@
       </button>
     </div>
   </div>
+  {% if is_editable %}
   <form
     method="post"
     action="{{ url_for('web.yaml_console') }}"
@@ -49,4 +54,21 @@
       </div>
     </div>
   </form>
+  {% else %}
+  <div class="p-4 space-y-3">
+    <textarea
+      id="{{ yaml_editor_id }}"
+      aria-label="YAML configuration (read-only)"
+      data-yaml-editor
+      data-yaml-height="tall"
+      readonly
+      rows="28"
+      class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
+      spellcheck="false"
+    >{{ yaml_content }}</textarea>
+    <div class="text-xs text-base-content/60">
+      Read-only YAML export (write permissions are required to apply configuration changes).
+    </div>
+  </div>
+  {% endif %}
 </div>

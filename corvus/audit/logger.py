@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import re
@@ -12,7 +13,14 @@ SENSITIVE_KEY_PATTERN = re.compile(
     r"(password|passwd|secret|private_key|passphrase|token|authorization|proxy_secret|dek|kek|cookie)",
     re.IGNORECASE,
 )
-SAFE_AUDIT_KEYS = frozenset({"token_prefix"})
+SAFE_AUDIT_KEYS = frozenset(
+    {
+        "token_prefix",
+        "secret_type",
+        "secret_type_id",
+        "preserved_secret_fields",
+    }
+)
 TOKEN_VALUE_PATTERN = re.compile(r"corvus_(ma|pat)_[A-Za-z0-9_-]+")
 
 
@@ -123,3 +131,66 @@ def write_audit_event(
     except Exception:
         structlog.get_logger("corvus.audit").exception("audit_db_write_failed")
         return None
+
+
+def escape_like_pattern(value: str) -> str:
+    """Escape SQL LIKE/ILIKE metacharacters ('\\', '%', '_') for literal substring matching."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def parse_audit_datetime(raw: str, *, end_of_day: bool = False) -> datetime | None:
+    """Parse YYYY-MM-DD or ISO-8601 timestamp into UTC datetime."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) == 10:
+        dt = datetime.strptime(cleaned, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if end_of_day:
+            dt = dt + timedelta(days=1) - timedelta(microseconds=1)
+        return dt
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    dt = datetime.fromisoformat(cleaned)
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def apply_audit_log_filters(
+    stmt: Any,
+    audit_model: Any,
+    *,
+    action: str = "",
+    actor: str = "",
+    status: str = "",
+    path_q: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    strict_dates: bool = False,
+) -> Any:
+    """Apply consistent audit log filters across Web UI and REST API v1."""
+    if action:
+        stmt = stmt.where(audit_model.action == action)
+    if actor:
+        stmt = stmt.where(audit_model.actor_id.ilike(f"%{escape_like_pattern(actor)}%", escape="\\"))
+    if status:
+        stmt = stmt.where(audit_model.status == status)
+    if path_q:
+        stmt = stmt.where(audit_model.resource_path.ilike(f"%{escape_like_pattern(path_q)}%", escape="\\"))
+    if date_from:
+        try:
+            dt_from = parse_audit_datetime(date_from, end_of_day=False)
+        except ValueError:
+            if strict_dates:
+                raise
+            dt_from = None
+        if dt_from is not None:
+            stmt = stmt.where(audit_model.timestamp >= dt_from)
+    if date_to:
+        try:
+            dt_to = parse_audit_datetime(date_to, end_of_day=True)
+        except ValueError:
+            if strict_dates:
+                raise
+            dt_to = None
+        if dt_to is not None:
+            stmt = stmt.where(audit_model.timestamp <= dt_to)
+    return stmt

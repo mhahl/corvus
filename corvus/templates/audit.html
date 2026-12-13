@@ -45,7 +45,7 @@
         <label for="f_action" class="label text-xs">Action</label>
         <select id="f_action" name="action" class="select select-sm w-full">
           <option value="">All actions</option>
-          {% for act in ['read', 'reveal_secret', 'eso_fetch', 'create', 'update', 'update_expiry', 'delete', 'restore', 'purge', 'rotate_token', 'yaml_apply', 'yaml_dry_run', 'auth_failure', 'csrf_failure'] %}
+          {% for act in ['api_write_denied', 'auth_failure', 'create', 'csrf_failure', 'delete', 'diff_secret_versions', 'eso_fetch', 'export_audit', 'purge', 'read', 'restore', 'restore_version', 'reveal_secret', 'revoke', 'revoke_user_access', 'rotate_token', 'update', 'update_expiry', 'update_metadata', 'yaml_apply', 'yaml_dry_run'] %}
           <option value="{{ act }}" {% if filters.action == act %}selected{% endif %}>{{ act }}</option>
           {% endfor %}
         </select>
@@ -104,6 +104,7 @@
       </div>
       {% endif %}
     </div>
+    {% if logs %}
     <div class="overflow-x-auto">
       <table class="table table-sm">
         <thead>
@@ -120,7 +121,7 @@
         <tbody>
           {% for row in logs %}
           <tr>
-            <td class="font-mono text-xs sg-tabular whitespace-nowrap">{{ row.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="font-mono text-xs sg-tabular whitespace-nowrap">{{ row.timestamp.strftime('%Y-%m-%d %H:%M:%S UTC') }}</td>
             <td class="font-mono text-xs">
               <span class="badge badge-ghost badge-xs mr-1">{{ row.actor_type }}</span>
               <span>{{ row.actor_id }}</span>
@@ -133,16 +134,30 @@
               </span>
             </td>
             <td class="font-mono text-xs sg-tabular text-base-content/70">{{ row.source_ip or '-' }}</td>
-            <td class="font-mono text-xs text-base-content/70 max-w-xs xl:max-w-md 2xl:max-w-xl truncate" title="{{ row.details }}">{{ row.details }}</td>
-          </tr>
-          {% else %}
-          <tr>
-            <td colspan="7" class="text-center py-8 text-xs text-base-content/60">No audit records matched the filter.</td>
+            <td class="font-mono text-xs text-base-content/70 max-w-xs xl:max-w-md 2xl:max-w-xl">
+              {% if row.details %}
+              <details class="group">
+                <summary class="cursor-pointer truncate hover:text-base-content">{{ row.details | tojson }}</summary>
+                <pre class="mt-1.5 p-2 rounded bg-base-200 border border-base-300 text-[11px] whitespace-pre-wrap break-all">{{ row.details | tojson(indent=2) }}</pre>
+              </details>
+              {% else %}
+              <span class="text-base-content/40">-</span>
+              {% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% else %}
+    <div class="p-10 text-center sg-grid-bg">
+      <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
+        {{ icon('scroll-text', 20, 'text-base-content/60') }}
+      </div>
+      <h2 class="sg-heading text-sm font-semibold">No audit records matched</h2>
+      <p class="text-xs text-base-content/70 mt-1">Adjust or reset your filter criteria above to view recorded audit events.</p>
+    </div>
+    {% endif %}
     {% if total_pages > 1 %}
     <div class="px-4 py-2.5 border-t border-base-300 flex items-center justify-between text-xs">
       <span class="font-mono sg-tabular text-base-content/60">Page {{ page }} of {{ total_pages }} ({{ total_count }} total)</span>
