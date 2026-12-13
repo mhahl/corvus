@@ -102,10 +102,15 @@ def test_openapi_spec_structure():
         "/api/v1/trash/{id}",
         "/api/v1/trash/{id}/restore",
         "/api/v1/secret-types",
+        "/api/v1/secret-types/{id_or_name}",
+        "/api/v1/secret-types/{id}",
         "/api/v1/roles",
+        "/api/v1/roles/{id}",
         "/api/v1/role-bindings",
+        "/api/v1/role-bindings/{id}",
         "/api/v1/groups",
         "/api/v1/machine-accounts",
+        "/api/v1/machine-accounts/{id}",
         "/api/v1/machine-accounts/{id}/rotate",
         "/api/v1/tokens",
         "/api/v1/tokens/{id}",
@@ -116,6 +121,66 @@ def test_openapi_spec_structure():
     for path in expected_paths:
         assert path in spec["paths"], f"Missing OpenAPI path: {path}"
     assert "/api/v1/eso/test" not in spec["paths"]
+
+    # Enriched methods, parameters, media types, and component schemas
+    for meta_path in [
+        "/api/v1/secrets/by-path/metadata",
+        "/api/v1/secrets/{id}/metadata",
+        "/api/v1/secrets/by-path/expiry",
+        "/api/v1/secrets/{id}/expiry",
+    ]:
+        assert "put" in spec["paths"][meta_path]
+        assert "patch" in spec["paths"][meta_path]
+
+    audit_params = {p["name"] for p in spec["paths"]["/api/v1/audit"]["get"]["parameters"]}
+    assert {"action", "actor", "status", "path", "date_from", "date_to", "format", "page", "per_page"} <= audit_params
+    assert "text/csv" in spec["paths"]["/api/v1/audit"]["get"]["responses"]["200"]["content"]
+    assert "application/yaml" in spec["paths"]["/api/v1/yaml"]["get"]["responses"]["200"]["content"]
+    assert "include_revoked" in {p["name"] for p in spec["paths"]["/api/v1/tokens"]["get"]["parameters"]}
+
+    for schema_name in [
+        "Error",
+        "Directory",
+        "DirectoryDetail",
+        "SecretMetadata",
+        "SecretValue",
+        "SecretVersion",
+        "SecretType",
+        "Role",
+        "RoleBinding",
+        "MachineAccount",
+        "PersonalAccessToken",
+        "AuditLogEntry",
+        "WhoAmIResponse",
+        "EsoWebhookResponse",
+    ]:
+        assert schema_name in spec["components"]["schemas"]
+
+
+def test_openapi_route_and_method_parity():
+    import re
+    from corvus.api.eso import eso_bp
+    from corvus.api.v1 import api_v1_bp
+
+    app = Flask(__name__)
+    app.register_blueprint(eso_bp)
+    app.register_blueprint(api_v1_bp)
+
+    spec_paths = build_openapi_spec()["paths"]
+
+    def _normalize_rule(rule: str) -> str:
+        return re.sub(r"<(?:[a-z_]+:)?([a-zA-Z0-9_]+)>", lambda m: "{id}" if m.group(1) in {"node_id", "role_id", "binding_id", "ma_id", "pat_id", "type_id"} else f"{{{m.group(1)}}}", rule)
+
+    flask_routes: dict[str, set[str]] = {}
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith("/api/v1/"):
+            continue
+        norm = _normalize_rule(rule.rule)
+        methods = {m.lower() for m in (rule.methods or set()) if m not in {"HEAD", "OPTIONS"}}
+        flask_routes.setdefault(norm, set()).update(methods)
+
+    spec_routes = {path: {m.lower() for m in ops.keys()} for path, ops in spec_paths.items()}
+    assert flask_routes == spec_routes
 
 
 def test_audit_log_redacts_pat_values_but_preserves_short_token_prefix():

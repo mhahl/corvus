@@ -1,57 +1,92 @@
 # Corvus — PostgreSQL RLS Secrets Management Platform
 
-Corvus is a security-first secrets management platform built with **Python (Flask)**, **PostgreSQL 16 Row-Level Security (RLS)**, **AES-256-GCM envelope encryption**, **Kubernetes-style RBAC & CRD YAML**, **OIDC via `oauth2-proxy`**, **External Secrets Operator (ESO) webhook** support, **HTMX + `@alpinejs/csp`**, and **Sigaint Design System v3.0**.
+Corvus is a security-first secrets management platform built with **Python (Flask)**, **PostgreSQL 16 Row-Level Security (`FORCE ROW LEVEL SECURITY`)**, **AES-256-GCM envelope encryption**, **Kubernetes-style RBAC & declarative CRDs**, **OIDC via `oauth2-proxy`**, **REST API v1**, **External Secrets Operator (ESO) webhook** support, **HTMX + `@alpinejs/csp`**, and **Sigaint Design System v3.0**.
 
-## Key Security Architecture
+---
 
-- **PostgreSQL `FORCE ROW LEVEL SECURITY`**: The web/API runtime connects as `corvus_app` (`NOSUPERUSER NOBYPASSRLS`), while migrations, YAML seeding, key rotation, user offboarding, and audit pruning run exclusively under `corvus_migrator`. Every request binds transaction-local `app.subject_type`, `app.subject_id`, and `app.groups` via `set_config(..., true)`.
-- **Envelope Encryption (AES-256-GCM)**: Each immutable `secret_versions` row uses a fresh 256-bit DEK wrapped by a versioned Master KEK (`CORVUS_MASTER_KEY` / `CORVUS_MASTER_KEYS_JSON`), with AAD binding ciphertexts to `node_id:secret_type_id:version`.
-- **Kubernetes-Style RBAC + Anti-Escalation**: Supports `ClusterRole`, `Role`, `ClusterRoleBinding`, and `RoleBinding` with subtree inheritance (`ltree`), ancestor directory traversal visibility, and anti-escalation (`escalate`/`bind` verbs).
-- **Strict Auth Plane Separation & Hardening**:
-  - **Web UI**: Accepts **only** `oauth2-proxy` OIDC headers verified with `X-Corvus-Proxy-Secret` + CSRF token.
-  - **REST API v1 (`/api/v1/*`)**: Accepts Bearer **Personal Access Tokens** (`corvus_pat_<prefix>_<secret>`, self-only, mandatory 1–365 day expiry) for read/write automation per user/group RBAC, and **MachineAccount tokens** (`corvus_ma_<prefix>_<secret>`) strictly for read-only `GET` access.
-  - **ESO Webhook (`/api/v1/eso/webhook`)**: Accepts **only** read-only Argon2id-hashed `MachineAccount` Bearer tokens (`corvus_ma_<prefix>_<secret>`) for single-secret fetches (`?path=` or `?id=`).
-  - Zero external CDNs, strict CSP (`script-src 'self'` with `@alpinejs/csp`), `Cache-Control: no-store, private`, and append-only `audit_logs`.
+## System Architecture
 
-## Local Quickstart (Dev OIDC + `oauth2-proxy`)
-
-```bash
-./scripts/dev-stack.sh up
-# or: docker compose up --build
+```mermaid
+flowchart LR
+    Browser["Browser (Human User)"] -->|"HTTPS"| Proxy["oauth2-proxy<br/>(OIDC + X-Corvus-Proxy-Secret)"]
+    Proxy -->|"Web UI Plane"| App["Corvus (Flask / Gunicorn)"]
+    CLI["CLI / CI (corvus_pat_...)"] -->|"REST API v1 Plane"| App
+    ESO["External Secrets Operator<br/>(corvus_ma_...)"] -->|"ESO Webhook Plane"| App
+    App -->|"corvus_app (NOBYPASSRLS)"| PG[("PostgreSQL 16<br/>FORCE RLS + ltree")]
+    Ops["Admin CLI / Jobs<br/>(migrate, seed, rotate-keys)"] -->|"corvus_migrator (BYPASSRLS)"| PG
 ```
 
-Open `http://localhost:4180` and log in via the local dev OIDC provider (`docker/dev_oidc.py`) using any pre-configured account:
+### Core Security Guarantees
 
-- `admin@corvus.local` (group: `admins` → seeded `cluster-admin`)
+- **PostgreSQL `FORCE ROW LEVEL SECURITY`:** Runtime requests connect as `corvus_app` (`NOSUPERUSER NOBYPASSRLS`) with transaction-local `app.subject_type`, `app.subject_id`, and `app.groups` (`set_config(..., true)`). Schema migrations, YAML seeding, key rotation, user offboarding, and audit pruning run exclusively under `corvus_migrator`.
+- **AES-256-GCM Envelope Encryption:** Every immutable `SecretVersion` uses a fresh 256-bit DEK wrapped by a versioned Master KEK (`CORVUS_MASTER_KEY` / `CORVUS_MASTER_KEYS_JSON`), with AAD binding ciphertexts to `node_id:secret_type_id:version`.
+- **Kubernetes-Style RBAC & Anti-Escalation:** Supports `ClusterRole`, `Role`, `ClusterRoleBinding`, and `RoleBinding` with `ltree` subtree inheritance, ancestor directory traversal visibility, and `escalate`/`bind` anti-escalation checks.
+- **Three-Plane Auth Isolation:** Web UI accepts only verified `oauth2-proxy` headers + CSRF; `/api/v1/*` accepts Bearer PATs (`corvus_pat_...`, read/write) and MachineAccount tokens (`corvus_ma_...`, strictly read-only); `/api/v1/eso/webhook` accepts only `MachineAccount` tokens.
+- **Zero-CDN Web Hardening & Immutable Audit:** Strict CSP (`script-src 'self'`), `Cache-Control: no-store, private`, and append-only `audit_logs` with structured JSON logging and token redaction.
+
+---
+
+## Local Quickstart
+
+### Docker Compose
+
+```bash
+docker compose up --build
+```
+
+### Podman (`scripts/dev-stack.sh`)
+
+```bash
+podman build -t localhost/corvus:dev .
+./scripts/dev-stack.sh up
+```
+
+Open **`http://localhost:4180`** and sign in via the local dev OIDC provider (`http://localhost:5556`) with any pre-configured account:
+
+- `admin@corvus.local` (groups: `admins`, `platform` → seeded `cluster-admin`)
 - `dev@corvus.local` (group: `developers`)
 - `auditor@corvus.local` (group: `auditors`)
 
-## External Secrets Operator (ESO) Integration
+Direct API/ESO access is exposed on `http://127.0.0.1:8088` (for example `/api/v1/openapi.json`, `/api/v1/eso/webhook`, `/healthz`).
 
-See **[docs/eso.md](docs/eso.md)** for complete Kubernetes `Secret`, `SecretStore`, `ClusterSecretStore`, and `ExternalSecret` examples.
+---
 
-Quick webhook check:
+## Documentation Hub
+
+Start with **[docs/README.md](docs/README.md)** or jump directly to a guide:
+
+| Guide | What It Covers |
+| --- | --- |
+| **[Security Architecture](docs/security-architecture.md)** | Auth plane isolation, PostgreSQL `FORCE RLS`, AES-256-GCM envelope crypto, Argon2id tokens, CSP, and audit logging |
+| **[User & Admin Web UI Guide](docs/user-guide.md)** | Vault tree, `Ctrl+K`/`⌘K` search, secret creation/reveal, `SecretType`s, X.509/SSH inspection, versions, labels, expiry, Trash, and Profile/PATs |
+| **[RBAC & Declarative YAML/CRD Reference](docs/rbac-and-yaml.md)** | Roles, bindings, `ltree` inheritance, anti-escalation, `corvus.io/v1alpha1` CRDs, and single-secret YAML |
+| **[REST API v1 Reference](docs/api.md)** | PAT & MachineAccount auth, OpenAPI 3.1 (`/api/v1/openapi.json`), endpoint tables, and `curl` recipes |
+| **[ESO Integration Guide](docs/eso.md)** | `/api/v1/eso/webhook` schema, `SecretStore`, `ClusterSecretStore`, `ExternalSecret` manifests, and troubleshooting |
+| **[Deployment & Operations Runbook](docs/deployment-and-operations.md)** | `CORVUS_*` env vars, PostgreSQL 16 & CloudNativePG, `oauth2-proxy`, Kustomize (`dev`/`prod`), KEK rotation, offboarding, and CLI |
+| **[Developer & Testing Guide](docs/development.md)** | Local dev stack, zero-CDN frontend build (`npm run build`), `pytest` + `./scripts/run-tests.sh`, and migrations |
+
+---
+
+## Quick Reference
+
+### ESO Webhook Check
 
 ```bash
-# Single secret (with optional &version=<int>)
 curl -fsS -H "Authorization: Bearer corvus_ma_<prefix>_<secret>" \
-  "http://localhost:8088/api/v1/eso/webhook?path=/production/db-password"
+  "http://127.0.0.1:8088/api/v1/eso/webhook?path=/production/db-password"
 ```
 
-Repeated identical `eso_fetch` `"allow"` audit records are deduplicated per `(machine_account, secret, version, ip)` within `CORVUS_ESO_AUDIT_DEDUPE_SECONDS` (default `300`; set `0` to log every poll).
+### Kubernetes Deployment (Kustomize)
 
-## Kubernetes Deployment (Kustomize)
+```bash
+# Development (includes in-cluster PostgreSQL 16 StatefulSet)
+kubectl apply -k deploy/kustomize/overlays/dev
 
-- **Development (includes in-cluster PostgreSQL 16 StatefulSet)**:
-  ```bash
-  kubectl apply -k deploy/kustomize/overlays/dev
-  ```
-- **Production (assumes external/CloudNativePG PostgreSQL + managed Secrets)**:
-  ```bash
-  kubectl kustomize deploy/kustomize/overlays/prod
-  ```
+# Production (assumes external/CloudNativePG PostgreSQL + managed Secrets)
+kubectl kustomize deploy/kustomize/overlays/prod
+```
 
-## CLI Maintenance Commands (Run under `corvus_migrator`)
+### CLI Maintenance Commands (`corvus_migrator`)
 
 ```bash
 flask --app corvus:create_app migrate

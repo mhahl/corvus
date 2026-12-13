@@ -4,11 +4,63 @@ Corvus provides a dedicated single-secret webhook endpoint at `GET /api/v1/eso/w
 
 ## Security Model
 
-- **Read-only MachineAccount plane:** `/api/v1/eso/webhook` accepts **only** `MachineAccount` Bearer tokens (`corvus_ma_<prefix>_<secret>`). Browser proxy headers and user Personal Access Tokens (`corvus_pat_...`) are rejected with `401 Unauthorized`.
+- **Read-only MachineAccount plane:** `/api/v1/eso/webhook` accepts **only** `MachineAccount` Bearer tokens (`corvus_ma_<prefix>_<secret>`). Browser proxy headers, session cookies, and user Personal Access Tokens (`corvus_pat_...`) are rejected with `401 Unauthorized`.
 - **PostgreSQL `FORCE ROW LEVEL SECURITY`:** `machine_account` principals are strictly read-only at both the API and PostgreSQL RLS layers.
-- **Single-secret scoping:** Each `ExternalSecret` fetches one Corvus secret by `?path=<full_path>` (or `?id=<uuid>`) with optional `&version=<int>`.
+- **Single-secret scoping:** Each `ExternalSecret` fetches one Corvus secret by `?path=<full_path>` (or `?id=<uuid>`) with optional `&version=<int>`. Bulk `prefix` and `selector` queries are rejected with `400 Bad Request`.
 - **Warn-only expiry:** Expired secrets continue to return `HTTP 200` so scheduled refreshes never cause unexpected cluster outages, while `metadata.expired=true` is recorded in both the webhook response and `audit_logs`.
 - **Audit deduplication:** Repeated identical `eso_fetch` `"allow"` DB audit records for the same `(machine_account, secret_id, version, source_ip)` are deduplicated within `CORVUS_ESO_AUDIT_DEDUPE_SECONDS` (default `300` seconds; set `0` to log every poll). Denials and version/IP changes are always logged immediately.
+
+---
+
+## Webhook Request & Response Schema
+
+### Request Modes
+
+- **`GET /api/v1/eso/webhook?path=/production/payments/db&version=2`** (or `?id=<uuid>`)
+- **`POST /api/v1/eso/webhook`** with JSON body `{"path": "/production/payments/db", "version": 2}` (or `{"id": "<uuid>"}`)
+
+### Response Payload (`200 OK`)
+
+```json
+{
+  "id": "b1b7f2f0-3c4a-4e2f-9e1a-123456789abc",
+  "path": "/production/payments/db",
+  "name": "db",
+  "type": "account",
+  "version": 2,
+  "data": {
+    "username": "payments_svc",
+    "password": "decrypted-secret-value",
+    "url": "postgres://db.internal:5432/payments",
+    "notes": ""
+  },
+  "metadata": {
+    "created_by": "admin@corvus.local",
+    "created_at": "2026-12-01T10:00:00+00:00",
+    "updated_at": "2026-12-10T14:30:00+00:00",
+    "expires_at": "2027-06-01T00:00:00+00:00",
+    "expired": false,
+    "days_remaining": 168,
+    "non_sensitive": {
+      "field_username": "payments_svc",
+      "field_url": "postgres://db.internal:5432/payments"
+    },
+    "labels": {
+      "env": "production"
+    }
+  }
+}
+```
+
+### Status Codes
+
+| Status | Meaning |
+| --- | --- |
+| `200` | Secret decrypted and returned (check `metadata.expired` for warn-only expiry). |
+| `400` | Missing `path`/`id`, invalid `uuid`/`version`, or disallowed bulk `prefix`/`selector`. |
+| `401` | Missing, invalid, disabled, expired, or non-`MachineAccount` Bearer token. |
+| `403` | `MachineAccount` lacks `secrets:read_secret_value` on the target secret. |
+| `404` | Secret not found or hidden by PostgreSQL RLS. |
 
 ---
 
@@ -211,7 +263,7 @@ spec:
 
 ---
 
-## 5. Verification & Token Rotation
+## 5. Verification, Rotation & Troubleshooting
 
 Verify the webhook endpoint directly before deploying to Kubernetes:
 
@@ -232,3 +284,19 @@ kubectl -n payments describe externalsecret payments-db
 1. On **Machine accounts** (`/machine-accounts`), choose **Actions → Rotate token** (or `POST /api/v1/machine-accounts/<id>/rotate`).
 2. Update the Kubernetes `corvus-eso-token` secret with the newly issued token (keeping the `external-secrets.io/type: webhook` label).
 3. Rotation takes effect immediately in Corvus with no cache staleness.
+
+### Common Issues
+
+- **`SecretStore` cannot read `corvus-eso-token`:** Ensure the Kubernetes `Secret` carries the label `external-secrets.io/type: webhook`.
+- **Connection timeout from ESO pods:** Corvus's default `NetworkPolicy` (`deploy/kustomize/base/networkpolicy.yaml`) allows port `8080` ingress only from pods in the `external-secrets` namespace (matched via `kubernetes.io/metadata.name: external-secrets`).
+- **`404 Secret not found or access denied`:** Verify the `RoleBinding` binds `eso-reader` (or another role with `secrets:read_secret_value`) to `MachineAccount:<name>` at or above the secret's directory.
+- **Expired secret warnings:** Filter **Audit logs** (`/audit`) or `GET /api/v1/audit?action=eso_fetch` for `details.expired=true`, or run `flask --app corvus:create_app check-expiring` as documented in [Deployment & Operations](deployment-and-operations.md).
+
+---
+
+## Related Documentation
+
+- [Security Architecture](security-architecture.md) — MachineAccount RLS & audit deduplication
+- [RBAC & Declarative YAML](rbac-and-yaml.md) — `eso-reader` role and `RoleBinding` CRD reference
+- [REST API v1 Reference](api.md) — Managing `MachineAccount`s via API
+- [Deployment & Operations](deployment-and-operations.md) — `NetworkPolicy` and `CORVUS_ESO_AUDIT_DEDUPE_SECONDS`
