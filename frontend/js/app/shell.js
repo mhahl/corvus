@@ -7,7 +7,19 @@ import { closeClosestDialog } from "./dom_utils.js";
 export function dismissibleBanner() {
   return {
     visible: true,
+    init() {
+      const autoMs = parseInt(this.$el.getAttribute("data-auto-dismiss-ms") || "0", 10);
+      if (autoMs > 0) {
+        this._dismissTimer = setTimeout(() => {
+          this.visible = false;
+        }, autoMs);
+      }
+    },
+    destroy() {
+      if (this._dismissTimer) clearTimeout(this._dismissTimer);
+    },
     dismiss() {
+      if (this._dismissTimer) clearTimeout(this._dismissTimer);
       this.visible = false;
     },
   };
@@ -57,7 +69,7 @@ export function appShell() {
       return !this.collapsed;
     },
     navClasses() {
-      const classes = [this.collapsed ? "w-[3.75rem]" : "w-56"];
+      const classes = [this.collapsed ? "w-16" : "w-64"];
       if (this.mobileOpen) {
         classes.push("translate-x-0");
       } else {
@@ -65,8 +77,11 @@ export function appShell() {
       }
       return classes.join(" ");
     },
+    navContainerClasses() {
+      return this.collapsed ? "overflow-visible" : "overflow-y-auto";
+    },
     navLinkClasses() {
-      return this.collapsed ? "justify-center px-2" : "";
+      return this.collapsed ? "tooltip tooltip-right justify-center px-2" : "";
     },
   };
 }

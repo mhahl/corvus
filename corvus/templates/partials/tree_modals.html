@@ -2,41 +2,45 @@
 
 <!-- Unified Global Modal: Create Directory -->
 <dialog id="modal-global-new-dir" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="sg-heading text-base font-semibold">Create directory</h3>
-      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-        {{ icon('x', 15) }}
-      </button>
-    </div>
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_directory_route') }}"
       hx-post="{{ url_for('web.create_directory_route') }}"
       hx-target="#modal-global-new-dir-feedback"
       hx-swap="innerHTML"
-      class="mt-4 space-y-3"
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div id="modal-global-new-dir-feedback" data-form-feedback="1"></div>
-      <fieldset class="fieldset">
-        <label for="global_dir_parent" class="label text-xs">Parent directory</label>
-        <select id="global_dir_parent" name="parent_id" class="select select-sm w-full font-mono">
-          {% if nav_perms and nav_perms.can_create_root_dir %}
-          <option value="">/ (Root)</option>
-          {% endif %}
-          {% for d in all_dirs %}
-          <option value="{{ d.id }}">{{ d.full_path }}</option>
-          {% endfor %}
-        </select>
-      </fieldset>
-      <fieldset class="fieldset">
-        <label for="global_dir_name" class="label text-xs">Directory name</label>
-        <input id="global_dir_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="production" class="input input-sm w-full font-mono" />
-      </fieldset>
-      <div class="modal-action">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="sg-heading text-base font-semibold">Create directory</h3>
+          <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+            {{ icon('x', 16) }}
+          </button>
+        </div>
+        <div id="modal-global-new-dir-feedback" data-form-feedback="1"></div>
+        <fieldset class="fieldset">
+          <label for="global_dir_parent" class="label text-xs">Parent directory</label>
+          <select id="global_dir_parent" name="parent_id" class="select select-sm w-full font-mono">
+            {% if nav_perms and nav_perms.can_create_root_dir %}
+            <option value="">/ (Root)</option>
+            {% endif %}
+            {% for d in all_dirs %}
+            <option value="{{ d.id }}">{{ d.full_path }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="global_dir_name" class="label text-xs">Directory name</label>
+          <input id="global_dir_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="production" class="input input-sm w-full font-mono" />
+        </fieldset>
+      </div>
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary">Create directory</button>
+        <button type="submit" class="btn btn-sm btn-primary">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Create directory</span>
+        </button>
       </div>
     </form>
   </div>
@@ -47,97 +51,101 @@
 
 <!-- Unified Global Modal: Create Secret -->
 <dialog id="modal-global-new-secret" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-xl">
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="sg-heading text-base font-semibold">Create encrypted secret</h3>
-      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-        {{ icon('x', 15) }}
-      </button>
-    </div>
+  <div class="modal-box bg-base-100 border border-base-300 max-w-xl p-0 overflow-hidden shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_secret_route') }}"
       hx-post="{{ url_for('web.create_secret_route') }}"
       hx-target="#modal-global-new-secret-feedback"
       hx-swap="innerHTML"
-      class="mt-4 space-y-3"
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div id="modal-global-new-secret-feedback" data-form-feedback="1"></div>
-      <fieldset class="fieldset">
-        <label for="global_secret_parent" class="label text-xs">Directory</label>
-        <select id="global_secret_parent" name="parent_id" class="select select-sm w-full font-mono">
-          {% if nav_perms and nav_perms.can_create_root_secret %}
-          <option value="">/ (Root)</option>
-          {% endif %}
-          {% for d in all_dirs %}
-          <option value="{{ d.id }}">{{ d.full_path }}</option>
-          {% endfor %}
-        </select>
-      </fieldset>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="sg-heading text-base font-semibold">Create encrypted secret</h3>
+          <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+            {{ icon('x', 16) }}
+          </button>
+        </div>
+        <div id="modal-global-new-secret-feedback" data-form-feedback="1"></div>
         <fieldset class="fieldset">
-          <label for="global_secret_name" class="label text-xs">Secret name</label>
-          <input id="global_secret_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="postgres-primary" class="input input-sm w-full font-mono" />
-        </fieldset>
-        <fieldset class="fieldset">
-          <label for="global_secret_type" class="label text-xs">Secret type</label>
-          <select
-            id="global_secret_type"
-            name="secret_type_id"
-            class="select select-sm w-full"
-            hx-get="{{ url_for('web.secret_fields_partial') }}?prefix=global_"
-            hx-target="#global-dynamic-secret-fields"
-            hx-trigger="change"
-          >
-            {% for st in secret_types %}
-            <option value="{{ st.id }}">{{ st.display_name }} ({{ st.name }})</option>
+          <label for="global_secret_parent" class="label text-xs">Directory</label>
+          <select id="global_secret_parent" name="parent_id" class="select select-sm w-full font-mono">
+            {% if nav_perms and nav_perms.can_create_root_secret %}
+            <option value="">/ (Root)</option>
+            {% endif %}
+            {% for d in all_dirs %}
+            <option value="{{ d.id }}">{{ d.full_path }}</option>
             {% endfor %}
           </select>
         </fieldset>
-      </div>
-      <div id="global-dynamic-secret-fields" class="space-y-2 border-t border-base-300 pt-3">
-        {% if default_secret_schema %}
-          {% set schema = default_secret_schema %}
-          {% set values = {} %}
-          {% set is_edit = false %}
-          {% set field_id_prefix = 'global_' %}
-          {% include 'partials/secret_type_fields.html' %}
-        {% endif %}
-      </div>
-      <fieldset class="fieldset border-t border-base-300 pt-3">
-        <label for="global_secret_change_note" class="label text-xs">Initial version note (optional)</label>
-        <input id="global_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Provisioned for production rollout" class="input input-sm w-full" />
-      </fieldset>
-      <details class="border-t border-base-300 pt-3 group">
-        <summary class="flex items-center justify-between gap-2 text-xs font-medium cursor-pointer select-none text-base-content/85 hover:text-base-content">
-          <span class="inline-flex items-center gap-1.5">
-            {{ icon('tag', 13, 'text-base-content/65') }}
-            <span>Metadata labels (optional)</span>
-          </span>
-          <span class="text-[11px] text-base-content/55 group-open:hidden">Expand</span>
-        </summary>
-        <div class="mt-2.5">
-          {% set initial_metadata = {} %}
-          {% include 'partials/metadata_kv_editor.html' %}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <fieldset class="fieldset">
+            <label for="global_secret_name" class="label text-xs">Secret name</label>
+            <input id="global_secret_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="postgres-primary" class="input input-sm w-full font-mono" />
+          </fieldset>
+          <fieldset class="fieldset">
+            <label for="global_secret_type" class="label text-xs">Secret type</label>
+            <select
+              id="global_secret_type"
+              name="secret_type_id"
+              class="select select-sm w-full"
+              hx-get="{{ url_for('web.secret_fields_partial') }}?prefix=global_"
+              hx-target="#global-dynamic-secret-fields"
+              hx-trigger="change"
+            >
+              {% for st in secret_types %}
+              <option value="{{ st.id }}">{{ st.display_name }} ({{ st.name }})</option>
+              {% endfor %}
+            </select>
+          </fieldset>
         </div>
-      </details>
-      <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label for="global_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>
-          <div class="flex items-center gap-1">
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set30d">+30d</button>
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set90d">+90d</button>
-            <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set365d">+1y</button>
-            <button type="button" class="btn btn-ghost btn-xs" x-on:click="clearExpiry">Clear</button>
+        <div id="global-dynamic-secret-fields" class="space-y-2 border-t border-base-300 pt-3">
+          {% if default_secret_schema %}
+            {% set schema = default_secret_schema %}
+            {% set values = {} %}
+            {% set is_edit = false %}
+            {% set field_id_prefix = 'global_' %}
+            {% include 'partials/secret_type_fields.html' %}
+          {% endif %}
+        </div>
+        <fieldset class="fieldset border-t border-base-300 pt-3">
+          <label for="global_secret_change_note" class="label text-xs">Initial version note (optional)</label>
+          <input id="global_secret_change_note" name="change_note" type="text" maxlength="500" placeholder="e.g. Provisioned for production rollout" class="input input-sm w-full" />
+        </fieldset>
+        <details class="border-t border-base-300 pt-3 group">
+          <summary class="flex items-center justify-between gap-2 text-xs font-medium cursor-pointer select-none text-base-content/85 hover:text-base-content">
+            <span class="inline-flex items-center gap-1.5">
+              {{ icon('tag', 16, 'text-base-content/70') }}
+              <span>Metadata labels (optional)</span>
+            </span>
+            {{ icon('chevron-right', 16, 'text-base-content/70 transition-transform group-open:rotate-90') }}
+          </summary>
+          <div class="mt-2.5">
+            {% set initial_metadata = {} %}
+            {% include 'partials/metadata_kv_editor.html' %}
           </div>
-        </div>
-        <input id="global_secret_expires_at" name="expires_at" type="datetime-local" class="input input-sm w-full font-mono" />
-        <p class="text-[11px] text-base-content/60">Leave blank for no expiry (X.509 certificates automatically sync from certificate validity).</p>
-      </fieldset>
-      <div class="modal-action">
+        </details>
+        <fieldset class="fieldset border-t border-base-300 pt-3" x-data="expiryPicker">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="global_secret_expires_at" class="label text-xs p-0">Expiry date (UTC, optional)</label>
+            <div class="flex items-center gap-1">
+              <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set30d">+30d</button>
+              <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set90d">+90d</button>
+              <button type="button" class="btn btn-ghost btn-xs font-mono" x-on:click="set365d">+1y</button>
+              <button type="button" class="btn btn-ghost btn-xs" x-on:click="clearExpiry">Clear</button>
+            </div>
+          </div>
+          <input id="global_secret_expires_at" name="expires_at" type="datetime-local" class="input input-sm w-full font-mono" />
+          <p class="text-[11px] text-base-content/70">Leave blank for no expiry (X.509 certificates automatically sync from certificate validity).</p>
+        </fieldset>
+      </div>
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary">Create secret</button>
+        <button type="submit" class="btn btn-sm btn-primary">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Create secret</span>
+        </button>
       </div>
     </form>
   </div>
@@ -148,46 +156,47 @@
 
 <!-- Unified Global Modal: Create Secret from YAML -->
 <dialog id="modal-global-new-secret-yaml" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-3xl space-y-3" x-data="copyWidget">
-    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
-      <div class="flex flex-wrap items-center gap-2 min-w-0">
-        {{ icon('file-code', 15, 'text-accent') }}
-        <h3 class="sg-heading text-base font-semibold">Create secret from YAML</h3>
-        <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
-      </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" class="btn btn-xs" data-copy-target="new-secret-yaml-editor" x-on:click="copyFromTarget">
-          {{ icon('copy', 13) }}
-          <span x-show="notCopied">Copy</span>
-          <span x-show="copied" x-cloak>Copied</span>
-        </button>
-        <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-          {{ icon('x', 15) }}
-        </button>
-      </div>
-    </div>
-    <p class="text-xs text-base-content/70">
-      Define a <code class="font-mono">kind: Secret</code> manifest below. Secret values in <code class="font-mono">spec.data</code> are envelope-encrypted with AES-256-GCM on submit and never stored as plaintext YAML.
-    </p>
+  <div class="modal-box bg-base-100 border border-base-300 max-w-3xl p-0 overflow-hidden shadow-lg" x-data="copyWidget">
     <form
       method="post"
       action="{{ url_for('web.create_secret_yaml_route') }}"
       hx-post="{{ url_for('web.create_secret_yaml_route') }}"
       hx-target="#modal-global-new-secret-yaml-feedback"
       hx-swap="innerHTML"
-      class="space-y-3"
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div id="modal-global-new-secret-yaml-feedback" data-form-feedback="1" data-yaml-feedback="1"></div>
-      <textarea
-        id="new-secret-yaml-editor"
-        name="yaml_text"
-        aria-label="Create secret from YAML"
-        data-yaml-editor
-        rows="18"
-        spellcheck="false"
-        class="textarea w-full min-h-[18rem] font-mono text-xs leading-5 bg-neutral text-neutral-content"
-      >apiVersion: corvus.io/v1alpha1
+      <div class="p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            {{ icon('file-code', 16, 'text-accent') }}
+            <h3 class="sg-heading text-base font-semibold">Create secret from YAML</h3>
+            <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" class="btn btn-xs" data-copy-target="new-secret-yaml-editor" x-on:click="copyFromTarget">
+              {{ icon('copy', 16) }}
+              <span x-show="notCopied">Copy</span>
+              <span x-show="copied" x-cloak>Copied</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+              {{ icon('x', 16) }}
+            </button>
+          </div>
+        </div>
+        <p class="text-xs text-base-content/70">
+          Define a <code class="font-mono">kind: Secret</code> manifest below. Secret values in <code class="font-mono">spec.data</code> are envelope-encrypted with AES-256-GCM on submit and never stored as plaintext YAML.
+        </p>
+        <div id="modal-global-new-secret-yaml-feedback" data-form-feedback="1" data-yaml-feedback="1"></div>
+        <fieldset class="fieldset">
+          <label for="new-secret-yaml-editor" class="label text-xs">Manifest YAML</label>
+          <textarea
+            id="new-secret-yaml-editor"
+            name="yaml_text"
+            data-yaml-editor
+            rows="18"
+            spellcheck="false"
+            class="textarea w-full min-h-[18rem] font-mono text-xs leading-5 bg-neutral text-neutral-content"
+          >apiVersion: corvus.io/v1alpha1
 kind: Secret
 metadata:
   name: my-secret
@@ -199,16 +208,19 @@ spec:
   data:
     content: ""
     notes: ""</textarea>
-      <fieldset class="fieldset">
-        <label for="new_secret_yaml_note" class="label text-xs">Initial version note (optional)</label>
-        <input id="new_secret_yaml_note" name="change_note" type="text" maxlength="500" placeholder="Created via Secret YAML" class="input input-sm w-full" />
-      </fieldset>
-      <div class="modal-action mt-2 flex flex-wrap items-center justify-between gap-2">
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="new_secret_yaml_note" class="label text-xs">Initial version note (optional)</label>
+          <input id="new_secret_yaml_note" name="change_note" type="text" maxlength="500" placeholder="Created via Secret YAML" class="input input-sm w-full" />
+        </fieldset>
+      </div>
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <div class="flex items-center gap-2">
-          <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
-          <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Create secret</button>
-        </div>
+        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Create secret</span>
+        </button>
       </div>
     </form>
   </div>
@@ -219,33 +231,37 @@ spec:
 
 <!-- Unified Global Modal: Soft-Delete Confirmation -->
 <dialog id="modal-global-delete" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="sg-heading text-base font-semibold text-error">Move item to Trash</h3>
-      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-        {{ icon('x', 15) }}
-      </button>
-    </div>
-    <p class="text-xs text-base-content/75 mt-2">
-      Move <code class="font-mono font-semibold" data-delete-path-label></code> to Trash? Soft-deleted secrets immediately stop resolving via API.
-    </p>
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
     <form
       method="post"
       action="#"
       data-htmx-dynamic="1"
       hx-target="#modal-global-delete-feedback"
       hx-swap="innerHTML"
-      class="mt-4 space-y-3"
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div id="modal-global-delete-feedback" data-form-feedback="1"></div>
-      <label data-delete-recursive-wrap class="hidden flex items-center gap-2 text-xs cursor-pointer p-2.5 rounded-md bg-base-200 border border-base-300">
-        <input type="checkbox" name="recursive" value="true" class="checkbox checkbox-sm checkbox-error" />
-        <span>Recursively move nested child directories and secrets to Trash</span>
-      </label>
-      <div class="modal-action">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="sg-heading text-base font-semibold text-error">Move item to trash</h3>
+          <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+            {{ icon('x', 16) }}
+          </button>
+        </div>
+        <p class="text-xs text-base-content/70">
+          Move <code class="font-mono font-semibold" data-delete-path-label></code> to trash? Soft-deleted secrets immediately stop resolving via API.
+        </p>
+        <div id="modal-global-delete-feedback" data-form-feedback="1"></div>
+        <label data-delete-recursive-wrap class="hidden flex items-center gap-2 text-xs cursor-pointer p-2.5 rounded-field bg-base-200 border border-base-300">
+          <input type="checkbox" name="recursive" value="true" class="checkbox checkbox-sm checkbox-error" />
+          <span>Recursively move nested child directories and secrets to trash</span>
+        </label>
+      </div>
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-error">Move to Trash</button>
+        <button type="submit" class="btn btn-sm btn-error">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Move to trash</span>
+        </button>
       </div>
     </form>
   </div>

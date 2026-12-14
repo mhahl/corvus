@@ -7,7 +7,8 @@
     "build:app": "mkdir -p ./corvus/static/js && esbuild ./frontend/js/app/index.js --bundle --minify --format=iife --outfile=./corvus/static/js/app.js",
     "build:editor": "mkdir -p ./corvus/static/js && esbuild ./frontend/js/yaml_editor.js --bundle --minify --format=iife --outfile=./corvus/static/js/yaml-editor.min.js",
     "copy:js": "mkdir -p ./corvus/static/js && cp ./node_modules/htmx.org/dist/htmx.min.js ./corvus/static/js/htmx.min.js && cp ./node_modules/@alpinejs/csp/dist/cdn.min.js ./corvus/static/js/alpine-csp.min.js",
-    "build": "npm run build:css && npm run build:app && npm run build:editor && npm run copy:js"
+    "copy:fonts": "mkdir -p ./corvus/static/fonts && cp ./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 ./corvus/static/fonts/ && cp ./node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2 ./corvus/static/fonts/ && cp ./node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2 ./corvus/static/fonts/",
+    "build": "npm run build:css && npm run build:app && npm run build:editor && npm run copy:js && npm run copy:fonts"
   },
   "devDependencies": {
     "@alpinejs/csp": "^3.14.8",
@@ -19,6 +20,9 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "@tailwindcss/cli": "^4.3.5",
     "daisyui": "^5.8.3",

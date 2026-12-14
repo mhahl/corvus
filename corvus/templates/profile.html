@@ -3,401 +3,426 @@
 {% block title %}Profile{% endblock %}
 
 {% block content %}
-<div class="w-full p-4 lg:p-6 space-y-5" x-data="profileTabs" data-initial-tab="{{ initial_profile_tab|default('overview') }}">
-  <!-- PageHeader -->
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
-    <div>
-      <h1 class="sg-heading text-xl font-semibold">Profile</h1>
-      <p class="text-xs text-base-content/70 mt-0.5">
-        Account details, groups, effective access, and API tokens.
-      </p>
-    </div>
-    <a href="{{ sign_out_url }}" class="btn btn-sm">
-      {{ icon('log-out', 14) }}
-      <span>Sign out</span>
-    </a>
-  </div>
-
-  <!-- Underline Tabs -->
-  <div role="tablist" class="tabs tabs-border border-b border-base-300">
-    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showOverview" x-bind:class="overviewTabClass" x-bind:aria-selected="overviewSelected">
-      {{ icon('user', 14) }}
-      <span>Overview &amp; access</span>
-    </button>
-    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showTokens" x-bind:class="tokensTabClass" x-bind:aria-selected="tokensSelected">
-      {{ icon('key-round', 14) }}
-      <span>API tokens</span>
-      {% if my_pats %}
-      <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ my_pats|length }}</span>
-      {% endif %}
-    </button>
-    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showActivity" x-bind:class="activityTabClass" x-bind:aria-selected="activitySelected">
-      {{ icon('history', 14) }}
-      <span>Recent activity</span>
-    </button>
-  </div>
-
-  <!-- Tab 1: Overview & Access -->
-  <div role="tabpanel" x-show="isOverview" class="space-y-5">
-    <!-- Metric Strip -->
-    <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
-      <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-base-300">
-        <a href="{{ url_for('web.index') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
-          <div class="text-xs text-base-content/60">Accessible secrets</div>
-          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.secrets_count }}</div>
-        </a>
-        <a href="{{ url_for('web.index') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
-          <div class="text-xs text-base-content/60">Accessible directories</div>
-          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.dirs_count }}</div>
-        </a>
-        <div class="px-4 py-3">
-          <div class="text-xs text-base-content/60">Effective role bindings</div>
-          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.bindings_count }}</div>
-        </div>
-        <a href="{{ url_for('web.groups_view') }}" class="px-4 py-3 hover:bg-base-200/40 transition-colors">
-          <div class="text-xs text-base-content/60">Synced OIDC groups</div>
-          <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ access_summary.groups_count }}</div>
-        </a>
-      </div>
-    </div>
-
-    <!-- Split Workspace: 4-col Sticky Profile & Groups | 8-col Effective Access -->
-    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-      <!-- Left: Profile & Session Card -->
-      <section class="xl:col-span-4 xl:sticky xl:top-4 card card-border bg-base-100 border-base-300 overflow-hidden">
-        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-base-200 border border-base-300 font-semibold text-xs uppercase shrink-0">
-              {{ (ctx.display_name or ctx.subject_id)[:2] }}
-            </span>
-            <div class="min-w-0">
-              <h2 class="sg-heading text-sm font-semibold truncate">{{ ctx.display_name or ctx.subject_id }}</h2>
-              <div class="text-xs font-mono text-base-content/60 truncate">{{ ctx.subject_id }}</div>
-            </div>
-          </div>
-          <span class="badge badge-soft badge-success badge-xs">OIDC active</span>
-        </div>
-        <dl class="p-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-          <div class="col-span-2">
-            <dt class="text-base-content/60">Email</dt>
-            <dd class="font-mono mt-0.5 truncate">{{ oidc_user.email if oidc_user and oidc_user.email else ctx.subject_id }}</dd>
-          </div>
-          <div>
-            <dt class="text-base-content/60">Source IP</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ ctx.source_ip }}</dd>
-          </div>
-          <div>
-            <dt class="text-base-content/60">First seen</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ oidc_user.first_seen_at.strftime('%Y-%m-%d %H:%M UTC') if oidc_user and oidc_user.first_seen_at else 'This session' }}</dd>
-          </div>
-          <div class="col-span-2">
-            <dt class="text-base-content/60">Last synced</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ oidc_user.last_seen_at.strftime('%Y-%m-%d %H:%M UTC') if oidc_user and oidc_user.last_seen_at else 'Just now' }}</dd>
-          </div>
-          <div class="col-span-2 border-t border-base-300 pt-3">
-            <dt class="text-base-content/60 mb-1.5">OIDC group memberships</dt>
-            <dd class="flex flex-wrap gap-1.5">
-              {% for grp in ctx.groups %}
-              <a href="{{ url_for('web.groups_view', q=grp) }}" class="badge badge-ghost badge-sm font-mono hover:border-base-content/40">{{ grp }}</a>
-              {% else %}
-              <span class="text-base-content/60">No group claims presented by identity provider.</span>
-              {% endfor %}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <!-- Right: My Effective Access -->
-      <div class="xl:col-span-8">
-        <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
-          <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="sg-heading text-sm font-semibold">My effective access ({{ effective_bindings|length }})</h2>
-              <p class="text-[11px] text-base-content/60">
-                Roles and directory scopes assigned to your account.
-              </p>
-            </div>
-            {% if nav_perms and nav_perms.can_view_rbac %}
-            <a href="{{ url_for('web.rbac_view') }}" class="btn btn-xs">Manage RBAC →</a>
-            {% endif %}
-          </div>
-          {% if effective_bindings %}
-          <div class="overflow-x-auto">
-            <table class="table table-sm">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Scope</th>
-                  <th>Granted via</th>
-                  <th>Binding</th>
-                  <th>Permissions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for eb in effective_bindings %}
-                <tr>
-                  <td>
-                    <span class="badge badge-ghost badge-xs font-mono">{{ eb.role_name }}</span>
-                  </td>
-                  <td>
-                    {% if eb.scope_node_id and eb.scope_path %}
-                    <a href="{{ url_for('web.node_detail', node_id=eb.scope_node_id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ eb.scope_path }}</a>
-                    {% else %}
-                    <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
-                    {% endif %}
-                  </td>
-                  <td class="text-xs">
-                    {% for s in eb.matched_via %}
-                    <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
-                    {% endfor %}
-                  </td>
-                  <td class="font-mono text-xs text-base-content/75">{{ eb.binding_name }}</td>
-                  <td class="font-mono text-[11px] text-base-content/70">
-                    {% for rule in eb.rules %}
-                      <div>{{ rule.resources|join(', ') }}: {{ rule.verbs|join(', ') }}</div>
-                    {% endfor %}
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          {% else %}
-          <div class="p-10 text-center sg-grid-bg">
-            <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
-              {{ icon('shield-check', 20, 'text-base-content/60') }}
-            </div>
-            <h3 class="sg-heading text-sm font-semibold">No active RoleBindings</h3>
-            <p class="text-xs text-base-content/70 mt-1">
-              No RoleBindings currently match your user or OIDC groups. Ask a vault administrator to bind a role to one of your groups.
-            </p>
-          </div>
-          {% endif %}
-        </section>
-      </div>
-    </div>
-  </div>
-
-  <!-- Tab 2: API Tokens (Personal Access Tokens) -->
-  <div role="tabpanel" x-show="isTokens" x-cloak class="space-y-5">
-    {% if generated_pat %}
-      {% set token_title = 'One-time personal access token for' %}
-      {% set token_name = generated_pat_name %}
-      {% set token_value = generated_pat %}
-      {% set token_dom_id = 'pat-one-time-token' %}
-      {% set token_curl_url = api_base_url ~ '/api/v1/whoami' %}
-      {% include 'partials/one_time_token_banner.html' %}
-    {% endif %}
-
-    <section class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
-      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+<div x-data="profileTabs" data-initial-tab="{{ initial_profile_tab|default('overview') }}">
+  <!-- Primer PageHeader Band with Anchored Underline Tabs -->
+  <header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 pt-5">
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="sg-heading text-sm font-semibold">Personal access tokens ({{ my_pats|length }})</h2>
-          <p class="text-[11px] text-base-content/60">
-            Bearer tokens for scripts, CLI tools, and automation using <code class="font-mono">/api/v1</code>.
+          <h1 class="sg-heading text-2xl font-bold">Profile</h1>
+          <p class="text-xs text-base-content/70 mt-0.5">
+            Account details, groups, effective access, and API tokens.
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <a href="{{ sign_out_url }}" class="btn btn-sm">
+          {{ icon('log-out', 16) }}
+          <span>Sign out</span>
+        </a>
+      </div>
+
+      <!-- Flush Primer Underline Tabs -->
+      <div role="tablist" class="tabs tabs-border -mb-px">
+        <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showOverview" x-bind:class="overviewTabClass" x-bind:aria-selected="overviewSelected">
+          {{ icon('user', 16) }}
+          <span>Overview &amp; access</span>
+        </button>
+        <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showTokens" x-bind:class="tokensTabClass" x-bind:aria-selected="tokensSelected">
+          {{ icon('key-round', 16) }}
+          <span>API tokens</span>
           {% if my_pats %}
-          <input type="search" aria-label="Filter personal access tokens" placeholder="Filter tokens…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
+          <span class="badge badge-ghost badge-xs font-mono tabular-nums">{{ my_pats|length }}</span>
           {% endif %}
-          <a href="{{ url_for('api_v1.openapi_spec') }}" target="_blank" rel="noopener" class="btn btn-xs">
-            {{ icon('file-code', 13) }}
-            <span>OpenAPI schema</span>
-          </a>
-          <div x-data="dialogOpener">
-            <button type="button" class="btn btn-xs btn-primary" data-dialog-id="modal-new-pat" x-on:click="openById">
-              {{ icon('plus', 13) }}
+        </button>
+        <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showActivity" x-bind:class="activityTabClass" x-bind:aria-selected="activitySelected">
+          {{ icon('history', 16) }}
+          <span>Recent activity</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="w-full p-4 lg:p-6 space-y-5">
+    <!-- Tab 1: Overview & Access -->
+    <div role="tabpanel" x-show="isOverview" class="space-y-5">
+      <!-- DaisyUI KPI Stats Strip -->
+      <div class="stats stats-vertical lg:stats-horizontal w-full border border-base-300 bg-base-100">
+        <a href="{{ url_for('web.index') }}" class="stat hover:bg-base-200/40 transition-colors">
+          <div class="stat-title font-mono text-xs">Accessible secrets</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ access_summary.secrets_count }}</div>
+          <div class="stat-desc text-base-content/70">Readable vault secrets</div>
+        </a>
+        <a href="{{ url_for('web.index') }}" class="stat hover:bg-base-200/40 transition-colors">
+          <div class="stat-title font-mono text-xs">Accessible directories</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ access_summary.dirs_count }}</div>
+          <div class="stat-desc text-base-content/70">Visible vault paths</div>
+        </a>
+        <div class="stat">
+          <div class="stat-title font-mono text-xs">Effective role bindings</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ access_summary.bindings_count }}</div>
+          <div class="stat-desc text-base-content/70">Direct &amp; group policies</div>
+        </div>
+        <a href="{{ url_for('web.groups_view') }}" class="stat hover:bg-base-200/40 transition-colors">
+          <div class="stat-title font-mono text-xs">Synced OIDC groups</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ access_summary.groups_count }}</div>
+          <div class="stat-desc text-base-content/70">Identity provider claims</div>
+        </a>
+      </div>
+
+      <!-- Split Workspace: 4-col Sticky Profile & Groups | 8-col Effective Access -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <!-- Left: Profile & Session Card -->
+        <section class="xl:col-span-4 xl:sticky xl:top-4 card card-border bg-base-100 border-base-300 overflow-hidden">
+          <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-field bg-base-200 border border-base-300 font-semibold text-xs uppercase shrink-0">
+                {{ (ctx.display_name or ctx.subject_id)[:2] }}
+              </span>
+              <div class="min-w-0">
+                <h2 class="sg-heading text-sm font-semibold truncate">{{ ctx.display_name or ctx.subject_id }}</h2>
+                <div class="text-xs font-mono text-base-content/70 truncate">{{ ctx.subject_id }}</div>
+              </div>
+            </div>
+            <span class="badge badge-soft badge-success badge-xs">OIDC active</span>
+          </div>
+          <dl class="p-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+            <div class="col-span-2">
+              <dt class="text-base-content/70">Email</dt>
+              <dd class="font-mono mt-0.5 truncate">{{ oidc_user.email if oidc_user and oidc_user.email else ctx.subject_id }}</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Source IP</dt>
+              <dd class="font-mono tabular-nums mt-0.5">{{ ctx.source_ip }}</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">First seen</dt>
+              <dd class="font-mono tabular-nums mt-0.5">
+                {% if oidc_user and oidc_user.first_seen_at %}
+                <span class="tooltip" data-tip="{{ oidc_user.first_seen_at|utc_iso }}">{{ oidc_user.first_seen_at|relative_time }}</span>
+                {% else %}This session{% endif %}
+              </dd>
+            </div>
+            <div class="col-span-2">
+              <dt class="text-base-content/70">Last synced</dt>
+              <dd class="font-mono tabular-nums mt-0.5">
+                {% if oidc_user and oidc_user.last_seen_at %}
+                <span class="tooltip" data-tip="{{ oidc_user.last_seen_at|utc_iso }}">{{ oidc_user.last_seen_at|relative_time }}</span>
+                {% else %}Just now{% endif %}
+              </dd>
+            </div>
+            <div class="col-span-2 border-t border-base-300 pt-3">
+              <dt class="text-base-content/70 mb-1.5">OIDC group memberships</dt>
+              <dd class="flex flex-wrap gap-1.5">
+                {% for grp in ctx.groups %}
+                <a href="{{ url_for('web.groups_view', q=grp) }}" class="badge badge-ghost badge-sm font-mono hover:border-primary hover:text-primary">{{ grp }}</a>
+                {% else %}
+                <span class="text-base-content/70">No group claims presented by identity provider.</span>
+                {% endfor %}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- Right: My Effective Access -->
+        <div class="xl:col-span-8">
+          <section class="rounded-box border border-base-300 bg-base-100 overflow-hidden">
+            <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="sg-heading text-sm font-semibold tabular-nums">My effective access ({{ effective_bindings|length }})</h2>
+                <p class="text-[11px] text-base-content/70">
+                  Roles and directory scopes assigned to your account.
+                </p>
+              </div>
+              {% if nav_perms and nav_perms.can_view_rbac %}
+              <a href="{{ url_for('web.rbac_view') }}" class="btn btn-xs">Manage RBAC →</a>
+              {% endif %}
+            </div>
+            {% if effective_bindings %}
+            <div class="overflow-x-auto">
+              <table class="table table-sm">
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Scope</th>
+                    <th>Granted via</th>
+                    <th>Binding</th>
+                    <th>Permissions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for eb in effective_bindings %}
+                  <tr>
+                    <td>
+                      <span class="badge badge-ghost badge-xs font-mono">{{ eb.role_name }}</span>
+                    </td>
+                    <td>
+                      {% if eb.scope_node_id and eb.scope_path %}
+                      <a href="{{ url_for('web.node_detail', node_id=eb.scope_node_id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ eb.scope_path }}</a>
+                      {% else %}
+                      <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
+                      {% endif %}
+                    </td>
+                    <td class="text-xs">
+                      {% for s in eb.matched_via %}
+                      <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
+                      {% endfor %}
+                    </td>
+                    <td class="font-mono text-xs text-base-content/75">{{ eb.binding_name }}</td>
+                    <td class="font-mono text-[11px] text-base-content/70">
+                      {% for rule in eb.rules %}
+                        <div>{{ rule.resources|join(', ') }}: {{ rule.verbs|join(', ') }}</div>
+                      {% endfor %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
+              {{ icon('shield-check', 24, 'mx-auto text-base-content/70') }}
+              <h3 class="sg-heading text-lg font-bold">No active RoleBindings</h3>
+              <p class="text-sm text-base-content/70 max-w-md mx-auto">
+                No RoleBindings currently match your user or OIDC groups. Ask a vault administrator to bind a role to one of your groups.
+              </p>
+            </div>
+            {% endif %}
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: API Tokens (Personal Access Tokens) -->
+    <div role="tabpanel" x-show="isTokens" x-cloak class="space-y-5">
+      {% if generated_pat %}
+        {% set token_title = 'One-time personal access token for' %}
+        {% set token_name = generated_pat_name %}
+        {% set token_value = generated_pat %}
+        {% set token_dom_id = 'pat-one-time-token' %}
+        {% set token_curl_url = api_base_url ~ '/api/v1/whoami' %}
+        {% include 'partials/one_time_token_banner.html' %}
+      {% endif %}
+
+      <section class="rounded-box border border-base-300 bg-base-100 overflow-hidden" x-data="tableFilter">
+        <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="sg-heading text-sm font-semibold tabular-nums">Personal access tokens ({{ my_pats|length }})</h2>
+            <p class="text-[11px] text-base-content/70">
+              Bearer tokens for scripts, CLI tools, and automation using <code class="font-mono">/api/v1</code>.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            {% if my_pats %}
+            <input type="search" aria-label="Filter personal access tokens" placeholder="Filter tokens…" class="input input-sm font-mono w-48" x-model="query" x-on:input="applyFilter" />
+            {% endif %}
+            <a href="{{ url_for('api_v1.openapi_spec') }}" target="_blank" rel="noopener" class="btn btn-sm">
+              {{ icon('file-code', 16) }}
+              <span>OpenAPI schema</span>
+            </a>
+            <div x-data="dialogOpener">
+              <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-pat" x-on:click="openById">
+                {{ icon('plus', 16) }}
+                <span>New token</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {% if my_pats %}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Prefix</th>
+                <th>Expires (UTC)</th>
+                <th>Last used (UTC)</th>
+                <th>Status</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for pat in my_pats %}
+              {% set is_revoked = pat.revoked_at is not none %}
+              {% set is_expired = (not is_revoked) and pat.expires_at is not none and pat.expires_at <= now_utc %}
+              {% set pat_status_kw = 'revoked' if is_revoked else ('expired' if is_expired else 'active') %}
+              <tr x-data="dialogOpener" data-filter-row="{{ pat.name }} {{ pat.description or '' }} {{ pat.token_prefix }} {{ pat_status_kw }}">
+                <td>
+                  <div class="font-mono text-xs font-medium">{{ pat.name }}</div>
+                  {% if pat.description %}
+                  <div class="text-[11px] text-base-content/70">{{ pat.description }}</div>
+                  {% endif %}
+                </td>
+                <td class="font-mono text-xs tabular-nums">corvus_pat_{{ pat.token_prefix }}_…</td>
+                <td class="font-mono text-xs tabular-nums text-base-content/70">
+                  {{ pat.expires_at|utc_iso if pat.expires_at else 'Never' }}
+                </td>
+                <td class="font-mono text-xs tabular-nums text-base-content/70">
+                  {% if pat.last_used_at %}
+                  <span class="tooltip" data-tip="{{ pat.last_used_at|utc_iso }}">{{ pat.last_used_at|relative_time }}</span>
+                  {% else %}Never{% endif %}
+                </td>
+                <td>
+                  {% if is_revoked %}
+                  <span class="badge badge-soft badge-error badge-xs">Revoked</span>
+                  {% elif is_expired %}
+                  <span class="badge badge-soft badge-error badge-xs">Expired</span>
+                  {% else %}
+                  <span class="badge badge-soft badge-success badge-xs">Active</span>
+                  {% endif %}
+                </td>
+                <td class="text-right whitespace-nowrap">
+                  {% if not is_revoked %}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-error"
+                    data-dialog-id="modal-confirm-action"
+                    data-confirm-url="{{ url_for('web.revoke_pat_route', pat_id=pat.id) }}"
+                    data-confirm-title="Revoke personal access token"
+                    data-confirm-message="Revoke token '{{ pat.name }}' (corvus_pat_{{ pat.token_prefix }}_...)? Any scripts using this token will stop working immediately."
+                    data-confirm-label="Revoke token"
+                    data-confirm-style="error"
+                    x-on:click="openById"
+                  >
+                    Revoke
+                  </button>
+                  {% else %}
+                  <span class="text-[11px] text-base-content/70 font-mono tabular-nums">{{ pat.revoked_at|utc_iso }}</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              <tr x-show="hasNoMatches" x-cloak>
+                <td colspan="6" class="text-center py-6 text-xs text-base-content/70">No personal access tokens match your filter.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
+          {{ icon('key-round', 24, 'mx-auto text-base-content/70') }}
+          <h3 class="sg-heading text-lg font-bold">No personal access tokens yet</h3>
+          <p class="text-sm text-base-content/70 max-w-md mx-auto">
+            Create a token to authenticate scripts or CLI tools against <code class="font-mono">/api/v1</code>.
+          </p>
+          <div class="pt-1" x-data="dialogOpener">
+            <button type="button" class="btn btn-sm" data-dialog-id="modal-new-pat" x-on:click="openById">
+              {{ icon('plus', 16) }}
               <span>New token</span>
             </button>
           </div>
         </div>
-      </div>
-
-      {% if my_pats %}
-      <div class="overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Prefix</th>
-              <th>Expires (UTC)</th>
-              <th>Last used (UTC)</th>
-              <th>Status</th>
-              <th class="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for pat in my_pats %}
-            {% set is_revoked = pat.revoked_at is not none %}
-            {% set is_expired = (not is_revoked) and pat.expires_at is not none and pat.expires_at <= now_utc %}
-            {% set pat_status_kw = 'revoked' if is_revoked else ('expired' if is_expired else 'active') %}
-            <tr x-data="dialogOpener" data-filter-row="{{ pat.name }} {{ pat.description or '' }} {{ pat.token_prefix }} {{ pat_status_kw }}">
-              <td>
-                <div class="font-mono text-xs font-medium">{{ pat.name }}</div>
-                {% if pat.description %}
-                <div class="text-[11px] text-base-content/60">{{ pat.description }}</div>
-                {% endif %}
-              </td>
-              <td class="font-mono text-xs sg-tabular">corvus_pat_{{ pat.token_prefix }}_…</td>
-              <td class="font-mono text-xs sg-tabular text-base-content/70">
-                {{ pat.expires_at.strftime('%Y-%m-%d %H:%M UTC') if pat.expires_at else 'Never' }}
-              </td>
-              <td class="font-mono text-xs sg-tabular text-base-content/70">
-                {{ pat.last_used_at.strftime('%Y-%m-%d %H:%M UTC') if pat.last_used_at else 'Never' }}
-              </td>
-              <td>
-                {% if is_revoked %}
-                <span class="badge badge-soft badge-error badge-xs">Revoked</span>
-                {% elif is_expired %}
-                <span class="badge badge-soft badge-error badge-xs">Expired</span>
-                {% else %}
-                <span class="badge badge-soft badge-success badge-xs">Active</span>
-                {% endif %}
-              </td>
-              <td class="text-right whitespace-nowrap">
-                {% if not is_revoked %}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs text-error"
-                  data-dialog-id="modal-confirm-action"
-                  data-confirm-url="{{ url_for('web.revoke_pat_route', pat_id=pat.id) }}"
-                  data-confirm-title="Revoke personal access token"
-                  data-confirm-message="Revoke token '{{ pat.name }}' (corvus_pat_{{ pat.token_prefix }}_...)? Any scripts using this token will stop working immediately."
-                  data-confirm-label="Revoke token"
-                  data-confirm-style="error"
-                  x-on:click="openById"
-                >
-                  Revoke
-                </button>
-                {% else %}
-                <span class="text-[11px] text-base-content/50 font-mono">{{ pat.revoked_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-            <tr x-show="hasNoMatches" x-cloak>
-              <td colspan="6" class="text-center py-6 text-xs text-base-content/60">No personal access tokens match your filter.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="p-10 text-center sg-grid-bg">
-        <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
-          {{ icon('key-round', 20, 'text-base-content/60') }}
-        </div>
-        <h3 class="sg-heading text-sm font-semibold">No personal access tokens yet</h3>
-        <p class="text-xs text-base-content/70 mt-1">
-          Create a token to authenticate scripts or CLI tools against <code class="font-mono">/api/v1</code>.
-        </p>
-      </div>
-      {% endif %}
-    </section>
-  </div>
-
-  <!-- Tab 3: Recent Activity -->
-  <div role="tabpanel" x-show="isActivity" x-cloak class="space-y-5">
-    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
-      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="sg-heading text-sm font-semibold">My recent activity ({{ recent_activity|length }})</h2>
-          <p class="text-[11px] text-base-content/60">Your 10 most recent actions.</p>
-        </div>
-        {% if nav_perms and nav_perms.can_view_audit %}
-        <a href="{{ url_for('web.audit_view', actor=ctx.subject_id) }}" class="btn btn-xs">View full audit log →</a>
         {% endif %}
-      </div>
-      {% if recent_activity %}
-      <div class="overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Timestamp (UTC)</th>
-              <th>Action</th>
-              <th>Resource</th>
-              <th>Status</th>
-              <th>Source IP</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for ev in recent_activity %}
-            <tr>
-              <td class="font-mono text-xs sg-tabular whitespace-nowrap">{{ ev.event_timestamp.strftime('%Y-%m-%d %H:%M:%S UTC') }}</td>
-              <td class="font-mono text-xs">{{ ev.action }}</td>
-              <td class="font-mono text-xs">{{ ev.resource_path or ev.resource_type }}</td>
-              <td>
-                <span class="badge badge-soft badge-xs {% if ev.status == 'allow' %}badge-success{% elif ev.status == 'deny' %}badge-error{% else %}badge-warning{% endif %}">
-                  {{ ev.status }}
-                </span>
-              </td>
-              <td class="font-mono text-xs sg-tabular text-base-content/70">{{ ev.source_ip or '-' }}</td>
-              <td class="font-mono text-xs text-base-content/70 max-w-xs">
-                {% if ev.details %}
-                <details class="group">
-                  <summary class="cursor-pointer truncate hover:text-base-content">{{ ev.details | tojson }}</summary>
-                  <pre class="mt-1.5 p-2 rounded bg-base-200 border border-base-300 text-[11px] whitespace-pre-wrap break-all">{{ ev.details | tojson(indent=2) }}</pre>
-                </details>
-                {% else %}
-                <span class="text-base-content/40">-</span>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="p-10 text-center sg-grid-bg">
-        <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
-          {{ icon('history', 20, 'text-base-content/60') }}
+      </section>
+    </div>
+
+    <!-- Tab 3: Recent Activity -->
+    <div role="tabpanel" x-show="isActivity" x-cloak class="space-y-5">
+      <section class="rounded-box border border-base-300 bg-base-100 overflow-hidden">
+        <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="sg-heading text-sm font-semibold tabular-nums">My recent activity ({{ recent_activity|length }})</h2>
+            <p class="text-[11px] text-base-content/70">Your 10 most recent actions.</p>
+          </div>
+          {% if nav_perms and nav_perms.can_view_audit %}
+          <a href="{{ url_for('web.audit_view', actor=ctx.subject_id) }}" class="btn btn-xs">View full audit log →</a>
+          {% endif %}
         </div>
-        <h3 class="sg-heading text-sm font-semibold">No recorded activity yet</h3>
-        <p class="text-xs text-base-content/70 mt-1">Audit events generated by your account or PATs appear here.</p>
-      </div>
-      {% endif %}
-    </section>
+        {% if recent_activity %}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Timestamp (UTC)</th>
+                <th>Action</th>
+                <th>Resource</th>
+                <th>Status</th>
+                <th>Source IP</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ev in recent_activity %}
+              <tr>
+                <td class="font-mono text-xs tabular-nums whitespace-nowrap">{{ ev.event_timestamp|utc_iso }}</td>
+                <td class="font-mono text-xs">{{ ev.action }}</td>
+                <td class="font-mono text-xs">{{ ev.resource_path or ev.resource_type }}</td>
+                <td>
+                  <span class="badge badge-soft badge-xs {% if ev.status == 'allow' %}badge-success{% elif ev.status == 'deny' %}badge-error{% else %}badge-warning{% endif %}">
+                    {{ ev.status }}
+                  </span>
+                </td>
+                <td class="font-mono text-xs tabular-nums text-base-content/70">{{ ev.source_ip or '-' }}</td>
+                <td class="font-mono text-xs text-base-content/70 max-w-xs">
+                  {% if ev.details %}
+                  <details class="group">
+                    <summary class="flex items-center gap-1 cursor-pointer list-none hover:text-base-content">
+                      {{ icon('chevron-right', 16, 'transition-transform group-open:rotate-90 text-base-content/70') }}
+                      <span class="truncate">{{ ev.details | tojson }}</span>
+                    </summary>
+                    <pre class="mt-1.5 p-2 rounded-field bg-base-200 border border-base-300 text-[11px] whitespace-pre-wrap break-all">{{ ev.details | tojson(indent=2) }}</pre>
+                  </details>
+                  {% else %}
+                  <span class="text-base-content/40">-</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
+          {{ icon('history', 24, 'mx-auto text-base-content/70') }}
+          <h3 class="sg-heading text-lg font-bold">No recorded activity yet</h3>
+          <p class="text-sm text-base-content/70 max-w-md mx-auto">Audit events generated by your account or PATs appear here.</p>
+        </div>
+        {% endif %}
+      </section>
+    </div>
   </div>
 </div>
 
 <!-- Modal: Create Personal Access Token -->
 <dialog id="modal-new-pat" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="sg-heading text-base font-semibold">Create personal access token</h3>
-      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-        {{ icon('x', 15) }}
-      </button>
-    </div>
-    <p class="text-xs text-base-content/70 mt-1">
-      Token permissions always reflect your current account and group role bindings.
-    </p>
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_pat_route') }}"
       hx-post="{{ url_for('web.create_pat_route') }}"
       hx-target="#modal-new-pat-feedback"
       hx-swap="innerHTML"
-      class="mt-4 space-y-3"
     >
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
-      <div id="modal-new-pat-feedback" data-form-feedback="1"></div>
-      <fieldset class="fieldset">
-        <label for="pat_name" class="label text-xs">Token name</label>
-        <input id="pat_name" name="name" type="text" required maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="cli-workstation" class="input input-sm w-full font-mono" />
-      </fieldset>
-      <fieldset class="fieldset">
-        <label for="pat_desc" class="label text-xs">Description</label>
-        <input id="pat_desc" name="description" type="text" placeholder="Local CLI scripts" class="input input-sm w-full" />
-      </fieldset>
-      <fieldset class="fieldset">
-        <label for="pat_exp" class="label text-xs">Expiration (days, 1–365)</label>
-        <input id="pat_exp" name="expires_days" type="number" min="1" max="365" value="90" required class="input input-sm w-full font-mono" />
-      </fieldset>
-      <div class="modal-action">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="sg-heading text-base font-semibold">Create personal access token</h3>
+          <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+            {{ icon('x', 16) }}
+          </button>
+        </div>
+        <p class="text-xs text-base-content/70">
+          Token permissions always reflect your current account and group role bindings.
+        </p>
+        <div id="modal-new-pat-feedback" data-form-feedback="1"></div>
+        <fieldset class="fieldset">
+          <label for="pat_name" class="label text-xs">Token name</label>
+          <input id="pat_name" name="name" type="text" required maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="cli-workstation" class="input input-sm w-full font-mono" />
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="pat_desc" class="label text-xs">Description</label>
+          <input id="pat_desc" name="description" type="text" placeholder="Local CLI scripts" class="input input-sm w-full" />
+        </fieldset>
+        <fieldset class="fieldset">
+          <label for="pat_exp" class="label text-xs">Expiration (days, 1–365)</label>
+          <input id="pat_exp" name="expires_days" type="number" min="1" max="365" value="90" required class="input input-sm w-full font-mono" />
+        </fieldset>
+      </div>
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary">Create token</button>
+        <button type="submit" class="btn btn-sm btn-primary">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Create token</span>
+        </button>
       </div>
     </form>
   </div>

@@ -5,7 +5,7 @@
 <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="copyWidget">
   <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
     <div class="flex flex-wrap items-center gap-2">
-      {{ icon('file-code', 15, 'text-accent') }}
+      {{ icon('file-code', 16, 'text-accent') }}
       <span class="sg-heading text-xs font-semibold">YAML configuration</span>
       <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
       {% if not is_editable %}
@@ -14,12 +14,12 @@
     </div>
     <div class="flex items-center gap-1.5">
       <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
-        {{ icon('copy', 13) }}
+        {{ icon('copy', 16) }}
         <span x-show="notCopied">Copy</span>
         <span x-show="copied" x-cloak>Copied</span>
       </button>
       <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
-        {{ icon('download', 13) }}
+        {{ icon('download', 16) }}
         <span>Download .yaml</span>
       </button>
     </div>
@@ -36,37 +36,44 @@
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
     <input type="hidden" name="return_url" value="{{ yaml_return_url }}" />
     <div id="{{ yaml_editor_id }}-feedback" data-yaml-feedback="1"></div>
-    <textarea
-      id="{{ yaml_editor_id }}"
-      name="yaml_text"
-      aria-label="YAML configuration"
-      data-yaml-editor
-      data-yaml-height="tall"
-      rows="28"
-      class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
-      spellcheck="false"
-    >{{ yaml_content }}</textarea>
+    <fieldset class="fieldset">
+      <label for="{{ yaml_editor_id }}" class="label text-xs">Manifest YAML</label>
+      <textarea
+        id="{{ yaml_editor_id }}"
+        name="yaml_text"
+        data-yaml-editor
+        data-yaml-height="tall"
+        rows="28"
+        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
+        spellcheck="false"
+      >{{ yaml_content }}</textarea>
+    </fieldset>
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs text-base-content/60">Declarative configuration only. Secret values are never included in YAML.</span>
+      <span class="text-xs text-base-content/70">Declarative configuration only. Secret values are never included in YAML.</span>
       <div class="flex items-center gap-2">
         <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
-        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span>Apply YAML</span>
+        </button>
       </div>
     </div>
   </form>
   {% else %}
   <div class="p-4 space-y-3">
-    <textarea
-      id="{{ yaml_editor_id }}"
-      aria-label="YAML configuration (read-only)"
-      data-yaml-editor
-      data-yaml-height="tall"
-      readonly
-      rows="28"
-      class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
-      spellcheck="false"
-    >{{ yaml_content }}</textarea>
-    <div class="text-xs text-base-content/60">
+    <fieldset class="fieldset">
+      <label for="{{ yaml_editor_id }}" class="label text-xs">Manifest YAML</label>
+      <textarea
+        id="{{ yaml_editor_id }}"
+        data-yaml-editor
+        data-yaml-height="tall"
+        readonly
+        rows="28"
+        class="textarea w-full min-h-[32rem] h-[58vh] font-mono text-xs leading-5 bg-neutral text-neutral-content resize-y"
+        spellcheck="false"
+      >{{ yaml_content }}</textarea>
+    </fieldset>
+    <div class="text-xs text-base-content/70">
       Read-only YAML export (write permissions are required to apply configuration changes).
     </div>
   </div>

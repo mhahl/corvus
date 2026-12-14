@@ -41,39 +41,117 @@ import * as jsyaml from 'js-yaml';
 const EDITORS = new WeakMap();
 const ACTIVE_RECORDS = new Set();
 
-function isDarkTheme() {
+function getActiveTheme() {
   const t = document.documentElement.getAttribute('data-theme');
-  return t !== 'sigaint-light' && t !== 'sigaint-light-hc';
+  if (
+    t === 'sigaint-light' ||
+    t === 'sigaint-dark' ||
+    t === 'sigaint-light-hc' ||
+    t === 'sigaint-dark-hc'
+  ) {
+    return t;
+  }
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return prefersDark ? 'sigaint-dark' : 'sigaint-light';
 }
 
-function buildSyntaxStyle(dark) {
-  if (dark) {
-    return HighlightStyle.define([
-      { tag: tags.propertyName, color: '#58A6FF', fontWeight: '500' },
-      { tag: tags.string, color: '#3FB950' },
-      { tag: [tags.number, tags.float, tags.integer], color: '#22D3EE' },
-      { tag: [tags.bool, tags.atom, tags.null], color: '#A371F7', fontWeight: '600' },
-      { tag: tags.comment, color: '#6B7E96', fontStyle: 'italic' },
-      { tag: [tags.meta, tags.documentMeta], color: '#22D3EE', fontWeight: '600' },
-      { tag: [tags.labelName, tags.special(tags.string)], color: '#67E8F9' },
-      { tag: tags.punctuation, color: '#8B9BB0' },
-      { tag: tags.invalid, color: '#F85149', textDecoration: 'underline wavy' },
-    ]);
-  }
+function isDarkModeTheme(themeName) {
+  return themeName === 'sigaint-dark' || themeName === 'sigaint-dark-hc';
+}
+
+const EDITOR_PALETTES = {
+  'sigaint-dark': {
+    surface: '#070A0E',
+    gutterBg: '#0B0F14',
+    gutterInk: '#6B7E96',
+    activeLine: 'rgba(88, 166, 255, 0.08)',
+    activeGutter: 'rgba(88, 166, 255, 0.14)',
+    selection: '#1A3A5C',
+    keys: '#58A6FF',
+    strings: '#3FB950',
+    numbers: '#22D3EE',
+    booleans: '#A371F7',
+    comments: '#6B7E96',
+    meta: '#22D3EE',
+    label: '#67E8F9',
+    punctuation: '#8B9BB0',
+    invalid: '#F85149',
+  },
+  'sigaint-light': {
+    surface: '#FFFFFF',
+    gutterBg: '#F6F8FA',
+    gutterInk: '#526071',
+    activeLine: 'rgba(11, 99, 206, 0.06)',
+    activeGutter: 'rgba(11, 99, 206, 0.08)',
+    selection: '#D9ECFF',
+    keys: '#0B63CE',
+    strings: '#157347',
+    numbers: '#0E7490',
+    booleans: '#6D42C7',
+    comments: '#526071',
+    meta: '#0E7490',
+    label: '#0E7490',
+    punctuation: '#526071',
+    invalid: '#C81E32',
+  },
+  'sigaint-dark-hc': {
+    surface: '#000000',
+    gutterBg: '#030508',
+    gutterInk: '#B8C5D6',
+    activeLine: 'rgba(121, 192, 255, 0.14)',
+    activeGutter: 'rgba(121, 192, 255, 0.2)',
+    selection: '#1F4B7A',
+    keys: '#79C0FF',
+    strings: '#56D364',
+    numbers: '#67E8F9',
+    booleans: '#BC8CFF',
+    comments: '#B8C5D6',
+    meta: '#67E8F9',
+    label: '#67E8F9',
+    punctuation: '#B8C5D6',
+    invalid: '#FF7B72',
+  },
+  'sigaint-light-hc': {
+    surface: '#FFFFFF',
+    gutterBg: '#F2F5F8',
+    gutterInk: '#364252',
+    activeLine: 'rgba(5, 78, 168, 0.09)',
+    activeGutter: 'rgba(5, 78, 168, 0.12)',
+    selection: '#B2D8FF',
+    keys: '#054EA8',
+    strings: '#0F5334',
+    numbers: '#155E75',
+    booleans: '#472491',
+    comments: '#364252',
+    meta: '#155E75',
+    label: '#155E75',
+    punctuation: '#364252',
+    invalid: '#881322',
+  },
+};
+
+function buildSyntaxStyle(themeName) {
+  const p = EDITOR_PALETTES[themeName] || EDITOR_PALETTES['sigaint-dark'];
+  const dark = isDarkModeTheme(themeName);
   return HighlightStyle.define([
-    { tag: tags.propertyName, color: '#0B63CE', fontWeight: '600' },
-    { tag: tags.string, color: '#157347' },
-    { tag: [tags.number, tags.float, tags.integer], color: '#0E7490' },
-    { tag: [tags.bool, tags.atom, tags.null], color: '#6D42C7', fontWeight: '600' },
-    { tag: tags.comment, color: '#526071', fontStyle: 'italic' },
-    { tag: [tags.meta, tags.documentMeta], color: '#0E7490', fontWeight: '600' },
-    { tag: [tags.labelName, tags.special(tags.string)], color: '#0E7490' },
-    { tag: tags.punctuation, color: '#526071' },
-    { tag: tags.invalid, color: '#C81E32', textDecoration: 'underline wavy' },
+    { tag: tags.propertyName, color: p.keys, fontWeight: dark ? '500' : '600' },
+    { tag: tags.string, color: p.strings },
+    { tag: [tags.number, tags.float, tags.integer], color: p.numbers },
+    { tag: [tags.bool, tags.atom, tags.null], color: p.booleans, fontWeight: '600' },
+    { tag: tags.comment, color: p.comments, fontStyle: 'italic' },
+    { tag: [tags.meta, tags.documentMeta], color: p.meta, fontWeight: '600' },
+    { tag: [tags.labelName, tags.special(tags.string)], color: p.label },
+    { tag: tags.punctuation, color: p.punctuation },
+    { tag: tags.invalid, color: p.invalid, textDecoration: 'underline wavy' },
   ]);
 }
 
-function buildEditorTheme(dark, heightMode) {
+function buildEditorTheme(themeName, heightMode) {
+  const p = EDITOR_PALETTES[themeName] || EDITOR_PALETTES['sigaint-dark'];
+  const dark = isDarkModeTheme(themeName);
   const heightRule =
     heightMode === 'tall'
       ? { minHeight: '420px', maxHeight: '70vh' }
@@ -82,7 +160,7 @@ function buildEditorTheme(dark, heightMode) {
   return EditorView.theme(
     {
       '&': {
-        backgroundColor: dark ? 'var(--color-neutral)' : 'var(--color-base-100)',
+        backgroundColor: p.surface,
         color: 'var(--color-base-content)',
         fontSize: '12px',
         fontFamily:
@@ -103,20 +181,20 @@ function buildEditorTheme(dark, heightMode) {
         padding: '0 10px 0 6px',
       },
       '.cm-gutters': {
-        backgroundColor: 'var(--color-base-200)',
-        color: dark ? '#6B7E96' : '#526071',
+        backgroundColor: p.gutterBg,
+        color: p.gutterInk,
         borderRight: '1px solid var(--color-base-300)',
         userSelect: 'none',
       },
       '.cm-activeLineGutter': {
-        backgroundColor: dark ? 'rgba(88, 166, 255, 0.14)' : 'rgba(11, 99, 206, 0.08)',
+        backgroundColor: p.activeGutter,
         color: 'var(--color-base-content)',
       },
       '.cm-activeLine': {
-        backgroundColor: dark ? 'rgba(88, 166, 255, 0.08)' : 'rgba(11, 99, 206, 0.06)',
+        backgroundColor: p.activeLine,
       },
       '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': {
-        backgroundColor: dark ? '#1A3A5C !important' : '#D9ECFF !important',
+        backgroundColor: `${p.selection} !important`,
       },
       '.cm-cursor, .cm-dropCursor': {
         borderLeftColor: 'var(--color-primary)',
@@ -208,7 +286,7 @@ function updateStatusBar(rec) {
     lintEl.title = first.message;
   } else {
     lintEl.className = 'inline-flex items-center gap-1.5 text-success/85';
-    lintEl.textContent = rec.readOnly ? 'Valid YAML (Read-only)' : 'Valid YAML';
+    lintEl.textContent = rec.readOnly ? 'Valid YAML (read-only)' : 'Valid YAML';
     lintEl.title = 'Client-side YAML syntax check passed';
   }
 }
@@ -277,7 +355,7 @@ function enhanceTextarea(textarea) {
 
   const statusBar = document.createElement('div');
   statusBar.className =
-    'px-3 py-1.5 bg-base-200 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono sg-tabular text-base-content/65';
+    'sg-box-bar px-3 py-1.5 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-base-content/70';
 
   const leftGroup = document.createElement('div');
   leftGroup.className = 'flex items-center gap-3';
@@ -304,7 +382,7 @@ function enhanceTextarea(textarea) {
   rightGroup.className = 'flex items-center gap-3';
 
   const hintEl = document.createElement('span');
-  hintEl.className = 'hidden sm:inline text-base-content/45';
+  hintEl.className = 'hidden sm:inline text-base-content/70';
   hintEl.textContent = isReadOnly
     ? 'Ctrl+F search · Alt+Z wrap'
     : 'Ctrl+F search · Ctrl+/ comment · Alt+Z wrap';
@@ -313,7 +391,7 @@ function enhanceTextarea(textarea) {
   lintBtn.type = 'button';
   lintBtn.className = 'inline-flex items-center gap-1.5 text-success/85';
   lintBtn.setAttribute('aria-label', 'YAML syntax status');
-  lintBtn.textContent = isReadOnly ? 'Valid YAML (Read-only)' : 'Valid YAML';
+  lintBtn.textContent = isReadOnly ? 'Valid YAML (read-only)' : 'Valid YAML';
 
   rightGroup.appendChild(hintEl);
   rightGroup.appendChild(lintBtn);
@@ -395,7 +473,7 @@ function enhanceTextarea(textarea) {
     { delay: 220 }
   );
 
-  const dark = isDarkTheme();
+  const activeTheme = getActiveTheme();
   const extensions = [
     lineNumbers(),
     highlightActiveLineGutter(),
@@ -416,8 +494,8 @@ function enhanceTextarea(textarea) {
     lintGutter(),
     wrapComp.of([]),
     themeComp.of([
-      buildEditorTheme(dark, heightMode),
-      syntaxHighlighting(buildSyntaxStyle(dark), { fallback: true }),
+      buildEditorTheme(activeTheme, heightMode),
+      syntaxHighlighting(buildSyntaxStyle(activeTheme), { fallback: true }),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     ]),
     keymap.of([
@@ -533,21 +611,30 @@ function focusLine(target, lineNum, colNum) {
   rec.view.focus();
 }
 
-window.addEventListener('corvus:theme-changed', () => {
+function syncEditorThemes() {
   pruneDisconnected();
-  const dark = isDarkTheme();
-  const style = buildSyntaxStyle(dark);
+  const activeTheme = getActiveTheme();
+  const style = buildSyntaxStyle(activeTheme);
   for (const rec of ACTIVE_RECORDS) {
     if (!rec.view) continue;
     rec.view.dispatch({
       effects: rec.themeComp.reconfigure([
-        buildEditorTheme(dark, rec.heightMode),
+        buildEditorTheme(activeTheme, rec.heightMode),
         syntaxHighlighting(style, { fallback: true }),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       ]),
     });
   }
-});
+}
+
+window.addEventListener('corvus:theme-changed', syncEditorThemes);
+
+if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+  new MutationObserver(syncEditorThemes).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  });
+}
 
 window.CorvusYamlEditor = {
   enhanceAll,

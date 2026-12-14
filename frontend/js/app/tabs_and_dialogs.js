@@ -329,6 +329,105 @@ export function dialogOpener() {
         window.CorvusYamlEditor.syncFromTextarea("#new-secret-yaml-editor");
       }
     },
+    openInspectDrawer() {
+      const title = this.$el.getAttribute("data-drawer-title") || "Inspector";
+      const badge = this.$el.getAttribute("data-drawer-badge") || "";
+      const titleEl = document.querySelector("[data-inspect-drawer-title]");
+      if (titleEl) titleEl.textContent = title;
+      const badgeEl = document.querySelector("[data-inspect-drawer-badge]");
+      if (badgeEl) {
+        badgeEl.textContent = badge;
+        badgeEl.classList.toggle("hidden", !badge);
+      }
+      const bodyEl = document.getElementById("inspect-drawer-body");
+      const toggle = document.getElementById("global-inspect-drawer");
+      const yamlSrcId = this.$el.getAttribute("data-drawer-yaml-src");
+      if (yamlSrcId && bodyEl) {
+        const srcEl = document.getElementById(yamlSrcId);
+        const yamlText = srcEl ? srcEl.textContent : "";
+        const filename = this.$el.getAttribute("data-drawer-filename") || "corvus-resource.yaml";
+        if (window.CorvusYamlEditor && typeof window.CorvusYamlEditor.destroyAll === "function") {
+          window.CorvusYamlEditor.destroyAll(bodyEl);
+        }
+        bodyEl.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "space-y-3";
+
+        const bar = document.createElement("div");
+        bar.className = "flex flex-wrap items-center justify-between gap-2";
+        const ver = document.createElement("span");
+        ver.className = "badge badge-ghost badge-sm font-mono";
+        ver.textContent = "corvus.io/v1alpha1";
+        const btns = document.createElement("div");
+        btns.className = "flex items-center gap-1.5";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn btn-sm";
+        copyBtn.textContent = "Copy YAML";
+        copyBtn.addEventListener("click", () => {
+          navigator.clipboard.writeText(yamlText).then(() => {
+            copyBtn.textContent = "Copied";
+            setTimeout(() => {
+              copyBtn.textContent = "Copy YAML";
+            }, 1800);
+          });
+        });
+
+        const dlBtn = document.createElement("button");
+        dlBtn.type = "button";
+        dlBtn.className = "btn btn-sm";
+        dlBtn.textContent = "Download .yaml";
+        dlBtn.addEventListener("click", () => {
+          const blob = new Blob([yamlText], { type: "application/yaml;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        });
+
+        btns.appendChild(copyBtn);
+        btns.appendChild(dlBtn);
+        bar.appendChild(ver);
+        bar.appendChild(btns);
+
+        const ta = document.createElement("textarea");
+        ta.id = "drawer-ro-yaml-editor";
+        ta.setAttribute("aria-label", title);
+        ta.setAttribute("data-yaml-editor", "");
+        ta.setAttribute("data-yaml-height", "tall");
+        ta.readOnly = true;
+        ta.rows = 24;
+        ta.spellcheck = false;
+        ta.className = "textarea w-full min-h-[24rem] font-mono text-xs leading-5";
+        ta.value = yamlText;
+
+        wrap.appendChild(bar);
+        wrap.appendChild(ta);
+        bodyEl.appendChild(wrap);
+        if (toggle) toggle.checked = true;
+        enhanceYamlEditors(bodyEl);
+        return;
+      }
+
+      if (bodyEl) {
+        if (window.CorvusYamlEditor && typeof window.CorvusYamlEditor.destroyAll === "function") {
+          window.CorvusYamlEditor.destroyAll(bodyEl);
+        }
+        bodyEl.innerHTML =
+          '<div class="space-y-3" aria-busy="true" aria-label="Loading details">' +
+          '<div class="skeleton h-5 w-48"></div>' +
+          '<div class="skeleton h-10 w-full"></div>' +
+          '<div class="skeleton h-10 w-full"></div>' +
+          '<div class="skeleton h-10 w-full"></div>' +
+          "</div>";
+      }
+      if (toggle) toggle.checked = true;
+    },
     closeParent() {
       closeClosestDialog(this.$el);
     },

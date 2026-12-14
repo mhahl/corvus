@@ -9,6 +9,7 @@ node_modules/
 dist/
 build/
 corvus/static/css/app.css
+corvus/static/fonts/
 corvus/static/js/app.js
 corvus/static/js/htmx.min.js
 corvus/static/js/alpine-csp.min.js

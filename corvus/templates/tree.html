@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% from 'macros/icons.html' import icon %}
 {% from 'macros/new_secret_dropdown.html' import new_secret_dropdown %}
-{% block title %}Secrets Vault{% endblock %}
+{% block title %}Secrets vault{% endblock %}
 
 {% block secondary_nav %}
 <!-- Column 2 (Secrets View Only): Vault Tree sitting RIGHT of App Side Nav -->
 <aside
   id="vault-tree-pane"
-  class="relative bg-base-100/70 lg:border-r border-base-300 w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 flex flex-col lg:sticky lg:top-0 lg:h-screen"
+  class="relative bg-base-100 lg:border-r border-base-300 w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 flex flex-col lg:sticky lg:top-0 lg:h-screen"
   aria-label="Vault secrets tree"
   x-data="vaultTreeShell"
   data-has-selection="{{ '1' if selected_node else '0' }}"
@@ -16,20 +16,20 @@
   <div class="lg:hidden px-3 py-2 bg-base-100 border-b border-base-300 flex items-center justify-between gap-2">
     <button
       type="button"
-      class="btn btn-ghost btn-xs px-1.5 gap-1.5 font-medium"
+      class="btn btn-ghost btn-sm px-1.5 gap-1.5 font-medium"
       x-on:click="toggleMobileTree"
       aria-label="Toggle vault tree browser"
     >
-      <span x-show="isMobileTreeOpen">{{ icon('chevron-down', 14) }}</span>
-      <span x-show="isMobileTreeClosed" x-cloak>{{ icon('chevron-right', 14) }}</span>
+      <span x-show="isMobileTreeOpen">{{ icon('chevron-down', 16) }}</span>
+      <span x-show="isMobileTreeClosed" x-cloak>{{ icon('chevron-right', 16) }}</span>
       <span class="sg-heading text-xs font-semibold">Browse vault tree</span>
-      <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ secret_count|default(0) }}s · {{ all_dirs|length }}d</span>
+      <span class="badge badge-ghost badge-xs font-mono tabular-nums">{{ secret_count|default(0) }} secrets · {{ all_dirs|length }} dirs</span>
     </button>
     <div class="flex items-center gap-1" x-data="dialogOpener">
       {% if nav_perms and nav_perms.can_create_any_secret %}
       {% set active_parent_id = selected_node.id if selected_node and selected_node.node_type == 'directory' else (selected_node.parent_id if selected_node and selected_node.parent_id else '') %}
       {% set active_parent_path = selected_node.full_path if selected_node and selected_node.node_type == 'directory' else (selected_node.full_path.rsplit('/', 1)[0] if selected_node and selected_node.parent_id else '') %}
-      {{ new_secret_dropdown(parent_id=active_parent_id, parent_path=active_parent_path, size='xs', primary=true, tree_header=false) }}
+      {{ new_secret_dropdown(parent_id=active_parent_id, parent_path=active_parent_path, size='sm', primary=false, tree_header=false) }}
       {% endif %}
     </div>
   </div>
@@ -42,11 +42,11 @@
         </div>
         <div class="flex items-center gap-0.5 shrink-0">
           <button type="button" class="btn btn-ghost btn-xs px-1.5 gap-1 text-base-content/70 hover:text-base-content font-normal" title="Expand all folders" aria-label="Expand all folders" x-on:click="expandAll">
-            {{ icon('square-plus', 13) }}
+            {{ icon('square-plus', 16) }}
             <span class="text-[11px]">Expand</span>
           </button>
           <button type="button" class="btn btn-ghost btn-xs px-1.5 gap-1 text-base-content/70 hover:text-base-content font-normal" title="Collapse all folders" aria-label="Collapse all folders" x-on:click="collapseAll">
-            {{ icon('square-minus', 13) }}
+            {{ icon('square-minus', 16) }}
             <span class="text-[11px]">Collapse</span>
           </button>
         </div>
@@ -56,26 +56,26 @@
         {% if nav_perms and nav_perms.can_create_any_secret %}
         {% set tree_parent_id = selected_node.id if selected_node and selected_node.node_type == 'directory' else (selected_node.parent_id if selected_node and selected_node.parent_id else '') %}
         {% set tree_parent_path = selected_node.full_path if selected_node and selected_node.node_type == 'directory' else (selected_node.full_path.rsplit('/', 1)[0] if selected_node and selected_node.parent_id else '') %}
-        {{ new_secret_dropdown(parent_id=tree_parent_id, parent_path=tree_parent_path, size='xs', primary=false, tree_header=true, extra_class='flex-1') }}
+        {{ new_secret_dropdown(parent_id=tree_parent_id, parent_path=tree_parent_path, size='sm', primary=false, tree_header=true, extra_class='flex-1') }}
         {% endif %}
         {% if nav_perms and nav_perms.can_create_any_dir %}
         <button
           type="button"
-          class="btn btn-xs"
+          class="btn btn-sm"
           title="New directory"
           data-dialog-id="modal-global-new-dir"
           data-tree-header-create="1"
           data-parent-id="{{ selected_node.id if selected_node and selected_node.node_type == 'directory' else (selected_node.parent_id if selected_node and selected_node.parent_id else '') }}"
           x-on:click="openById"
         >
-          {{ icon('folder-plus', 13) }}
-          <span>New dir</span>
+          {{ icon('folder-plus', 16) }}
+          <span>New directory</span>
         </button>
         {% endif %}
       </div>
 
       <label class="input input-sm flex items-center gap-2 w-full">
-        {{ icon('search', 14, 'text-base-content/50') }}
+        {{ icon('search', 16, 'text-base-content/70') }}
         <input
           type="search"
           placeholder="Filter paths or labels…"
@@ -92,7 +92,7 @@
       {% include 'partials/tree_sidebar.html' %}
     </nav>
 
-    <div class="px-3 py-2 border-t border-base-300 bg-base-100 text-[11px] font-mono sg-tabular text-base-content/60 flex items-center justify-between">
+    <div class="sg-box-bar px-3 py-2 border-t border-base-300 text-[11px] font-mono tabular-nums text-base-content/70 flex items-center justify-between">
       <span>{{ secret_count|default(0) }} secret(s)</span>
       <span>{{ all_dirs|length }} dir(s)</span>
     </div>
@@ -112,7 +112,7 @@
 {% endblock %}
 
 {% block content %}
-<section id="detail-pane" class="flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto">
+<section id="detail-pane" class="flex-1 min-w-0 overflow-y-auto flex flex-col">
   {% if selected_node %}
     {% if selected_node.node_type == 'directory' %}
       {% include 'partials/directory_detail.html' %}
@@ -120,11 +120,11 @@
       {% include 'partials/secret_detail.html' %}
     {% endif %}
   {% else %}
-    <div class="w-full space-y-6">
-      <!-- Primer PageHeader -->
-      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+    <!-- Primer PageHeader Band -->
+    <header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 pt-5 pb-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 class="sg-heading text-xl font-semibold">Secrets</h1>
+          <h1 class="sg-heading text-2xl font-bold">Secrets</h1>
           <p class="text-xs text-base-content/70 mt-0.5">
             Browse directories, encrypted secrets, versions, and permissions.
           </p>
@@ -132,7 +132,7 @@
         <div class="flex flex-wrap items-center gap-2" x-data="dialogOpener">
           {% if nav_perms and nav_perms.can_create_any_dir %}
           <button type="button" class="btn btn-sm" data-dialog-id="modal-global-new-dir" data-parent-id="" x-on:click="openById">
-            {{ icon('folder-plus', 14) }}
+            {{ icon('folder-plus', 16) }}
             <span>New directory</span>
           </button>
           {% endif %}
@@ -141,49 +141,46 @@
           {% endif %}
         </div>
       </div>
+    </header>
 
-      <!-- Unified Primer Vault Metric Strip -->
-      <div class="card card-border bg-base-100 border-base-300 overflow-hidden">
-        <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-base-300">
-          <div class="px-4 py-3 flex items-center justify-between gap-3">
-            <div>
-              <div class="text-xs text-base-content/60">Secrets</div>
-              <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ secret_count|default(0) }}</div>
-            </div>
-            <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-accent">{{ icon('key-round', 15) }}</span>
-          </div>
-          <div class="px-4 py-3 flex items-center justify-between gap-3">
-            <div>
-              <div class="text-xs text-base-content/60">Directories</div>
-              <div class="text-xl font-semibold font-mono sg-tabular mt-0.5">{{ all_dirs|length }}</div>
-            </div>
-            <span class="inline-flex p-2 rounded-md bg-base-200 border border-base-300 text-primary">{{ icon('folder', 15) }}</span>
-          </div>
-          <a href="{{ url_for('web.expiring_view', window='30') }}" class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-base-200/40 transition-colors">
-            <div class="min-w-0">
-              <div class="text-xs text-base-content/60">Expiring / expired (≤{{ expiry_warning_days }}d)</div>
-              <div class="flex flex-wrap items-center gap-2 mt-0.5">
-                <span class="text-xl font-semibold font-mono sg-tabular">{{ (expired_secrets_count|default(0)) + (expiring_secrets_count|default(0)) }}</span>
-                {% if expired_secrets_count|default(0) > 0 %}
-                <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ expired_secrets_count }} expired</span>
-                {% endif %}
-                {% if expiring_secrets_count|default(0) > 0 %}
-                <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ expiring_secrets_count }} expiring</span>
-                {% elif expired_secrets_count|default(0) == 0 %}
-                <span class="badge badge-soft badge-success badge-xs">All healthy</span>
-                {% endif %}
-              </div>
-            </div>
-            <span class="text-xs font-medium text-base-content/60 shrink-0">View →</span>
-          </a>
+    <div class="p-4 lg:p-6 space-y-5">
+      <!-- DaisyUI KPI Stats Strip -->
+      <div class="stats stats-vertical sm:stats-horizontal w-full border border-base-300 bg-base-100">
+        <div class="stat">
+          <div class="stat-figure text-accent">{{ icon('key-round', 20) }}</div>
+          <div class="stat-title font-mono text-xs">Secrets</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ secret_count|default(0) }}</div>
+          <div class="stat-desc text-base-content/70">Envelope-encrypted records</div>
         </div>
+        <div class="stat">
+          <div class="stat-figure text-primary">{{ icon('folder', 20) }}</div>
+          <div class="stat-title font-mono text-xs">Directories</div>
+          <div class="stat-value font-mono tabular-nums text-2xl">{{ all_dirs|length }}</div>
+          <div class="stat-desc text-base-content/70">Scoped hierarchy nodes</div>
+        </div>
+        <a href="{{ url_for('web.expiring_view', window='30') }}" class="stat hover:bg-base-200/40 transition-colors">
+          <div class="stat-figure text-base-content/70">{{ icon('clock', 20) }}</div>
+          <div class="stat-title font-mono text-xs">Expiring / expired (≤{{ expiry_warning_days }}d)</div>
+          <div class="stat-value font-mono tabular-nums text-2xl flex flex-wrap items-center gap-2">
+            <span>{{ (expired_secrets_count|default(0)) + (expiring_secrets_count|default(0)) }}</span>
+            {% if expired_secrets_count|default(0) > 0 %}
+            <span class="badge badge-soft badge-error badge-sm font-mono tabular-nums">{{ expired_secrets_count }} expired</span>
+            {% endif %}
+            {% if expiring_secrets_count|default(0) > 0 %}
+            <span class="badge badge-soft badge-warning badge-sm font-mono tabular-nums">{{ expiring_secrets_count }} expiring</span>
+            {% elif expired_secrets_count|default(0) == 0 %}
+            <span class="badge badge-soft badge-success badge-sm">All healthy</span>
+            {% endif %}
+          </div>
+          <div class="stat-desc text-primary">View rotation schedule →</div>
+        </a>
       </div>
 
       {% if tree %}
-      <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+      <section class="rounded-box border border-base-300 bg-base-100 overflow-hidden" x-data="tableFilter">
         <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="sg-heading text-sm font-semibold">Top-level items ({{ tree|length }})</h2>
-          <input type="search" placeholder="Filter items…" aria-label="Filter top-level items" class="input input-xs font-mono w-48" x-model="query" x-on:input="applyFilter" />
+          <h2 class="sg-heading text-sm font-semibold tabular-nums">Top-level items ({{ tree|length }})</h2>
+          <input type="search" placeholder="Filter items…" aria-label="Filter top-level items" class="input input-sm font-mono w-56" x-model="query" x-on:input="applyFilter" />
         </div>
         <div class="overflow-x-auto">
           <table class="table table-sm">
@@ -213,9 +210,9 @@
                       class="flex items-center gap-2 font-medium hover:text-primary"
                     >
                       {% if n.node_type == 'directory' %}
-                        {{ icon('folder', 15, 'text-primary') }}
+                        {{ icon('folder', 16, 'text-primary') }}
                       {% else %}
-                        {{ icon('key-round', 15, 'text-accent') }}
+                        {{ icon('key-round', 16, 'text-accent') }}
                       {% endif %}
                       <span class="font-mono text-xs">{{ n.full_path }}</span>
                     </a>
@@ -227,11 +224,11 @@
                         type="button"
                         data-label-search="{{ lk }}={{ lv }}"
                         title="Search vault for {{ lk }}={{ lv }}"
-                        class="badge badge-ghost badge-xs font-mono cursor-pointer hover:badge-primary transition-colors"
+                        class="badge badge-ghost badge-xs font-mono cursor-pointer hover:border-primary hover:text-primary transition-colors"
                       >{{ lk }}{% if lv != '' %}={{ lv }}{% endif %}</button>
                       {% endfor %}
                       {% if sorted_labels|length > 3 %}
-                      <span class="badge badge-ghost badge-xs font-mono text-base-content/60">+{{ sorted_labels|length - 3 }}</span>
+                      <span class="badge badge-ghost badge-xs font-mono tabular-nums text-base-content/70">+{{ sorted_labels|length - 3 }}</span>
                       {% endif %}
                     </div>
                     {% endif %}
@@ -248,11 +245,11 @@
                   {% if n.node_type == 'secret' and n.secret %}
                     {% set item_exp = expiry_info(n.secret) %}
                     {% if item_exp.is_expired %}
-                      <span class="badge badge-soft badge-error badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                      <span class="badge badge-soft badge-error badge-xs font-mono tabular-nums">{{ item_exp.badge_label }}</span>
                     {% elif item_exp.is_expiring_soon %}
-                      <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                      <span class="badge badge-soft badge-warning badge-xs font-mono tabular-nums">{{ item_exp.badge_label }}</span>
                     {% elif item_exp.has_expiry %}
-                      <span class="badge badge-ghost badge-xs font-mono sg-tabular">{{ item_exp.badge_label }}</span>
+                      <span class="badge badge-ghost badge-xs font-mono tabular-nums">{{ item_exp.badge_label }}</span>
                     {% else %}
                       <span class="text-xs text-base-content/40">-</span>
                     {% endif %}
@@ -260,8 +257,16 @@
                     <span class="text-xs text-base-content/40">-</span>
                   {% endif %}
                 </td>
-                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.updated_at.strftime('%Y-%m-%d %H:%M UTC') if n.updated_at else '-' }}</td>
-                <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.last_accessed_at.strftime('%Y-%m-%d %H:%M UTC') if n.last_accessed_at else 'Never' }}</td>
+                <td class="font-mono text-xs tabular-nums text-base-content/70">
+                  {% if n.updated_at %}
+                  <span class="tooltip" data-tip="{{ n.updated_at|utc_iso }}">{{ n.updated_at|relative_time }}</span>
+                  {% else %}-{% endif %}
+                </td>
+                <td class="font-mono text-xs tabular-nums text-base-content/70">
+                  {% if n.last_accessed_at %}
+                  <span class="tooltip" data-tip="{{ n.last_accessed_at|utc_iso }}">{{ n.last_accessed_at|relative_time }}</span>
+                  {% else %}Never{% endif %}
+                </td>
                 <td class="text-right whitespace-nowrap space-x-1" x-data="dialogOpener">
                   <a
                     href="{{ url_for('web.node_detail', node_id=n.id) }}"
@@ -287,21 +292,30 @@
               </tr>
               {% endfor %}
               <tr x-show="hasNoMatches" x-cloak>
-                <td colspan="6" class="text-center py-6 text-xs text-base-content/60">No items match your filter.</td>
+                <td colspan="6" class="text-center py-6 text-xs text-base-content/70">No items match your filter.</td>
               </tr>
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
       {% else %}
-      <div class="card card-border bg-base-100 border-base-300 sg-grid-bg py-12 px-6 text-center">
-        <div class="max-w-sm mx-auto space-y-2">
-          <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300">
-            {{ icon('lock', 20, 'text-base-content/60') }}
-          </div>
-          <h2 class="sg-heading text-sm font-semibold">Vault is empty</h2>
-          <p class="text-xs text-base-content/70">Create a directory or store your first encrypted secret using the buttons above.</p>
+      <div class="rounded-box border border-base-300 bg-base-100 sg-grid-bg py-12 px-6 text-center space-y-3">
+        {{ icon('lock', 24, 'mx-auto text-base-content/70') }}
+        <h2 class="sg-heading text-lg font-bold">Vault is empty</h2>
+        <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a directory or store your first encrypted secret to begin organizing credentials.</p>
+        {% if nav_perms and (nav_perms.can_create_any_dir or nav_perms.can_create_any_secret) %}
+        <div class="flex justify-center gap-2 pt-1" x-data="dialogOpener">
+          {% if nav_perms.can_create_any_dir %}
+          <button type="button" class="btn btn-sm" data-dialog-id="modal-global-new-dir" data-parent-id="" x-on:click="openById">
+            {{ icon('folder-plus', 16) }}
+            <span>New directory</span>
+          </button>
+          {% endif %}
+          {% if nav_perms.can_create_any_secret %}
+          {{ new_secret_dropdown(parent_id='', parent_path='', size='sm', primary=false) }}
+          {% endif %}
         </div>
+        {% endif %}
       </div>
       {% endif %}
     </div>

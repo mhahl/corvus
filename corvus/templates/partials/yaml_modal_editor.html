@@ -1,32 +1,7 @@
 {% from 'macros/icons.html' import icon %}
 {# Reusable CodeMirror 6 YAML modal body (editable or read-only) #}
 {# Expects: modal_title, yaml_editor_id, yaml_content, yaml_filename, yaml_return_url, yaml_editable #}
-<div class="modal-box bg-base-100 border border-base-300 max-w-3xl space-y-3" x-data="copyWidget">
-  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
-    <div class="flex flex-wrap items-center gap-2 min-w-0">
-      {{ icon('file-code', 15, 'text-accent') }}
-      <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
-      <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
-      {% if not yaml_editable %}
-      <span class="badge badge-ghost badge-xs">Read-only</span>
-      {% endif %}
-    </div>
-    <div class="flex items-center gap-1.5 shrink-0">
-      <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
-        {{ icon('copy', 13) }}
-        <span x-show="notCopied">Copy</span>
-        <span x-show="copied" x-cloak>Copied</span>
-      </button>
-      <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
-        {{ icon('download', 13) }}
-        <span>Download .yaml</span>
-      </button>
-      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-        {{ icon('x', 15) }}
-      </button>
-    </div>
-  </div>
-
+<div class="modal-box bg-base-100 border border-base-300 max-w-3xl p-0 overflow-hidden shadow-lg" x-data="copyWidget">
   {% if yaml_editable %}
   <form
     method="post"
@@ -34,39 +9,90 @@
     hx-post="{{ url_for('web.yaml_console') }}"
     hx-target="#{{ yaml_editor_id }}-feedback"
     hx-swap="innerHTML"
-    class="space-y-3"
   >
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
     <input type="hidden" name="return_url" value="{{ yaml_return_url }}" />
-    <div id="{{ yaml_editor_id }}-feedback" data-yaml-feedback="1"></div>
-    <textarea
-      id="{{ yaml_editor_id }}"
-      name="yaml_text"
-      aria-label="{{ modal_title }}"
-      data-yaml-editor
-      rows="18"
-      spellcheck="false"
-      class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
-    >{{ yaml_content }}</textarea>
-    <div class="modal-action mt-2 flex flex-wrap items-center justify-between gap-2">
-      <button type="button" class="btn btn-sm" x-on:click="closeDialog">Close</button>
-      <div class="flex items-center gap-2">
-        <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
-        <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">Apply YAML</button>
+    <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        {{ icon('file-code', 16, 'text-accent') }}
+        <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
+        <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
       </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
+          {{ icon('copy', 16) }}
+          <span x-show="notCopied">Copy</span>
+          <span x-show="copied" x-cloak>Copied</span>
+        </button>
+        <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
+          {{ icon('download', 16) }}
+          <span>Download .yaml</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+          {{ icon('x', 16) }}
+        </button>
+      </div>
+    </div>
+    <div class="p-5 space-y-3">
+      <div id="{{ yaml_editor_id }}-feedback" data-yaml-feedback="1"></div>
+      <fieldset class="fieldset">
+        <label for="{{ yaml_editor_id }}" class="label text-xs">Manifest YAML</label>
+        <textarea
+          id="{{ yaml_editor_id }}"
+          name="yaml_text"
+          data-yaml-editor
+          rows="18"
+          spellcheck="false"
+          class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
+        >{{ yaml_content }}</textarea>
+      </fieldset>
+    </div>
+    <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
+      <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
+      <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">
+        <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+        <span>Apply YAML</span>
+      </button>
     </div>
   </form>
   {% else %}
-  <textarea
-    id="{{ yaml_editor_id }}"
-    aria-label="{{ modal_title }}"
-    data-yaml-editor
-    readonly
-    rows="18"
-    spellcheck="false"
-    class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
-  >{{ yaml_content }}</textarea>
-  <div class="modal-action mt-2">
+  <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      {{ icon('file-code', 16, 'text-accent') }}
+      <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
+      <span class="badge badge-ghost badge-xs font-mono">corvus.io/v1alpha1</span>
+      <span class="badge badge-ghost badge-xs">Read-only</span>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" class="btn btn-xs" data-copy-target="{{ yaml_editor_id }}" x-on:click="copyFromTarget">
+        {{ icon('copy', 16) }}
+        <span x-show="notCopied">Copy</span>
+        <span x-show="copied" x-cloak>Copied</span>
+      </button>
+      <button type="button" class="btn btn-xs" data-download-target="{{ yaml_editor_id }}" data-download-filename="{{ yaml_filename }}" x-on:click="downloadFromTarget">
+        {{ icon('download', 16) }}
+        <span>Download .yaml</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+        {{ icon('x', 16) }}
+      </button>
+    </div>
+  </div>
+  <div class="p-5 space-y-3">
+    <fieldset class="fieldset">
+      <label for="{{ yaml_editor_id }}" class="label text-xs">Manifest YAML</label>
+      <textarea
+        id="{{ yaml_editor_id }}"
+        data-yaml-editor
+        readonly
+        rows="18"
+        spellcheck="false"
+        class="textarea w-full min-h-[18rem] font-mono text-xs leading-5"
+      >{{ yaml_content }}</textarea>
+    </fieldset>
+  </div>
+  <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
     <button type="button" class="btn btn-sm" x-on:click="closeDialog">Close</button>
   </div>
   {% endif %}

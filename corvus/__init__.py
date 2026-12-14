@@ -52,6 +52,32 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
     app.register_blueprint(api_v1_bp)
     app.register_blueprint(web_bp)
 
+    @app.template_filter("utc_iso")
+    def utc_iso_filter(dt: datetime | None) -> str:
+        if dt is None:
+            return "-"
+        dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        return dt_utc.strftime("%Y-%m-%d %H:%M:%SZ")
+
+    @app.template_filter("relative_time")
+    def relative_time_filter(dt: datetime | None) -> str:
+        if dt is None:
+            return "-"
+        dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        delta_s = int((datetime.now(timezone.utc) - dt_utc).total_seconds())
+        if delta_s < 0:
+            return dt_utc.strftime("%Y-%m-%d %H:%M:%SZ")
+        if delta_s < 60:
+            return "just now"
+        if delta_s < 3600:
+            return f"{delta_s // 60}m ago"
+        if delta_s < 86400:
+            return f"{delta_s // 3600}h ago"
+        days = delta_s // 86400
+        if days <= 30:
+            return f"{days}d ago"
+        return dt_utc.strftime("%Y-%m-%d")
+
     @app.context_processor
     def inject_globals():
         def expiry_info(secret_obj):

@@ -3,289 +3,293 @@
 {% block title %}Settings{% endblock %}
 
 {% block content %}
-<div class="w-full p-4 lg:p-6 space-y-5" x-data="settingsTabs" data-initial-tab="{{ initial_settings_tab|default('appearance') }}">
-  <!-- PageHeader -->
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
-    <div>
-      <h1 class="sg-heading text-xl font-semibold">Settings</h1>
-      <p class="text-xs text-base-content/70 mt-0.5">
-        Appearance, workspace preferences, and platform status.
-      </p>
+<div x-data="settingsTabs" data-initial-tab="{{ initial_settings_tab|default('appearance') }}">
+  <!-- Primer PageHeader Band -->
+  <header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 pt-5 {% if not show_platform_tab %}pb-4{% endif %}">
+    <div class="space-y-3">
+      <div>
+        <h1 class="sg-heading text-2xl font-bold">Settings</h1>
+        <p class="text-xs text-base-content/70 mt-0.5">
+          Appearance, workspace preferences, and platform status.
+        </p>
+      </div>
+
+      {% if show_platform_tab %}
+      <!-- Flush Primer Underline Tabs -->
+      <div role="tablist" class="tabs tabs-border -mb-px">
+        <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showAppearance" x-bind:class="appearanceTabClass" x-bind:aria-selected="appearanceSelected">
+          {{ icon('sliders', 16) }}
+          <span>Appearance &amp; workspace</span>
+        </button>
+        <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showPlatform" x-bind:class="platformTabClass" x-bind:aria-selected="platformSelected">
+          {{ icon('shield-check', 16) }}
+          <span>Platform &amp; security</span>
+        </button>
+      </div>
+      {% endif %}
     </div>
-  </div>
+  </header>
 
-  {% if show_platform_tab %}
-  <!-- Underline Tabs (shown when Platform & security tab is accessible) -->
-  <div role="tablist" class="tabs tabs-border border-b border-base-300">
-    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showAppearance" x-bind:class="appearanceTabClass" x-bind:aria-selected="appearanceSelected">
-      {{ icon('sliders', 14) }}
-      <span>Appearance &amp; workspace</span>
-    </button>
-    <button type="button" role="tab" class="tab text-sm gap-1.5" x-on:click="showPlatform" x-bind:class="platformTabClass" x-bind:aria-selected="platformSelected">
-      {{ icon('shield-check', 14) }}
-      <span>Platform &amp; security</span>
-    </button>
-  </div>
-  {% endif %}
-
-  <!-- Tab 1: Appearance & Workspace -->
-  <div role="tabpanel" x-show="isAppearance" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-    <!-- 4-Theme Visual Preview Selector + System Auto -->
-    <section class="xl:col-span-7 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="themeControl">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
-        <div>
-          <h2 class="sg-heading text-sm font-semibold">Theme</h2>
-          <p class="text-xs text-base-content/60">Saved locally in this browser.</p>
-        </div>
-        <button type="button" class="btn btn-sm" x-bind:class="autoBtnClass" x-on:click="setAuto">
-          {{ icon('monitor', 14) }}
-          <span>System (Auto)</span>
-          <span class="badge badge-ghost badge-xs" x-show="isAuto" x-cloak>Active</span>
-        </button>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <!-- Theme Card: Dark -->
-        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkBtnClass" x-on:click="setSigaintDark">
-          <div data-theme="sigaint-dark" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
-            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
-              <span class="h-1.5 w-3 rounded bg-primary"></span>
-              <span class="h-1 w-4 rounded bg-base-content/30"></span>
-              <span class="h-1 w-3 rounded bg-base-content/20"></span>
-            </div>
-            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between">
-                <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
-                <span class="h-2.5 w-6 rounded bg-primary"></span>
-              </div>
-              <div class="space-y-1">
-                <span class="block h-1 w-full rounded bg-base-content/25"></span>
-                <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
-              </div>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-semibold">Dark</div>
-              <div class="text-[11px] text-base-content/60">Standard · AA</div>
-            </div>
-            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDark" x-cloak>Active</span>
-          </div>
-        </button>
-
-        <!-- Theme Card: Light -->
-        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightBtnClass" x-on:click="setSigaintLight">
-          <div data-theme="sigaint-light" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
-            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
-              <span class="h-1.5 w-3 rounded bg-primary"></span>
-              <span class="h-1 w-4 rounded bg-base-content/30"></span>
-              <span class="h-1 w-3 rounded bg-base-content/20"></span>
-            </div>
-            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between">
-                <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
-                <span class="h-2.5 w-6 rounded bg-primary"></span>
-              </div>
-              <div class="space-y-1">
-                <span class="block h-1 w-full rounded bg-base-content/25"></span>
-                <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
-              </div>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-semibold">Light</div>
-              <div class="text-[11px] text-base-content/60">Standard · AA</div>
-            </div>
-            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLight" x-cloak>Active</span>
-          </div>
-        </button>
-
-        <!-- Theme Card: Dark High Contrast -->
-        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkHcBtnClass" x-on:click="setSigaintDarkHc">
-          <div data-theme="sigaint-dark-hc" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
-            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
-              <span class="h-1.5 w-3 rounded bg-primary"></span>
-              <span class="h-1 w-4 rounded bg-base-content/40"></span>
-              <span class="h-1 w-3 rounded bg-base-content/30"></span>
-            </div>
-            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between">
-                <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
-                <span class="h-2.5 w-6 rounded bg-primary"></span>
-              </div>
-              <div class="space-y-1">
-                <span class="block h-1 w-full rounded bg-base-content/35"></span>
-                <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
-              </div>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-semibold">Dark High Contrast</div>
-              <div class="text-[11px] text-base-content/60">High contrast · AAA</div>
-            </div>
-            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDarkHc" x-cloak>Active</span>
-          </div>
-        </button>
-
-        <!-- Theme Card: Light High Contrast -->
-        <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightHcBtnClass" x-on:click="setSigaintLightHc">
-          <div data-theme="sigaint-light-hc" class="w-full rounded-md border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
-            <div class="w-7 rounded bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
-              <span class="h-1.5 w-3 rounded bg-primary"></span>
-              <span class="h-1 w-4 rounded bg-base-content/40"></span>
-              <span class="h-1 w-3 rounded bg-base-content/30"></span>
-            </div>
-            <div class="flex-1 rounded bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
-              <div class="flex items-center justify-between">
-                <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
-                <span class="h-2.5 w-6 rounded bg-primary"></span>
-              </div>
-              <div class="space-y-1">
-                <span class="block h-1 w-full rounded bg-base-content/35"></span>
-                <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
-              </div>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-semibold">Light High Contrast</div>
-              <div class="text-[11px] text-base-content/60">High contrast · AAA</div>
-            </div>
-            <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLightHc" x-cloak>Active</span>
-          </div>
-        </button>
-      </div>
-    </section>
-
-    <!-- Browser-Local Security & Workspace Controls -->
-    <section class="xl:col-span-5 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="workspacePrefs">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
-        <div>
-          <h2 class="sg-heading text-sm font-semibold">Security &amp; workspace preferences</h2>
-          <p class="text-xs text-base-content/60">Browser-local controls applied immediately without weakening server security policies.</p>
-        </div>
-        <span class="badge badge-soft badge-success badge-xs" x-show="isSaved" x-cloak>Saved in browser</span>
-      </div>
-
-      <div class="divide-y divide-base-300 text-xs">
-        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+  <div class="w-full p-4 lg:p-6 space-y-5">
+    <!-- Tab 1: Appearance & Workspace -->
+    <div role="tabpanel" x-show="isAppearance" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <!-- 4-Theme Visual Preview Selector + System Auto -->
+      <section class="xl:col-span-7 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="themeControl">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
           <div>
-            <div class="font-medium">Revealed secret auto-mask timeout</div>
-            <div class="text-base-content/60 mt-0.5">
-              Choose a stricter personal timer to re-mask revealed secret values (capped by server ceiling of {{ reveal_timeout_seconds }}s).
-            </div>
+            <h2 class="sg-heading text-sm font-semibold">Theme</h2>
+            <p class="text-xs text-base-content/70">Saved locally in this browser.</p>
           </div>
-          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Auto-mask timeout">
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomask15" x-bind:class="automask15Class" x-bind:aria-selected="automask15Selected">15s</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomask30" x-bind:class="automask30Class" x-bind:aria-selected="automask30Selected">30s</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setAutomaskServer" x-bind:class="automaskServerClass" x-bind:aria-selected="automaskServerSelected">Server max ({{ reveal_timeout_seconds }}s)</button>
-          </div>
+          <button type="button" class="btn btn-sm" x-bind:class="autoBtnClass" x-on:click="setAuto">
+            {{ icon('monitor', 16) }}
+            <span>System (auto)</span>
+            <span class="badge badge-ghost badge-xs" x-show="isAuto" x-cloak>Active</span>
+          </button>
         </div>
 
-        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div class="font-medium">Sensitive clipboard auto-clear</div>
-            <div class="text-base-content/60 mt-0.5">
-              Automatically wipes the browser clipboard after copying a revealed secret field or one-time token (while tab is focused).
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- Theme Card: Dark -->
+          <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkBtnClass" x-on:click="setSigaintDark">
+            <div data-theme="sigaint-dark" class="w-full rounded-field border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+              <div class="w-7 rounded-field bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+                <span class="h-1.5 w-3 rounded bg-primary"></span>
+                <span class="h-1 w-4 rounded bg-base-content/30"></span>
+                <span class="h-1 w-3 rounded bg-base-content/20"></span>
+              </div>
+              <div class="flex-1 rounded-field bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
+                  <span class="h-2.5 w-6 rounded bg-primary"></span>
+                </div>
+                <div class="space-y-1">
+                  <span class="block h-1 w-full rounded bg-base-content/25"></span>
+                  <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Clipboard auto-clear timer">
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setClipOff" x-bind:class="clipOffClass" x-bind:aria-selected="clipOffSelected">Off</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip15" x-bind:class="clip15Class" x-bind:aria-selected="clip15Selected">15s</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip30" x-bind:class="clip30Class" x-bind:aria-selected="clip30Selected">30s</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setClip60" x-bind:class="clip60Class" x-bind:aria-selected="clip60Selected">60s</button>
-          </div>
-        </div>
-
-        <div class="py-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div class="font-medium">Navigation rail layout</div>
-            <div class="text-base-content/60 mt-0.5">
-              Switch between the full labeled navigation rail (224px) and compact icon-only mode (60px).
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold">Dark</div>
+                <div class="text-[11px] text-base-content/70">Standard · AA</div>
+              </div>
+              <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDark" x-cloak>Active</span>
             </div>
-          </div>
-          <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Navigation rail layout">
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setNavExpanded" x-bind:class="navExpandedClass" x-bind:aria-selected="navExpandedSelected">Expanded</button>
-            <button type="button" role="tab" class="tab text-xs" x-on:click="setNavCollapsed" x-bind:class="navCollapsedClass" x-bind:aria-selected="navCollapsedSelected">Collapsed rail</button>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>
+          </button>
 
-  <!-- Tab 2: Platform & Security (Admin / RBAC / Audit Only) -->
-  {% if show_platform_tab and platform_info %}
-  <div role="tabpanel" x-show="isPlatform" x-cloak class="space-y-5">
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <!-- Envelope Encryption & KEK Rotation Status -->
-      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
-        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
-          <h2 class="sg-heading text-sm font-semibold">Envelope encryption &amp; key versions</h2>
-          {% if platform_info.versions_needing_rewrap > 0 %}
-          <span class="badge badge-soft badge-warning badge-xs font-mono sg-tabular">{{ platform_info.versions_needing_rewrap }} pending re-wrap</span>
-          {% else %}
-          <span class="badge badge-soft badge-success badge-xs">All DEKs on active KEK</span>
-          {% endif %}
+          <!-- Theme Card: Light -->
+          <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightBtnClass" x-on:click="setSigaintLight">
+            <div data-theme="sigaint-light" class="w-full rounded-field border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+              <div class="w-7 rounded-field bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+                <span class="h-1.5 w-3 rounded bg-primary"></span>
+                <span class="h-1 w-4 rounded bg-base-content/30"></span>
+                <span class="h-1 w-3 rounded bg-base-content/20"></span>
+              </div>
+              <div class="flex-1 rounded-field bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="h-1.5 w-10 rounded bg-base-content/75"></span>
+                  <span class="h-2.5 w-6 rounded bg-primary"></span>
+                </div>
+                <div class="space-y-1">
+                  <span class="block h-1 w-full rounded bg-base-content/25"></span>
+                  <span class="block h-1 w-2/3 rounded bg-accent/60"></span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold">Light</div>
+                <div class="text-[11px] text-base-content/70">Standard · AA</div>
+              </div>
+              <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLight" x-cloak>Active</span>
+            </div>
+          </button>
+
+          <!-- Theme Card: Dark High Contrast -->
+          <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintDarkHcBtnClass" x-on:click="setSigaintDarkHc">
+            <div data-theme="sigaint-dark-hc" class="w-full rounded-field border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+              <div class="w-7 rounded-field bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+                <span class="h-1.5 w-3 rounded bg-primary"></span>
+                <span class="h-1 w-4 rounded bg-base-content/40"></span>
+                <span class="h-1 w-3 rounded bg-base-content/30"></span>
+              </div>
+              <div class="flex-1 rounded-field bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
+                  <span class="h-2.5 w-6 rounded bg-primary"></span>
+                </div>
+                <div class="space-y-1">
+                  <span class="block h-1 w-full rounded bg-base-content/35"></span>
+                  <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold">Dark high contrast</div>
+                <div class="text-[11px] text-base-content/70">High contrast · AAA</div>
+              </div>
+              <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintDarkHc" x-cloak>Active</span>
+            </div>
+          </button>
+
+          <!-- Theme Card: Light High Contrast -->
+          <button type="button" class="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-base-content/40 transition-colors space-y-2.5 flex flex-col" x-bind:class="sigaintLightHcBtnClass" x-on:click="setSigaintLightHc">
+            <div data-theme="sigaint-light-hc" class="w-full rounded-field border border-base-300 bg-base-200 p-2 flex gap-1.5 h-16">
+              <div class="w-7 rounded-field bg-base-100 border border-base-300 p-1 flex flex-col gap-1">
+                <span class="h-1.5 w-3 rounded bg-primary"></span>
+                <span class="h-1 w-4 rounded bg-base-content/40"></span>
+                <span class="h-1 w-3 rounded bg-base-content/30"></span>
+              </div>
+              <div class="flex-1 rounded-field bg-base-100 border border-base-300 p-1.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="h-1.5 w-10 rounded bg-base-content/90"></span>
+                  <span class="h-2.5 w-6 rounded bg-primary"></span>
+                </div>
+                <div class="space-y-1">
+                  <span class="block h-1 w-full rounded bg-base-content/35"></span>
+                  <span class="block h-1 w-2/3 rounded bg-accent/70"></span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold">Light high contrast</div>
+                <div class="text-[11px] text-base-content/70">High contrast · AAA</div>
+              </div>
+              <span class="badge badge-soft badge-primary badge-xs" x-show="isSigaintLightHc" x-cloak>Active</span>
+            </div>
+          </button>
         </div>
-        <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div>
-            <dt class="text-base-content/60">Envelope cipher</dt>
-            <dd class="font-mono mt-0.5">{{ platform_info.cipher }} (per-version DEK)</dd>
-          </div>
-          <div>
-            <dt class="text-base-content/60">Active Master KEK</dt>
-            <dd class="font-mono sg-tabular mt-0.5">kek-v{{ platform_info.active_key_version }}</dd>
-          </div>
-          <div>
-            <dt class="text-base-content/60">Loaded KEK versions</dt>
-            <dd class="flex flex-wrap gap-1 mt-0.5">
-              {% for kv in platform_info.loaded_key_versions %}
-              <span class="badge badge-ghost badge-xs font-mono">kek-v{{ kv }}</span>
-              {% endfor %}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-base-content/60">Stored SecretVersions</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.total_versions }} total</dd>
-          </div>
-        </dl>
       </section>
 
-      <!-- Runtime Security Policy -->
-      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
-        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
-          <h2 class="sg-heading text-sm font-semibold">Runtime security policy</h2>
-          <span class="badge badge-ghost badge-xs font-mono">{{ platform_info.environment }}</span>
+      <!-- Browser-Local Security & Workspace Controls -->
+      <section class="xl:col-span-5 card card-border bg-base-100 border-base-300 p-4 space-y-4" x-data="workspacePrefs">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300">
+          <div>
+            <h2 class="sg-heading text-sm font-semibold">Security &amp; workspace preferences</h2>
+            <p class="text-xs text-base-content/70">Browser-local controls applied immediately without weakening server security policies.</p>
+          </div>
+          <span class="badge badge-soft badge-success badge-xs" x-show="isSaved" x-cloak>Saved</span>
         </div>
-        <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div>
-            <dt class="text-base-content/60">Reveal ceiling</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.reveal_timeout_seconds }}s</dd>
+
+        <div class="divide-y divide-base-300 text-xs">
+          <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-medium">Revealed secret auto-mask timeout</div>
+              <div class="text-base-content/70 mt-0.5">
+                Choose a stricter personal timer to re-mask revealed secret values (capped by server ceiling of <span class="font-mono tabular-nums">{{ reveal_timeout_seconds }}s</span>).
+              </div>
+            </div>
+            <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Auto-mask timeout">
+              <button type="button" role="tab" class="tab text-xs font-mono tabular-nums" x-on:click="setAutomask15" x-bind:class="automask15Class" x-bind:aria-selected="automask15Selected">15s</button>
+              <button type="button" role="tab" class="tab text-xs font-mono tabular-nums" x-on:click="setAutomask30" x-bind:class="automask30Class" x-bind:aria-selected="automask30Selected">30s</button>
+              <button type="button" role="tab" class="tab text-xs tabular-nums" x-on:click="setAutomaskServer" x-bind:class="automaskServerClass" x-bind:aria-selected="automaskServerSelected">Server max ({{ reveal_timeout_seconds }}s)</button>
+            </div>
           </div>
-          <div>
-            <dt class="text-base-content/60">Expiry warning window</dt>
-            <dd class="font-mono sg-tabular mt-0.5">{{ platform_info.expiry_warning_days }} day(s)</dd>
+
+          <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-medium">Sensitive clipboard auto-clear</div>
+              <div class="text-base-content/70 mt-0.5">
+                Automatically wipes the browser clipboard after copying a revealed secret field or one-time token (while tab is focused).
+              </div>
+            </div>
+            <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Clipboard auto-clear timer">
+              <button type="button" role="tab" class="tab text-xs" x-on:click="setClipOff" x-bind:class="clipOffClass" x-bind:aria-selected="clipOffSelected">Off</button>
+              <button type="button" role="tab" class="tab text-xs font-mono tabular-nums" x-on:click="setClip15" x-bind:class="clip15Class" x-bind:aria-selected="clip15Selected">15s</button>
+              <button type="button" role="tab" class="tab text-xs font-mono tabular-nums" x-on:click="setClip30" x-bind:class="clip30Class" x-bind:aria-selected="clip30Selected">30s</button>
+              <button type="button" role="tab" class="tab text-xs font-mono tabular-nums" x-on:click="setClip60" x-bind:class="clip60Class" x-bind:aria-selected="clip60Selected">60s</button>
+            </div>
           </div>
-          <div>
-            <dt class="text-base-content/60">Proxy shared secret</dt>
-            <dd class="mt-0.5">
-              {% if platform_info.require_proxy_secret %}
-              <span class="badge badge-soft badge-success badge-xs">Enforced</span>
-              {% else %}
-              <span class="badge badge-soft badge-warning badge-xs">Disabled</span>
-              {% endif %}
-            </dd>
+
+          <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-medium">Navigation rail layout</div>
+              <div class="text-base-content/70 mt-0.5">
+                Switch between the full labeled navigation rail (256px) and compact icon-only mode (64px).
+              </div>
+            </div>
+            <div role="tablist" class="tabs tabs-box tabs-xs bg-base-200" aria-label="Navigation rail layout">
+              <button type="button" role="tab" class="tab text-xs" x-on:click="setNavExpanded" x-bind:class="navExpandedClass" x-bind:aria-selected="navExpandedSelected">Expanded</button>
+              <button type="button" role="tab" class="tab text-xs" x-on:click="setNavCollapsed" x-bind:class="navCollapsedClass" x-bind:aria-selected="navCollapsedSelected">Collapsed rail</button>
+            </div>
           </div>
-          <div>
-            <dt class="text-base-content/60">Schema revision</dt>
-            <dd class="font-mono sg-tabular mt-0.5 truncate">{{ platform_info.schema_revision }}</dd>
-          </div>
-        </dl>
+        </div>
       </section>
     </div>
+
+    <!-- Tab 2: Platform & Security (Admin / RBAC / Audit Only) -->
+    {% if show_platform_tab and platform_info %}
+    <div role="tabpanel" x-show="isPlatform" x-cloak class="space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Envelope Encryption & KEK Rotation Status -->
+        <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+          <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+            <h2 class="sg-heading text-sm font-semibold">Envelope encryption &amp; key versions</h2>
+            {% if platform_info.versions_needing_rewrap > 0 %}
+            <span class="badge badge-soft badge-warning badge-xs font-mono tabular-nums">{{ platform_info.versions_needing_rewrap }} pending re-wrap</span>
+            {% else %}
+            <span class="badge badge-soft badge-success badge-xs" title="All encrypted secret versions use the active master KEK">All synced</span>
+            {% endif %}
+          </div>
+          <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <dt class="text-base-content/70">Envelope cipher</dt>
+              <dd class="font-mono mt-0.5">{{ platform_info.cipher }} (per-version DEK)</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Active master KEK</dt>
+              <dd class="font-mono tabular-nums mt-0.5">kek-v{{ platform_info.active_key_version }}</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Loaded KEK versions</dt>
+              <dd class="flex flex-wrap gap-1 mt-0.5">
+                {% for kv in platform_info.loaded_key_versions %}
+                <span class="badge badge-ghost badge-xs font-mono tabular-nums">kek-v{{ kv }}</span>
+                {% endfor %}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Stored SecretVersions</dt>
+              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.total_versions }} total</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- Runtime Security Policy -->
+        <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+          <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+            <h2 class="sg-heading text-sm font-semibold">Runtime security policy</h2>
+            <span class="badge badge-ghost badge-xs font-mono">{{ platform_info.environment }}</span>
+          </div>
+          <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <dt class="text-base-content/70">Reveal ceiling</dt>
+              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.reveal_timeout_seconds }}s</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Expiry warning window</dt>
+              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.expiry_warning_days }} day(s)</dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Proxy shared secret</dt>
+              <dd class="mt-0.5">
+                {% if platform_info.require_proxy_secret %}
+                <span class="badge badge-soft badge-success badge-xs">Enforced</span>
+                {% else %}
+                <span class="badge badge-soft badge-warning badge-xs">Disabled</span>
+                {% endif %}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-base-content/70">Schema revision</dt>
+              <dd class="font-mono tabular-nums mt-0.5 truncate">{{ platform_info.schema_revision }}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 {% endblock %}

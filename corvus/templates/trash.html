@@ -3,10 +3,11 @@
 {% block title %}Trash{% endblock %}
 
 {% block content %}
-<div class="w-full p-4 lg:p-6 space-y-6">
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
+<!-- Primer PageHeader Band -->
+<header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 pt-5 pb-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="sg-heading text-xl font-semibold">Trash</h1>
+      <h1 class="sg-heading text-2xl font-bold">Trash</h1>
       <p class="text-xs text-base-content/70 mt-0.5">
         Restore or permanently delete removed items.
       </p>
@@ -18,24 +19,26 @@
         class="btn btn-sm btn-error"
         data-dialog-id="modal-confirm-action"
         data-confirm-url="{{ url_for('web.empty_trash_route') }}"
-        data-confirm-title="Empty Trash permanently"
+        data-confirm-title="Empty trash permanently"
         data-confirm-message="Permanently destroy all {{ deleted_nodes|length }} soft-deleted item(s) you have purge permission on, including all encrypted secret versions? This cannot be undone."
-        data-confirm-label="Empty Trash"
+        data-confirm-label="Empty trash"
         data-confirm-style="error"
         x-on:click="openById"
       >
-        {{ icon('trash', 14) }}
-        <span>Empty trash ({{ deleted_nodes|length }})</span>
+        {{ icon('trash', 16) }}
+        <span class="tabular-nums">Empty trash ({{ deleted_nodes|length }})</span>
       </button>
     </div>
     {% endif %}
   </div>
+</header>
 
-  <div class="card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter">
+<div class="w-full p-4 lg:p-6 space-y-5">
+  <section class="rounded-box border border-base-300 bg-base-100 overflow-hidden" x-data="tableFilter">
     {% if deleted_nodes %}
     <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-      <span class="sg-heading text-xs font-semibold">Soft-deleted items ({{ deleted_nodes|length }})</span>
-      <input type="search" aria-label="Filter trash items" placeholder="Filter deleted items…" class="input input-xs font-mono w-56" x-model="query" x-on:input="applyFilter" />
+      <span class="sg-heading text-xs font-semibold tabular-nums">Soft-deleted items ({{ deleted_nodes|length }})</span>
+      <input type="search" aria-label="Filter trash items" placeholder="Filter deleted items…" class="input input-sm font-mono w-56" x-model="query" x-on:input="applyFilter" />
     </div>
     <div class="overflow-x-auto">
       <table class="table table-sm">
@@ -56,12 +59,12 @@
               <span class="badge badge-ghost badge-xs">{{ 'Directory' if n.node_type == 'directory' else 'Secret' }}</span>
             </td>
             <td class="font-mono text-xs">{{ n.deleted_by or '-' }}</td>
-            <td class="font-mono text-xs sg-tabular text-base-content/70">{{ n.deleted_at.strftime('%Y-%m-%d %H:%M:%S UTC') if n.deleted_at else '-' }}</td>
+            <td class="font-mono text-xs tabular-nums text-base-content/70">{{ n.deleted_at|utc_iso }}</td>
             <td class="text-right whitespace-nowrap space-x-1">
               <form method="post" action="{{ url_for('web.restore_node_route', node_id=n.id) }}" class="inline">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
                 <button type="submit" class="btn btn-xs">
-                  {{ icon('rotate-ccw', 13) }}
+                  {{ icon('rotate-ccw', 16) }}
                   <span>Restore</span>
                 </button>
               </form>
@@ -82,20 +85,21 @@
           </tr>
           {% endfor %}
           <tr x-show="hasNoMatches" x-cloak>
-            <td colspan="5" class="text-center py-6 text-xs text-base-content/60">No deleted items match your filter.</td>
+            <td colspan="5" class="text-center py-6 text-xs text-base-content/70">No deleted items match your filter.</td>
           </tr>
         </tbody>
       </table>
     </div>
     {% else %}
-    <div class="p-10 text-center sg-grid-bg">
-      <div class="inline-flex p-3 rounded-lg bg-base-100 border border-base-300 mb-3">
-        {{ icon('trash', 22, 'text-base-content/60') }}
+    <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
+      {{ icon('trash', 24, 'mx-auto text-base-content/70') }}
+      <h2 class="sg-heading text-lg font-bold">Trash is empty</h2>
+      <p class="text-sm text-base-content/70 max-w-md mx-auto">Soft-deleted directories and secrets you have permission to restore will appear here.</p>
+      <div class="pt-1">
+        <a href="{{ url_for('web.index') }}" class="btn btn-primary btn-sm">Return to secrets</a>
       </div>
-      <h2 class="sg-heading text-base font-semibold">Trash is empty</h2>
-      <p class="text-xs text-base-content/70 mt-1">Soft-deleted directories and secrets you have permission to restore will appear here.</p>
     </div>
     {% endif %}
-  </div>
+  </section>
 </div>
 {% endblock %}

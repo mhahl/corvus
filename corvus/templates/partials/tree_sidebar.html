@@ -14,9 +14,9 @@
             data-active="{{ 'true' if is_selected else 'false' }}"
             class="group relative flex items-center gap-1.5 rounded-field px-2 py-1 text-[13px] leading-5 text-base-content/85 hover:bg-base-content/5 hover:text-base-content transition-colors data-[active=true]:bg-base-content/10 data-[active=true]:text-base-content data-[active=true]:font-semibold data-[active=true]:before:content-[''] data-[active=true]:before:absolute data-[active=true]:before:-left-1.5 data-[active=true]:before:top-1/2 data-[active=true]:before:-translate-y-1/2 data-[active=true]:before:w-[3px] data-[active=true]:before:h-[18px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary {% if item.is_traversal_only %}opacity-70{% endif %}"
           >
-            <button type="button" class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/60" x-on:click="toggle" aria-label="Toggle directory">
-              <span x-show="open">{{ icon('chevron-down', 13) }}</span>
-              <span x-show="isClosed" x-cloak>{{ icon('chevron-right', 13) }}</span>
+            <button type="button" class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 text-base-content/70" x-on:click="toggle" aria-label="Toggle directory">
+              <span x-show="open">{{ icon('chevron-down', 16) }}</span>
+              <span x-show="isClosed" x-cloak>{{ icon('chevron-right', 16) }}</span>
             </button>
             <a
               href="{{ url_for('web.node_detail', node_id=node.id) }}"
@@ -27,15 +27,15 @@
               class="flex items-center gap-1.5 flex-1 min-w-0 truncate"
               title="{{ node.full_path }}{% if item.is_traversal_only %} (traversal ancestor){% endif %}"
             >
-              <span x-show="open">{{ icon('folder-open', 15, 'text-primary') }}</span>
-              <span x-show="isClosed" x-cloak>{{ icon('folder', 15, 'text-primary') }}</span>
+              <span x-show="open">{{ icon('folder-open', 16, 'text-primary') }}</span>
+              <span x-show="isClosed" x-cloak>{{ icon('folder', 16, 'text-primary') }}</span>
               <span class="truncate">{{ node.name }}</span>
             </a>
             {% if item.is_traversal_only %}
-              <span class="badge badge-ghost badge-xs shrink-0">path</span>
+              <span class="badge badge-ghost badge-xs shrink-0">Path</span>
             {% else %}
               {% if item.children %}
-              <span class="text-[11px] font-mono sg-tabular text-base-content/50 shrink-0 mr-0.5">{{ item.children|length }}</span>
+              <span class="text-[11px] font-mono tabular-nums text-base-content/70 shrink-0 mr-0.5">{{ item.children|length }}</span>
               {% endif %}
               <div class="flex items-center gap-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 group-data-[active=true]:opacity-100" x-data="dialogOpener">
                 {% if nav_perms and nav_perms.can_create_any_secret %}
@@ -48,7 +48,7 @@
                   data-parent-id="{{ node.id }}"
                   x-on:click="openById"
                 >
-                  {{ icon('plus', 13) }}
+                  {{ icon('plus', 16) }}
                 </button>
                 {% endif %}
                 {% if nav_perms and nav_perms.can_delete_any %}
@@ -63,7 +63,7 @@
                   data-delete-is-dir="true"
                   x-on:click="openById"
                 >
-                  {{ icon('trash', 12) }}
+                  {{ icon('trash', 16) }}
                 </button>
                 {% endif %}
               </div>
@@ -90,15 +90,15 @@
             class="flex items-center gap-1.5 flex-1 min-w-0 truncate"
             title="{{ node.full_path }}"
           >
-            {{ icon('key-round', 14, 'text-accent') }}
+            {{ icon('key-round', 16, 'text-accent') }}
             <span class="truncate">{{ node.name }}</span>
           </a>
           {% if node.secret %}
             {% set row_exp = expiry_info(node.secret) %}
             {% if row_exp.is_expired %}
-              <span class="w-1.5 h-1.5 rounded-full bg-error shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+              <span class="status status-error status-xs shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
             {% elif row_exp.is_expiring_soon %}
-              <span class="w-1.5 h-1.5 rounded-full bg-warning shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+              <span class="status status-warning status-xs shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
             {% endif %}
           {% endif %}
           {% if nav_perms and nav_perms.can_delete_any %}
@@ -114,7 +114,7 @@
               data-delete-is-dir="false"
               x-on:click="openById"
             >
-              {{ icon('trash', 12) }}
+              {{ icon('trash', 16) }}
             </button>
           </div>
           {% endif %}
@@ -128,7 +128,7 @@
 {% if tree %}
   {{ render_tree_nodes(tree, selected_id, 0) }}
 {% else %}
-  <div class="p-4 text-center text-xs text-base-content/60">
+  <div class="p-4 text-center text-xs text-base-content/70">
     No accessible directories or secrets yet.
   </div>
 {% endif %}

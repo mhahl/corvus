@@ -105,7 +105,7 @@ def test_machine_accounts_ui_eso_removal_audit_dedupe_and_token_cache(pg_app):
     assert client.post("/external-access/eso/wizard/provision", data={"_csrf_token": admin_csrf}, headers=admin_headers).status_code == 404
     assert client.post("/external-access/eso/test", data={"_csrf_token": admin_csrf}, headers=admin_headers).status_code == 404
 
-    # 3. YAML-created MachineAccount without token shows "No token (rotate to issue)" badge
+    # 3. YAML-created MachineAccount without token shows "No token" badge with rotate guidance tooltip
     ma_yaml = yaml.safe_dump(
         {
             "apiVersion": "corvus.io/v1alpha1",
@@ -132,7 +132,8 @@ def test_machine_accounts_ui_eso_removal_audit_dedupe_and_token_cache(pg_app):
     assert "Applied 2 CRD resource(s)." in r_yaml.get_data(as_text=True)
     ma_html_after = client.get("/machine-accounts", headers=admin_headers).get_data(as_text=True)
     assert "eso-yaml-sa" in ma_html_after
-    assert "No token (rotate to issue)" in ma_html_after
+    assert ">No token<" in ma_html_after
+    assert "rotate to issue" in ma_html_after
 
     # Look up MA ID and rotate to issue initial token
     with rls_session(sf, ADMIN_CTX) as session:
@@ -147,12 +148,13 @@ def test_machine_accounts_ui_eso_removal_audit_dedupe_and_token_cache(pg_app):
     )
     assert rot1.status_code == 200
     rot1_html = rot1.get_data(as_text=True)
+    assert "mockup-code bg-neutral" in rot1_html
     tok_match = re.search(r"(corvus_ma_[A-Za-z0-9_-]+)", rot1_html)
     assert tok_match is not None
     tok1 = tok_match.group(1)
 
     ma_html_active = client.get("/machine-accounts", headers=admin_headers).get_data(as_text=True)
-    assert "No token (rotate to issue)" not in ma_html_active
+    assert ">No token<" not in ma_html_active
 
     # 4. ESO audit deduplication: two identical fetches within dedupe window create 1 "allow" audit row
     eso_h1 = {"Authorization": f"Bearer {tok1}"}
@@ -537,4 +539,12 @@ spec:
         assert sec.custom_metadata == {"corvus.io/team": "billing", "env": "prod"}
         assert sec.expires_at is not None and sec.expires_at.year == 2030
         assert sv.change_note == "Initial YAML import"
+
+    # 5. Sigaint Design System v3.0 UI conformance checks
+    assert "global-inspect-drawer" in home_html
+    assert "sg-box-bar" in home_html
+    assert "overflow-visible" in home_html
+    err_resp = client.get("/machine-accounts", headers=dev_headers)
+    assert err_resp.status_code == 403
+    assert "HTTP 403" in err_resp.get_data(as_text=True)
 

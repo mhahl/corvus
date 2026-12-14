@@ -1,19 +1,18 @@
 {% extends 'base.html' %}
-{% from 'macros/icons.html' import icon %}
+{% from 'macros/icons.html' import icon, corvus_logo %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="flex-1 flex items-center justify-center p-6 sg-grid-bg">
-  <div class="card card-border bg-base-100 border-base-300 max-w-md w-full sg-accent-top">
-    <div class="card-body gap-3">
-      <div class="flex items-center gap-2">
-        <span class="badge badge-soft badge-error font-mono sg-tabular">{{ code }}</span>
-        <h1 class="sg-heading text-lg font-semibold">{{ title }}</h1>
-      </div>
+  <section class="card card-border bg-base-100 border-base-300 max-w-md w-full sg-accent-top">
+    <div class="card-body items-center text-center gap-3">
+      {{ corvus_logo(40, 'text-base-content') }}
+      <span class="badge badge-soft badge-error font-mono tabular-nums">HTTP {{ code }}</span>
+      <h1 class="sg-heading text-2xl font-bold">{{ title }}</h1>
       <p class="text-sm text-base-content/70">{{ message }}</p>
-      <div class="card-actions justify-end pt-2">
+      <div class="pt-1">
         <a href="{{ url_for('web.index') }}" class="btn btn-sm btn-primary">Return to secrets</a>
       </div>
     </div>
-  </div>
+  </section>
 </div>
 {% endblock %}

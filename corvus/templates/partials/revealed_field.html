@@ -1,5 +1,5 @@
 {% from 'macros/icons.html' import icon %}
-<div class="flex items-start justify-between gap-2 bg-base-200 border border-base-300 rounded-md p-2.5" x-data="copyWidget">
+<div class="flex items-start justify-between gap-2 bg-base-200 border border-base-300 rounded-field p-2.5" x-data="copyWidget">
   <pre
     id="revealed-{{ node_id }}-{{ field_id }}"
     class="font-mono text-xs whitespace-pre-wrap break-all flex-1 text-base-content"
@@ -7,7 +7,7 @@
     data-masked-html="1"
   >{{ value }}</pre>
   <div class="flex items-center gap-1 shrink-0">
-    <span class="badge badge-soft badge-accent badge-xs font-mono sg-tabular">v{{ version }}</span>
+    <span class="badge badge-soft badge-accent badge-xs font-mono tabular-nums">v{{ version }}</span>
     <button
       type="button"
       class="btn btn-ghost btn-xs"
@@ -15,9 +15,10 @@
       data-copy-sensitive="1"
       x-on:click="copyFromTarget"
       title="Copy to clipboard"
+      aria-label="Copy to clipboard"
     >
-      <span x-show="notCopied">{{ icon('copy', 14) }}</span>
-      <span x-show="copied" x-cloak class="text-success">{{ icon('check', 14) }}</span>
+      <span x-show="notCopied">{{ icon('copy', 16) }}</span>
+      <span x-show="copied" x-cloak class="text-success">{{ icon('check', 16) }}</span>
     </button>
   </div>
 </div>

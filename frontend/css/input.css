@@ -1,2 +1,37 @@
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/static/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/static/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/static/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 600;
+  font-display: swap;
+}
+
 @import "tailwindcss";
 @import "./sigaint-daisyui-plugin.css";
+
+.htmx-indicator {
+  display: none;
+}
+.htmx-request > .htmx-indicator,
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+  display: inline-block;
+}
+.htmx-indicator-block {
+  display: none;
+}
+.htmx-request > .htmx-indicator-block,
+.htmx-request.htmx-indicator-block {
+  display: block;
+}

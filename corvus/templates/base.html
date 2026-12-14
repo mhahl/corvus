@@ -17,17 +17,17 @@
 <body class="min-h-screen bg-base-200 text-base-content font-sans antialiased flex flex-col lg:flex-row [&_[x-cloak]]:hidden" x-data="appShell">
 
   <!-- Mobile Top Header (< lg) -->
-  <header class="lg:hidden navbar min-h-12 h-12 px-3 bg-base-100 border-b border-base-300 sticky top-0 z-40">
-    <div class="flex items-center gap-2 flex-1">
+  <header class="lg:hidden navbar min-h-14 px-4 bg-base-100 border-b border-base-300 sticky top-0 z-40">
+    <div class="navbar-start gap-2">
       <button type="button" class="btn btn-ghost btn-sm btn-square" x-on:click="toggleMobile" aria-label="Open navigation">
-        {{ icon('menu', 18) }}
+        {{ icon('menu', 20) }}
       </button>
       <a href="{{ url_for('web.index') }}" class="sg-subbrand">
         {{ corvus_logo(24) }}
         <span class="sg-heading font-semibold text-sm">Corvus</span>
       </a>
     </div>
-    <div class="flex items-center gap-1" x-data="themeControl">
+    <div class="navbar-end gap-1" x-data="themeControl">
       <button type="button" class="btn btn-ghost btn-sm btn-square" data-open-command-palette="1" title="Quick search (Ctrl+K / ⌘K)" aria-label="Open quick search">
         {{ icon('search', 16) }}
       </button>
@@ -46,46 +46,47 @@
     class="fixed inset-0 bg-neutral/60 z-40 lg:hidden"
   ></div>
 
-  <!-- Column 1: Persistent Global Application Side Nav (Collapsible 224px <-> 60px Rail) -->
+  <!-- Column 1: Persistent Global Application Side Nav (Collapsible w-64 <-> w-16 Rail) -->
   <aside
     id="app-sidenav"
     aria-label="Application navigation"
-    class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen shrink-0 bg-base-100 border-r border-base-300 flex flex-col transition-[width,transform] duration-150"
+    class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen shrink-0 bg-base-100 border-r border-base-300 flex flex-col overflow-visible transition-[width,transform] duration-150"
     x-bind:class="navClasses"
   >
     <!-- Brand & Collapse Toggle -->
-    <div class="h-12 px-3 border-b border-base-300 flex items-center justify-between gap-2 shrink-0">
-      <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5 min-w-0" title="Corvus Secrets Management">
-        {{ corvus_logo(26) }}
+    <div class="h-14 px-3 border-b border-base-300 flex items-center justify-between gap-2 shrink-0">
+      <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5 min-w-0" title="Corvus secrets management">
+        {{ corvus_logo(24) }}
         <span x-show="isExpanded" class="sg-heading font-semibold text-base tracking-tight truncate">Corvus</span>
       </a>
       <button
         type="button"
         class="hidden lg:inline-flex btn btn-ghost btn-xs btn-square text-base-content/70"
         x-on:click="toggleCollapse"
-        title="Collapse / expand navigation rail"
+        title="Collapse or expand navigation rail"
         aria-label="Collapse or expand navigation rail"
       >
-        <span x-show="isExpanded">{{ icon('panel-left-close', 15) }}</span>
-        <span x-show="isCollapsed" x-cloak>{{ icon('panel-left-open', 15) }}</span>
+        <span x-show="isExpanded">{{ icon('panel-left-close', 16) }}</span>
+        <span x-show="isCollapsed" x-cloak>{{ icon('panel-left-open', 16) }}</span>
       </button>
       <button type="button" class="lg:hidden btn btn-ghost btn-xs btn-square" x-on:click="closeMobile" aria-label="Close navigation">
-        {{ icon('x', 15) }}
+        {{ icon('x', 16) }}
       </button>
     </div>
 
     <!-- Quick Search Trigger (Cmd+K / Ctrl+K) -->
-    <div class="px-2 pt-2 shrink-0">
+    <div class="px-3 pt-3 shrink-0">
       <button
         type="button"
         data-open-command-palette="1"
-        class="btn btn-sm w-full justify-between font-normal bg-base-200/70 border-base-300 text-base-content/70 hover:text-base-content"
+        class="btn btn-sm w-full justify-between font-normal bg-base-100 border-base-300 text-base-content/70 hover:text-base-content"
         x-bind:class="navLinkClasses"
+        data-tip="Quick search (⌘K)"
         title="Quick search (Ctrl+K / ⌘K)"
         aria-label="Quick search"
       >
         <span class="flex items-center gap-2 min-w-0">
-          {{ icon('search', 14) }}
+          {{ icon('search', 16) }}
           <span x-show="isExpanded" class="text-xs truncate">Search…</span>
         </span>
         <kbd x-show="isExpanded" data-shortcut-kbd class="kbd kbd-xs font-mono">Ctrl+K</kbd>
@@ -93,132 +94,122 @@
     </div>
 
     <!-- Grouped Primer Navigation Menu -->
-    <nav class="flex-1 overflow-y-auto py-2 px-2 space-y-4">
+    <nav class="flex-1 py-3 px-3 space-y-4 overflow-visible" x-bind:class="navContainerClasses">
       <!-- Vault Section -->
-      <div>
-        <div x-show="isExpanded" class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">Vault</div>
-        <ul class="menu menu-sm p-0 gap-0.5 w-full">
-          <li>
-            <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'secrets' %}aria-current="page"{% endif %} title="Secrets">
-              {{ icon('lock', 16) }}
-              <span x-show="isExpanded" class="truncate">Secrets</span>
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('web.expiring_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'expiring' %}aria-current="page"{% endif %} title="Expiring secrets">
-              <span class="relative inline-flex">
-                {{ icon('clock', 16) }}
-                {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
-                <span x-show="isCollapsed" x-cloak class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full {% if nav_perms.expired_count > 0 %}bg-error{% else %}bg-warning{% endif %}"></span>
-                {% endif %}
-              </span>
-              <span x-show="isExpanded" class="truncate flex-1">Expiring</span>
-              {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
-              <span
-                x-show="isExpanded"
-                class="badge badge-xs font-mono sg-tabular {% if nav_perms.expired_count > 0 %}badge-error{% else %}badge-warning{% endif %}"
-                title="{{ nav_perms.expired_count }} expired, {{ nav_perms.expiring_soon_count }} expiring soon"
-              >{{ nav_perms.expiring_alert_count }}</span>
-              {% endif %}
-            </a>
-          </li>
-          {% if nav_perms and nav_perms.can_view_trash %}
-          <li>
-            <a href="{{ url_for('web.trash_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'trash' %}aria-current="page"{% endif %} title="Trash">
-              {{ icon('trash', 16) }}
-              <span x-show="isExpanded" class="truncate">Trash</span>
-            </a>
-          </li>
-          {% endif %}
-        </ul>
-      </div>
+      <ul class="menu menu-sm p-0 gap-0.5 w-full">
+        <li x-show="isExpanded" class="menu-title font-mono text-[11px] uppercase tracking-wider">Vault</li>
+        <li>
+          <a href="{{ url_for('web.index') }}" class="{% if active_nav == 'secrets' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Secrets" {% if active_nav == 'secrets' %}aria-current="page"{% endif %}>
+            {{ icon('lock', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Secrets</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('web.expiring_view') }}" class="relative {% if active_nav == 'expiring' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Expiring secrets" {% if active_nav == 'expiring' %}aria-current="page"{% endif %}>
+            {{ icon('clock', 16) }}
+            {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
+            <span x-show="isCollapsed" x-cloak class="status status-xs {% if nav_perms.expired_count > 0 %}status-error{% else %}status-warning{% endif %} absolute top-1.5 right-1.5"></span>
+            {% endif %}
+            <span x-show="isExpanded" class="truncate flex-1">Expiring</span>
+            {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
+            <span
+              x-show="isExpanded"
+              class="badge badge-soft badge-xs font-mono tabular-nums {% if nav_perms.expired_count > 0 %}badge-error{% else %}badge-warning{% endif %}"
+              title="{{ nav_perms.expired_count }} expired, {{ nav_perms.expiring_soon_count }} expiring soon"
+            >{{ nav_perms.expiring_alert_count }}</span>
+            {% endif %}
+          </a>
+        </li>
+        {% if nav_perms and nav_perms.can_view_trash %}
+        <li>
+          <a href="{{ url_for('web.trash_view') }}" class="{% if active_nav == 'trash' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Trash" {% if active_nav == 'trash' %}aria-current="page"{% endif %}>
+            {{ icon('trash', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Trash</span>
+          </a>
+        </li>
+        {% endif %}
+      </ul>
 
       <!-- Access & Identity Section -->
-      <div>
-        <div x-show="isExpanded" class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">Access</div>
-        <ul class="menu menu-sm p-0 gap-0.5 w-full">
-          <li>
-            <a href="{{ url_for('web.groups_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'groups' %}aria-current="page"{% endif %} title="Groups">
-              {{ icon('users', 16) }}
-              <span x-show="isExpanded" class="truncate">Groups</span>
-            </a>
-          </li>
-          {% if nav_perms and nav_perms.can_view_rbac %}
-          <li>
-            <a href="{{ url_for('web.rbac_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'rbac' %}aria-current="page"{% endif %} title="RBAC">
-              {{ icon('shield-check', 16) }}
-              <span x-show="isExpanded" class="truncate">RBAC</span>
-            </a>
-          </li>
-          {% endif %}
-          {% if nav_perms and nav_perms.can_view_machine_accounts %}
-          <li>
-            <a href="{{ url_for('web.machine_accounts_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'machine_accounts' %}aria-current="page"{% endif %} title="Machine accounts">
-              {{ icon('bot', 16) }}
-              <span x-show="isExpanded" class="truncate">Machine accounts</span>
-            </a>
-          </li>
-          {% endif %}
-        </ul>
-      </div>
+      <ul class="menu menu-sm p-0 gap-0.5 w-full">
+        <li x-show="isExpanded" class="menu-title font-mono text-[11px] uppercase tracking-wider">Access</li>
+        <li>
+          <a href="{{ url_for('web.groups_view') }}" class="{% if active_nav == 'groups' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Groups" {% if active_nav == 'groups' %}aria-current="page"{% endif %}>
+            {{ icon('users', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Groups</span>
+          </a>
+        </li>
+        {% if nav_perms and nav_perms.can_view_rbac %}
+        <li>
+          <a href="{{ url_for('web.rbac_view') }}" class="{% if active_nav == 'rbac' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="RBAC" {% if active_nav == 'rbac' %}aria-current="page"{% endif %}>
+            {{ icon('shield-check', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">RBAC</span>
+          </a>
+        </li>
+        {% endif %}
+        {% if nav_perms and nav_perms.can_view_machine_accounts %}
+        <li>
+          <a href="{{ url_for('web.machine_accounts_view') }}" class="{% if active_nav == 'machine_accounts' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Machine accounts" {% if active_nav == 'machine_accounts' %}aria-current="page"{% endif %}>
+            {{ icon('bot', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Machine accounts</span>
+          </a>
+        </li>
+        {% endif %}
+      </ul>
 
       <!-- Platform Section -->
-      <div>
-        <div x-show="isExpanded" class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">Platform</div>
-        <ul class="menu menu-sm p-0 gap-0.5 w-full">
-          <li>
-            <a href="{{ url_for('web.secret_types_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'secret_types' %}aria-current="page"{% endif %} title="Secret types">
-              {{ icon('layers', 16) }}
-              <span x-show="isExpanded" class="truncate">Secret types</span>
-            </a>
-          </li>
-          {% if nav_perms and nav_perms.can_view_audit %}
-          <li>
-            <a href="{{ url_for('web.audit_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'audit' %}aria-current="page"{% endif %} title="Audit logs">
-              {{ icon('scroll-text', 16) }}
-              <span x-show="isExpanded" class="truncate">Audit logs</span>
-            </a>
-          </li>
-          {% endif %}
-        </ul>
-      </div>
+      <ul class="menu menu-sm p-0 gap-0.5 w-full">
+        <li x-show="isExpanded" class="menu-title font-mono text-[11px] uppercase tracking-wider">Platform</li>
+        <li>
+          <a href="{{ url_for('web.secret_types_view') }}" class="{% if active_nav == 'secret_types' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Secret types" {% if active_nav == 'secret_types' %}aria-current="page"{% endif %}>
+            {{ icon('layers', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Secret types</span>
+          </a>
+        </li>
+        {% if nav_perms and nav_perms.can_view_audit %}
+        <li>
+          <a href="{{ url_for('web.audit_view') }}" class="{% if active_nav == 'audit' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Audit logs" {% if active_nav == 'audit' %}aria-current="page"{% endif %}>
+            {{ icon('scroll-text', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Audit logs</span>
+          </a>
+        </li>
+        {% endif %}
+      </ul>
 
       <!-- Account Section -->
-      <div>
-        <div x-show="isExpanded" class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">Account</div>
-        <ul class="menu menu-sm p-0 gap-0.5 w-full">
-          <li>
-            <a href="{{ url_for('web.profile_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'profile' %}aria-current="page"{% endif %} title="Profile">
-              {{ icon('user', 16) }}
-              <span x-show="isExpanded" class="truncate">Profile</span>
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('web.settings_view') }}" class="flex items-center gap-2.5" x-bind:class="navLinkClasses" {% if active_nav == 'settings' %}aria-current="page"{% endif %} title="Settings">
-              {{ icon('settings', 16) }}
-              <span x-show="isExpanded" class="truncate">Settings</span>
-            </a>
-          </li>
-        </ul>
-      </div>
+      <ul class="menu menu-sm p-0 gap-0.5 w-full">
+        <li x-show="isExpanded" class="menu-title font-mono text-[11px] uppercase tracking-wider">Account</li>
+        <li>
+          <a href="{{ url_for('web.profile_view') }}" class="{% if active_nav == 'profile' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Profile" {% if active_nav == 'profile' %}aria-current="page"{% endif %}>
+            {{ icon('user', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Profile</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('web.settings_view') }}" class="{% if active_nav == 'settings' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Settings" {% if active_nav == 'settings' %}aria-current="page"{% endif %}>
+            {{ icon('settings', 16) }}
+            <span x-show="isExpanded" class="flex-1 truncate">Settings</span>
+          </a>
+        </li>
+      </ul>
     </nav>
 
     <!-- Bottom User & Theme Footer -->
-    <div class="p-2.5 border-t border-base-300 flex items-center justify-between gap-2 shrink-0" x-data="themeControl">
+    <div class="p-3 border-t border-base-300 flex items-center justify-between gap-2 shrink-0" x-data="themeControl">
       {% if ctx %}
       <a href="{{ url_for('web.profile_view') }}" class="flex items-center gap-2 min-w-0 flex-1 hover:text-primary" title="{{ ctx.subject_id }}">
-        <span class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-base-200 border border-base-300 shrink-0">
-          {{ icon('user', 14, 'text-base-content/80') }}
+        <span class="inline-flex items-center justify-center w-7 h-7 rounded-field bg-base-200 border border-base-300 shrink-0">
+          {{ icon('user', 16, 'text-base-content/70') }}
         </span>
         <div x-show="isExpanded" class="min-w-0">
           <div class="text-xs font-medium truncate">{{ ctx.display_name or ctx.subject_id }}</div>
-          <div class="text-[11px] font-mono text-base-content/60 truncate">{{ ctx.groups|join(', ') if ctx.groups else 'OIDC' }}</div>
+          <div class="text-[11px] font-mono text-base-content/70 truncate">{{ ctx.groups|join(', ') if ctx.groups else 'OIDC' }}</div>
         </div>
       </a>
       {% endif %}
-      <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" title="Toggle light/dark theme" aria-label="Toggle light or dark theme" x-on:click="toggleLightDark">
-        <span x-show="isDark">{{ icon('sun', 15) }}</span>
-        <span x-show="isLight" x-cloak>{{ icon('moon', 15) }}</span>
+      <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" title="Toggle light or dark theme" aria-label="Toggle light or dark theme" x-on:click="toggleLightDark">
+        <span x-show="isDark">{{ icon('sun', 16) }}</span>
+        <span x-show="isLight" x-cloak>{{ icon('moon', 16) }}</span>
       </button>
     </div>
   </aside>
@@ -229,13 +220,37 @@
   <!-- Column 3: Main Workspace -->
   <main class="flex-1 min-w-0 w-full flex flex-col min-h-screen">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-      <div class="px-4 lg:px-6 pt-3 space-y-2 w-full">
-        {% for category, message in messages %}
-        <div role="alert" x-data="dismissibleBanner" x-show="visible" class="alert alert-soft {% if category == 'error' %}alert-error{% elif category == 'warning' %}alert-warning{% else %}alert-success{% endif %} py-2 text-xs flex items-center justify-between gap-2">
-          <span>{{ message }}</span>
+      {% set ns = namespace(top_banner=none, toasts=[]) %}
+      {% for category, message in messages %}
+        {% if category == 'error' %}
+          {% set ns.top_banner = ('error', message) %}
+        {% elif category == 'warning' %}
+          {% if ns.top_banner is none or ns.top_banner[0] != 'error' %}
+            {% set ns.top_banner = ('warning', message) %}
+          {% endif %}
+        {% else %}
+          {% set ns.toasts = ns.toasts + [message] %}
+        {% endif %}
+      {% endfor %}
+
+      {% if ns.top_banner %}
+      <div class="px-4 lg:px-6 pt-3 w-full">
+        <div role="alert" x-data="dismissibleBanner" x-show="visible" class="alert alert-soft {% if ns.top_banner[0] == 'error' %}alert-error{% else %}alert-warning{% endif %} py-2 text-xs flex items-center justify-between gap-2">
+          <span>{{ ns.top_banner[1] }}</span>
           <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" x-on:click="dismiss" title="Dismiss" aria-label="Dismiss notification">
-            {{ icon('x', 13) }}
+            {{ icon('x', 16) }}
+          </button>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if ns.toasts %}
+      <div class="toast toast-end toast-bottom z-50 gap-2">
+        {% for toast_msg in ns.toasts %}
+        <div role="status" x-data="dismissibleBanner" data-auto-dismiss-ms="5000" x-show="visible" class="alert alert-soft alert-success border border-base-300 py-2 px-4 text-xs shadow-lg flex items-center justify-between gap-2">
+          <span>{{ toast_msg }}</span>
+          <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" x-on:click="dismiss" title="Dismiss" aria-label="Dismiss notification">
+            {{ icon('x', 16) }}
           </button>
         </div>
         {% endfor %}
@@ -249,10 +264,10 @@
   </main>
 
   <!-- Global Quick Search / Command Palette Modal (Cmd+K / Ctrl+K) -->
-  <dialog id="modal-command-palette" class="modal items-start pt-16" x-data="commandPalette">
+  <dialog id="modal-command-palette" class="modal modal-top sm:modal-middle" x-data="commandPalette">
     <div class="modal-box bg-base-100 border border-base-300 max-w-xl p-0 overflow-hidden shadow-lg">
-      <div class="px-3 py-2.5 border-b border-base-300 flex items-center gap-2">
-        {{ icon('search', 16, 'text-base-content/50') }}
+      <div class="px-4 py-3 border-b border-base-300 flex items-center gap-2">
+        {{ icon('search', 16, 'text-base-content/70') }}
         <input
           type="search"
           x-ref="input"
@@ -262,16 +277,20 @@
           placeholder="Jump to secret, path, label (env=prod), group, role, machine account, or page…"
           aria-label="Global quick search"
           autocomplete="off"
-          class="grow bg-transparent text-sm outline-none font-mono"
+          class="input input-sm input-ghost w-full px-0 focus:outline-none font-mono"
         />
         <kbd class="kbd kbd-xs font-mono">Esc</kbd>
       </div>
       <div class="max-h-96 overflow-y-auto p-2 space-y-1">
-        <div x-show="isLoading" x-cloak class="px-3 py-6 text-center text-xs text-base-content/60">Searching…</div>
-        <div x-show="showEmptyHint" class="px-3 py-6 text-center text-xs text-base-content/60">
+        <div x-show="isLoading" x-cloak class="p-2 space-y-1.5" aria-busy="true" aria-label="Loading search results">
+          <div class="skeleton h-9 w-full"></div>
+          <div class="skeleton h-9 w-full"></div>
+          <div class="skeleton h-9 w-full"></div>
+        </div>
+        <div x-show="showEmptyHint" class="px-3 py-6 text-center text-xs text-base-content/70">
           Type to search secrets, labels, directories, groups, roles, machine accounts, secret types, and pages.
         </div>
-        <div x-show="showNoResults" x-cloak class="px-3 py-6 text-center text-xs text-base-content/60">
+        <div x-show="showNoResults" x-cloak class="px-3 py-6 text-center text-xs text-base-content/70">
           No accessible items matched your search.
         </div>
         <template x-for="item in items" x-bind:key="item.key">
@@ -285,13 +304,13 @@
           >
             <div class="min-w-0 flex-1">
               <div class="font-mono font-medium truncate" x-text="item.title"></div>
-              <div class="text-[11px] text-base-content/60 font-mono truncate" x-text="item.subtitle"></div>
+              <div class="text-[11px] text-base-content/70 font-mono truncate" x-text="item.subtitle"></div>
             </div>
             <span class="badge badge-ghost badge-xs shrink-0" x-text="item.kind"></span>
           </a>
         </template>
       </div>
-      <div class="px-3 py-1.5 border-t border-base-300 bg-base-200/50 flex items-center justify-between text-[11px] text-base-content/60">
+      <div class="sg-box-bar px-4 py-2 border-t border-base-300 flex items-center justify-between text-[11px] text-base-content/70">
         <span>Scoped to your permissions</span>
         <span class="font-mono">↑↓ navigate · ↵ open</span>
       </div>
@@ -303,21 +322,23 @@
 
   <!-- Global Shared Confirmation Modal (RBAC, Groups, Secret Types, Machine Accounts, Trash) -->
   <dialog id="modal-confirm-action" class="modal" x-data="dialogOpener">
-    <div class="modal-box bg-base-100 border border-base-300 max-w-md">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="sg-heading text-base font-semibold" data-confirm-title-label>Confirm action</h3>
-        <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
-          {{ icon('x', 15) }}
-        </button>
-      </div>
-      <p class="text-xs text-base-content/75 mt-2" data-confirm-message-label></p>
-      <form method="post" action="#" class="mt-4">
+    <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+      <form method="post" action="#">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <input type="hidden" name="redirect_node_id" value="" />
         <input type="hidden" name="redirect_to" value="" />
-        <div class="modal-action">
+        <div class="p-5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="sg-heading text-base font-semibold" data-confirm-title-label>Confirm action</h3>
+            <button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="closeDialog" title="Close" aria-label="Close modal">
+              {{ icon('x', 16) }}
+            </button>
+          </div>
+          <p class="text-xs text-base-content/70" data-confirm-message-label></p>
+        </div>
+        <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
           <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-          <button type="submit" class="btn btn-sm btn-error" data-confirm-submit-btn>Confirm</button>
+          <button type="submit" class="btn btn-sm btn-error" data-confirm-submit-btn>Continue</button>
         </div>
       </form>
     </div>
@@ -325,5 +346,28 @@
       <button type="submit">close</button>
     </form>
   </dialog>
+
+  <!-- Global Non-Blocking Inspection Drawer (Version Inspect/Diff & Read-Only YAML) -->
+  <div class="drawer drawer-end">
+    <input id="global-inspect-drawer" type="checkbox" class="drawer-toggle" />
+    <div class="drawer-side z-50">
+      <label for="global-inspect-drawer" aria-label="Close inspector" class="drawer-overlay"></label>
+      <div class="w-full max-w-2xl min-h-full bg-base-100 border-l border-base-300 flex flex-col">
+        <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-base-300">
+          <div class="flex items-center gap-2 min-w-0">
+            <h2 class="sg-heading text-base font-bold font-mono truncate" data-inspect-drawer-title>Inspector</h2>
+            <span class="badge badge-soft badge-ghost badge-xs font-mono hidden" data-inspect-drawer-badge></span>
+          </div>
+          <label for="global-inspect-drawer" class="btn btn-ghost btn-xs btn-square" aria-label="Close inspector">
+            {{ icon('x', 16) }}
+          </label>
+        </div>
+        <div id="inspect-drawer-body" class="p-5 flex-1 overflow-y-auto space-y-4"></div>
+        <div class="sg-box-bar px-5 py-3 border-t border-base-300 flex justify-end gap-2">
+          <label for="global-inspect-drawer" class="btn btn-sm">Close</label>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

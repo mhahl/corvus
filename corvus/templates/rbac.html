@@ -3,234 +3,272 @@
 {% block title %}RBAC{% endblock %}
 
 {% block content %}
-<div class="w-full p-4 lg:p-6 space-y-6" x-data="viewMode">
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-base-300">
-    <div>
-      <h1 class="sg-heading text-xl font-semibold">Roles &amp; permissions</h1>
-      <p class="text-xs text-base-content/70 mt-0.5">
-        Manage roles and directory-scoped access bindings.
-      </p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100" aria-label="View mode">
-        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass" x-bind:aria-selected="guiSelected">
-          {{ icon('layout-grid', 13) }}
-          <span>GUI</span>
-        </button>
-        <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showYaml" x-bind:class="yamlTabClass" x-bind:aria-selected="yamlSelected">
-          {{ icon('code-2', 13) }}
-          <span>YAML</span>
-        </button>
+<div x-data="viewMode">
+  <!-- Primer PageHeader Band -->
+  <header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 pt-5 pb-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="sg-heading text-2xl font-bold">Roles &amp; permissions</h1>
+        <p class="text-xs text-base-content/70 mt-0.5">
+          Manage roles and directory-scoped access bindings.
+        </p>
       </div>
-      {% if can_create_role or can_create_binding %}
-      <div class="flex items-center gap-2" x-data="dialogOpener">
-        {% if can_create_role %}
-        <button type="button" class="btn btn-sm" data-dialog-id="modal-new-role" x-on:click="openById">
-          {{ icon('plus', 14) }}
-          <span>New role</span>
-        </button>
-        {% endif %}
-        {% if can_create_binding %}
-        <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-binding" x-on:click="openById">
-          {{ icon('shield-check', 14) }}
-          <span>New binding</span>
-        </button>
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
-  </div>
-
-  <!-- GUI View (Side-by-Side 6/6 on 2xl+, Stacked Below) -->
-  <div role="tabpanel" x-show="isGui" class="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
-    <!-- Roles & ClusterRoles -->
-    <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter" data-initial-query="{{ initial_filter|default('') }}">
-      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">Roles ({{ roles|length }})</h2>
-        <input type="search" aria-label="Filter roles" placeholder="Filter roles…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
-      </div>
-      <div class="overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Kind</th>
-              <th>Rules</th>
-              <th>Source</th>
-              <th class="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for role in roles %}
-            <tr x-data="dialogOpener" data-filter-row="{{ role.name }} {{ role.scope }} {{ role.description }}">
-              <td class="font-mono text-xs font-medium">
-                <div>{{ role.name }}</div>
-                {% if role.description %}
-                <div class="font-sans text-base-content/60 font-normal mt-0.5">{{ role.description }}</div>
-                {% endif %}
-              </td>
-              <td>
-                <span class="badge badge-soft {% if role.scope == 'cluster' %}badge-primary{% else %}badge-accent{% endif %} badge-xs">
-                  {% if role.scope == 'cluster' %}ClusterRole{% else %}Role{% endif %}
-                </span>
-              </td>
-              <td class="text-xs space-y-1">
-                {% for rule in role.rules %}
-                <div class="font-mono">
-                  <span class="text-base-content/70">{{ rule.resources|join(', ') }}</span>
-                  <span class="text-base-content/40">→</span>
-                  <span>{{ rule.verbs|join(', ') }}</span>
-                </div>
-                {% endfor %}
-              </td>
-              <td>
-                {% if role.is_builtin %}
-                <span class="badge badge-ghost badge-xs">Built-in</span>
-                {% else %}
-                <span class="badge badge-soft badge-info badge-xs">Custom</span>
-                {% endif %}
-              </td>
-              <td class="text-right whitespace-nowrap space-x-1">
-                <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-role-{{ role.id }}" x-on:click="openById">YAML</button>
-                {% if can_update_role and not role.is_builtin %}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  data-dialog-id="modal-edit-role"
-                  data-edit-role="{{ roles_json_map[role.id|string] }}"
-                  x-on:click="openById"
-                >Edit</button>
-                {% endif %}
-                {% if can_delete_role and not role.is_builtin %}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs text-error"
-                  data-dialog-id="modal-confirm-action"
-                  data-confirm-url="{{ url_for('web.delete_role_route', role_id=role.id) }}"
-                  data-confirm-title="Delete role"
-                  data-confirm-message="Permanently delete custom role '{{ role.name }}'? Any RoleBindings referencing it must be removed first."
-                  data-confirm-label="Delete role"
-                  data-confirm-style="error"
-                  x-on:click="openById"
-                >Delete</button>
-                {% endif %}
-                <dialog id="yaml-role-{{ role.id }}" class="modal text-left">
-                  {% set modal_title = role.name ~ ' (CRD YAML)' %}
-                  {% set yaml_editor_id = 'yaml-role-editor-' ~ role.id %}
-                  {% set yaml_content = role_yamls[role.id|string] %}
-                  {% set yaml_filename = role.name ~ '-role.yaml' %}
-                  {% set yaml_return_url = url_for('web.rbac_view') %}
-                  {% set yaml_editable = can_update_role and not role.is_builtin %}
-                  {% include 'partials/yaml_modal_editor.html' %}
-                </dialog>
-              </td>
-            </tr>
-            {% endfor %}
-            <tr x-show="hasNoMatches" x-cloak>
-              <td colspan="5" class="text-center py-6 text-xs text-base-content/60">No roles match your filter.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- RoleBindings & ClusterRoleBindings -->
-    <section class="2xl:col-span-6 card card-border bg-base-100 border-base-300 overflow-hidden" x-data="tableFilter" data-initial-query="{{ initial_filter|default('') }}">
-      <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="sg-heading text-sm font-semibold">Role bindings ({{ bindings|length }})</h2>
-        <input type="search" aria-label="Filter role bindings" placeholder="Filter bindings…" class="input input-xs font-mono w-44" x-model="query" x-on:input="applyFilter" />
-      </div>
-      {% if bindings %}
-      <div class="overflow-x-auto">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              <th>Binding</th>
-              <th>Scope</th>
-              <th>Role</th>
-              <th>Subjects</th>
-              <th class="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for b in bindings %}
-            <tr x-data="dialogOpener" data-filter-row="{{ b.name }} {{ b.role.name }} {{ b.scope_node.full_path if b.scope_node else 'cluster-wide' }} {% for s in b.subjects %}{{ s.kind }}:{{ s.name }} {% endfor %}">
-              <td class="font-mono text-xs font-medium">{{ b.name }}</td>
-              <td>
-                {% if b.scope_node %}
-                <a href="{{ url_for('web.node_detail', node_id=b.scope_node.id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ b.scope_node.full_path }}</a>
-                {% else %}
-                <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
-                {% endif %}
-              </td>
-              <td class="font-mono text-xs">{{ b.role.name }}</td>
-              <td class="text-xs">
-                {% for s in b.subjects %}
-                <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
-                {% endfor %}
-              </td>
-              <td class="text-right whitespace-nowrap space-x-1">
-                <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-rb-{{ b.id }}" x-on:click="openById">YAML</button>
-                {% if can_update_binding %}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  data-dialog-id="modal-edit-binding"
-                  data-edit-binding="{{ bindings_json_map[b.id|string] }}"
-                  x-on:click="openById"
-                >Edit</button>
-                {% endif %}
-                {% if can_delete_binding %}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs text-error"
-                  data-dialog-id="modal-confirm-action"
-                  data-confirm-url="{{ url_for('web.delete_binding_route', binding_id=b.id) }}"
-                  data-confirm-title="Delete RoleBinding"
-                  data-confirm-message="Delete RoleBinding '{{ b.name }}'? Assigned subjects will immediately lose the permissions granted by this binding."
-                  data-confirm-label="Delete binding"
-                  data-confirm-style="error"
-                  x-on:click="openById"
-                >Delete</button>
-                {% endif %}
-                <dialog id="yaml-rb-{{ b.id }}" class="modal text-left">
-                  {% set modal_title = b.name ~ ' (CRD YAML)' %}
-                  {% set yaml_editor_id = 'yaml-rb-editor-' ~ b.id %}
-                  {% set yaml_content = binding_yamls[b.id|string] %}
-                  {% set yaml_filename = b.name ~ '-binding.yaml' %}
-                  {% set yaml_return_url = url_for('web.rbac_view') %}
-                  {% set yaml_editable = can_update_binding %}
-                  {% include 'partials/yaml_modal_editor.html' %}
-                </dialog>
-              </td>
-            </tr>
-            {% endfor %}
-            <tr x-show="hasNoMatches" x-cloak>
-              <td colspan="5" class="text-center py-6 text-xs text-base-content/60">No role bindings match your filter.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="p-10 text-center sg-grid-bg">
-        <div class="inline-flex p-2.5 rounded-lg bg-base-100 border border-base-300 mb-2">
-          {{ icon('shield-check', 20, 'text-base-content/60') }}
+      <div class="flex flex-wrap items-center gap-2">
+        <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100" aria-label="View mode">
+          <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass" x-bind:aria-selected="guiSelected">
+            {{ icon('layout-grid', 16) }}
+            <span>GUI</span>
+          </button>
+          <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showYaml" x-bind:class="yamlTabClass" x-bind:aria-selected="yamlSelected">
+            {{ icon('code-2', 16) }}
+            <span>YAML</span>
+          </button>
         </div>
-        <h3 class="sg-heading text-sm font-semibold">No visible RoleBindings</h3>
-        <p class="text-xs text-base-content/70 mt-1">Bind a role to an OIDC group, user, or machine account to grant vault access.</p>
+        {% if can_create_role or can_create_binding %}
+        <div class="flex items-center gap-2" x-data="dialogOpener">
+          {% if can_create_role %}
+          <button type="button" class="btn btn-sm" data-dialog-id="modal-new-role" x-on:click="openById">
+            {{ icon('plus', 16) }}
+            <span>New role</span>
+          </button>
+          {% endif %}
+          {% if can_create_binding %}
+          <button type="button" class="btn btn-sm btn-primary" data-dialog-id="modal-new-binding" x-on:click="openById">
+            {{ icon('shield-check', 16) }}
+            <span>New binding</span>
+          </button>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
-      {% endif %}
-    </section>
-  </div>
+    </div>
+  </header>
 
-  <!-- CRD YAML View -->
-  <div role="tabpanel" x-show="isYaml" x-cloak>
-    {% set yaml_editor_id = 'rbac-yaml-editor' %}
-    {% set yaml_content = rbac_all_yaml %}
-    {% set yaml_filename = 'corvus-rbac.yaml' %}
-    {% set yaml_return_url = url_for('web.rbac_view') ~ '#yaml' %}
-    {% set yaml_editable = yaml_editable %}
-    {% include 'partials/crd_yaml_panel.html' %}
+  <div class="w-full p-4 lg:p-6 space-y-5">
+    <!-- GUI View (Side-by-Side 6/6 on 2xl+, Stacked Below) -->
+    <div role="tabpanel" x-show="isGui" class="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
+      <!-- Roles & ClusterRoles -->
+      <section class="2xl:col-span-6 rounded-box border border-base-300 bg-base-100 overflow-hidden" x-data="tableFilter" data-initial-query="{{ initial_filter|default('') }}">
+        <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="sg-heading text-sm font-semibold tabular-nums">Roles ({{ roles|length }})</h2>
+          <input type="search" aria-label="Filter roles" placeholder="Filter roles…" class="input input-sm font-mono w-48" x-model="query" x-on:input="applyFilter" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Kind</th>
+                <th>Rules</th>
+                <th>Source</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for role in roles %}
+              {% set role_yaml_editable = can_update_role and not role.is_builtin %}
+              <tr x-data="dialogOpener" data-filter-row="{{ role.name }} {{ role.scope }} {{ role.description }}">
+                <td class="font-mono text-xs font-medium">
+                  <div>{{ role.name }}</div>
+                  {% if role.description %}
+                  <div class="font-sans text-base-content/70 font-normal mt-0.5">{{ role.description }}</div>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge badge-soft {% if role.scope == 'cluster' %}badge-primary{% else %}badge-accent{% endif %} badge-xs">
+                    {% if role.scope == 'cluster' %}ClusterRole{% else %}Role{% endif %}
+                  </span>
+                </td>
+                <td class="text-xs space-y-1">
+                  {% for rule in role.rules %}
+                  <div class="font-mono">
+                    <span class="text-base-content/70">{{ rule.resources|join(', ') }}</span>
+                    <span class="text-base-content/40">→</span>
+                    <span>{{ rule.verbs|join(', ') }}</span>
+                  </div>
+                  {% endfor %}
+                </td>
+                <td>
+                  {% if role.is_builtin %}
+                  <span class="badge badge-ghost badge-xs">Built-in</span>
+                  {% else %}
+                  <span class="badge badge-soft badge-info badge-xs">Custom</span>
+                  {% endif %}
+                </td>
+                <td class="text-right whitespace-nowrap space-x-1">
+                  {% if role_yaml_editable %}
+                  <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-role-{{ role.id }}" x-on:click="openById">YAML</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-dialog-id="modal-edit-role"
+                    data-edit-role="{{ roles_json_map[role.id|string] }}"
+                    x-on:click="openById"
+                  >Edit</button>
+                  {% else %}
+                  <pre id="ro-yaml-role-{{ role.id }}" class="hidden">{{ role_yamls[role.id|string] }}</pre>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-drawer-yaml-src="ro-yaml-role-{{ role.id }}"
+                    data-drawer-title="{{ role.name }}"
+                    data-drawer-badge="Read-only YAML"
+                    data-drawer-filename="{{ role.name }}-role.yaml"
+                    x-on:click="openInspectDrawer"
+                  >YAML</button>
+                  {% endif %}
+                  {% if can_delete_role and not role.is_builtin %}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-error"
+                    data-dialog-id="modal-confirm-action"
+                    data-confirm-url="{{ url_for('web.delete_role_route', role_id=role.id) }}"
+                    data-confirm-title="Delete role"
+                    data-confirm-message="Permanently delete custom role '{{ role.name }}'? Any RoleBindings referencing it must be removed first."
+                    data-confirm-label="Delete role"
+                    data-confirm-style="error"
+                    x-on:click="openById"
+                  >Delete</button>
+                  {% endif %}
+                  {% if role_yaml_editable %}
+                  <dialog id="yaml-role-{{ role.id }}" class="modal text-left">
+                    {% set modal_title = role.name ~ ' (CRD YAML)' %}
+                    {% set yaml_editor_id = 'yaml-role-editor-' ~ role.id %}
+                    {% set yaml_content = role_yamls[role.id|string] %}
+                    {% set yaml_filename = role.name ~ '-role.yaml' %}
+                    {% set yaml_return_url = url_for('web.rbac_view') %}
+                    {% set yaml_editable = true %}
+                    {% include 'partials/yaml_modal_editor.html' %}
+                  </dialog>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              <tr x-show="hasNoMatches" x-cloak>
+                <td colspan="5" class="text-center py-6 text-xs text-base-content/70">No roles match your filter.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- RoleBindings & ClusterRoleBindings -->
+      <section class="2xl:col-span-6 rounded-box border border-base-300 bg-base-100 overflow-hidden" x-data="tableFilter" data-initial-query="{{ initial_filter|default('') }}">
+        <div class="sg-table-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="sg-heading text-sm font-semibold tabular-nums">Role bindings ({{ bindings|length }})</h2>
+          <input type="search" aria-label="Filter role bindings" placeholder="Filter bindings…" class="input input-sm font-mono w-48" x-model="query" x-on:input="applyFilter" />
+        </div>
+        {% if bindings %}
+        <div class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Binding</th>
+                <th>Scope</th>
+                <th>Role</th>
+                <th>Subjects</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for b in bindings %}
+              <tr x-data="dialogOpener" data-filter-row="{{ b.name }} {{ b.role.name }} {{ b.scope_node.full_path if b.scope_node else 'cluster-wide' }} {% for s in b.subjects %}{{ s.kind }}:{{ s.name }} {% endfor %}">
+                <td class="font-mono text-xs font-medium">{{ b.name }}</td>
+                <td>
+                  {% if b.scope_node %}
+                  <a href="{{ url_for('web.node_detail', node_id=b.scope_node.id) }}" class="badge badge-ghost badge-xs font-mono hover:underline">{{ b.scope_node.full_path }}</a>
+                  {% else %}
+                  <span class="badge badge-soft badge-warning badge-xs">Cluster-wide</span>
+                  {% endif %}
+                </td>
+                <td class="font-mono text-xs">{{ b.role.name }}</td>
+                <td class="text-xs">
+                  {% for s in b.subjects %}
+                  <span class="badge badge-ghost badge-xs font-mono mr-1">{{ s.kind }}:{{ s.name }}</span>
+                  {% endfor %}
+                </td>
+                <td class="text-right whitespace-nowrap space-x-1">
+                  {% if can_update_binding %}
+                  <button type="button" class="btn btn-ghost btn-xs" data-dialog-id="yaml-rb-{{ b.id }}" x-on:click="openById">YAML</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-dialog-id="modal-edit-binding"
+                    data-edit-binding="{{ bindings_json_map[b.id|string] }}"
+                    x-on:click="openById"
+                  >Edit</button>
+                  {% else %}
+                  <pre id="ro-yaml-rb-{{ b.id }}" class="hidden">{{ binding_yamls[b.id|string] }}</pre>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-drawer-yaml-src="ro-yaml-rb-{{ b.id }}"
+                    data-drawer-title="{{ b.name }}"
+                    data-drawer-badge="Read-only YAML"
+                    data-drawer-filename="{{ b.name }}-binding.yaml"
+                    x-on:click="openInspectDrawer"
+                  >YAML</button>
+                  {% endif %}
+                  {% if can_delete_binding %}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-error"
+                    data-dialog-id="modal-confirm-action"
+                    data-confirm-url="{{ url_for('web.delete_binding_route', binding_id=b.id) }}"
+                    data-confirm-title="Delete RoleBinding"
+                    data-confirm-message="Delete RoleBinding '{{ b.name }}'? Assigned subjects will immediately lose the permissions granted by this binding."
+                    data-confirm-label="Delete binding"
+                    data-confirm-style="error"
+                    x-on:click="openById"
+                  >Delete</button>
+                  {% endif %}
+                  {% if can_update_binding %}
+                  <dialog id="yaml-rb-{{ b.id }}" class="modal text-left">
+                    {% set modal_title = b.name ~ ' (CRD YAML)' %}
+                    {% set yaml_editor_id = 'yaml-rb-editor-' ~ b.id %}
+                    {% set yaml_content = binding_yamls[b.id|string] %}
+                    {% set yaml_filename = b.name ~ '-binding.yaml' %}
+                    {% set yaml_return_url = url_for('web.rbac_view') %}
+                    {% set yaml_editable = true %}
+                    {% include 'partials/yaml_modal_editor.html' %}
+                  </dialog>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              <tr x-show="hasNoMatches" x-cloak>
+                <td colspan="5" class="text-center py-6 text-xs text-base-content/70">No role bindings match your filter.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
+          {{ icon('shield-check', 24, 'mx-auto text-base-content/70') }}
+          <h3 class="sg-heading text-lg font-bold">No visible RoleBindings</h3>
+          <p class="text-sm text-base-content/70 max-w-md mx-auto">Bind a role to an OIDC group, user, or machine account to grant vault access.</p>
+          {% if can_create_binding %}
+          <div class="pt-1" x-data="dialogOpener">
+            <button type="button" class="btn btn-sm" data-dialog-id="modal-new-binding" x-on:click="openById">
+              {{ icon('shield-check', 16) }}
+              <span>New binding</span>
+            </button>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+      </section>
+    </div>
+
+    <!-- CRD YAML View -->
+    <div role="tabpanel" x-show="isYaml" x-cloak>
+      {% set yaml_editor_id = 'rbac-yaml-editor' %}
+      {% set yaml_content = rbac_all_yaml %}
+      {% set yaml_filename = 'corvus-rbac.yaml' %}
+      {% set yaml_return_url = url_for('web.rbac_view') ~ '#yaml' %}
+      {% set yaml_editable = yaml_editable %}
+      {% include 'partials/crd_yaml_panel.html' %}
+    </div>
   </div>
 </div>
 

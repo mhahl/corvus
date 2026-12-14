@@ -149,6 +149,7 @@ function isSwappableErrorTarget(target) {
     target.id === "secret-yaml-feedback" ||
     target.id === "secret-edit-fields" ||
     target.id === "version-inspect-pane" ||
+    target.id === "inspect-drawer-body" ||
     (target.id && target.id.indexOf("field-val-") === 0)
   ) {
     return true;
@@ -324,7 +325,10 @@ export function initGlobalDomAndHtmxListeners() {
     }
     if (
       target &&
-      (target === document.body || target.id === "secret-yaml-slot" || target.id === "detail-pane") &&
+      (target === document.body ||
+        target.id === "secret-yaml-slot" ||
+        target.id === "detail-pane" ||
+        target.id === "inspect-drawer-body") &&
       window.CorvusYamlEditor &&
       typeof window.CorvusYamlEditor.destroyAll === "function"
     ) {
@@ -348,6 +352,10 @@ export function initGlobalDomAndHtmxListeners() {
     if (evt.target === document.body) {
       window.scrollTo(0, 0);
       initVaultTreeResizer();
+    }
+    if (evt.target && evt.target.id === "inspect-drawer-body") {
+      const toggle = document.getElementById("global-inspect-drawer");
+      if (toggle) toggle.checked = true;
     }
     if (evt.target && evt.target.id === "detail-pane") {
       syncTreeSelectionAndHeader();
@@ -417,6 +425,10 @@ export function initGlobalDomAndHtmxListeners() {
       document.querySelectorAll("details[data-action-menu][open]").forEach((menu) => {
         menu.removeAttribute("open");
       });
+      const inspectToggle = document.getElementById("global-inspect-drawer");
+      if (inspectToggle && inspectToggle.checked) {
+        inspectToggle.checked = false;
+      }
       window.dispatchEvent(new CustomEvent("corvus:escape"));
     }
   });
