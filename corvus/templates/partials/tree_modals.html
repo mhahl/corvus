@@ -2,7 +2,7 @@
 
 <!-- Unified Global Modal: Create Directory -->
 <dialog id="modal-global-new-dir" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_directory_route') }}"
@@ -35,7 +35,7 @@
           <input id="global_dir_name" name="name" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="production" class="input input-sm w-full font-mono" />
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -51,7 +51,7 @@
 
 <!-- Unified Global Modal: Create Secret -->
 <dialog id="modal-global-new-secret" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-xl p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-xl max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_secret_route') }}"
@@ -140,7 +140,7 @@
           <p class="text-[11px] text-base-content/70">Leave blank for no expiry (X.509 certificates automatically sync from certificate validity).</p>
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -156,7 +156,7 @@
 
 <!-- Unified Global Modal: Create Secret from YAML -->
 <dialog id="modal-global-new-secret-yaml" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-3xl p-0 overflow-hidden shadow-lg" x-data="copyWidget">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-3xl max-h-[90vh] overflow-y-auto p-0 shadow-lg" x-data="copyWidget">
     <form
       method="post"
       action="{{ url_for('web.create_secret_yaml_route') }}"
@@ -214,7 +214,7 @@ spec:
           <input id="new_secret_yaml_note" name="change_note" type="text" maxlength="500" placeholder="Created via Secret YAML" class="input input-sm w-full" />
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
         <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">
@@ -231,7 +231,7 @@ spec:
 
 <!-- Unified Global Modal: Soft-Delete Confirmation -->
 <dialog id="modal-global-delete" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="#"
@@ -256,7 +256,7 @@ spec:
           <span>Recursively move nested child directories and secrets to trash</span>
         </label>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-error">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>

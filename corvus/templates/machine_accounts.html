@@ -215,7 +215,7 @@
 {% if can_create_ma %}
 <!-- Modal: Create MachineAccount -->
 <dialog id="modal-new-ma" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_machine_account_route') }}"
@@ -245,7 +245,7 @@
           <input id="ma_exp" name="expires_days" type="number" min="1" max="3650" placeholder="90" class="input input-sm w-full font-mono" />
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -263,7 +263,7 @@
 {% if can_update_ma %}
 <!-- Modal: Rotate / Issue MachineAccount Token -->
 <dialog id="modal-rotate-ma" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="#"
@@ -288,7 +288,7 @@
           <input id="rot_ma_exp" name="expires_days" type="number" min="1" max="3650" placeholder="90" class="input input-sm w-full font-mono" />
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary" data-rotate-submit-btn>Rotate token</button>
       </div>

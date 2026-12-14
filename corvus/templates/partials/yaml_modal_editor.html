@@ -1,7 +1,7 @@
 {% from 'macros/icons.html' import icon %}
 {# Reusable CodeMirror 6 YAML modal body (editable or read-only) #}
 {# Expects: modal_title, yaml_editor_id, yaml_content, yaml_filename, yaml_return_url, yaml_editable #}
-<div class="modal-box bg-base-100 border border-base-300 max-w-3xl p-0 overflow-hidden shadow-lg" x-data="copyWidget">
+<div class="modal-box bg-base-100 border border-base-300 max-w-3xl max-h-[90vh] overflow-y-auto p-0 shadow-lg" x-data="copyWidget">
   {% if yaml_editable %}
   <form
     method="post"
@@ -12,7 +12,7 @@
   >
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
     <input type="hidden" name="return_url" value="{{ yaml_return_url }}" />
-    <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+    <div class="sg-box-bar px-5 py-3 border-b border-base-300 rounded-t-box flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2 min-w-0">
         {{ icon('file-code', 16, 'text-accent') }}
         <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
@@ -47,7 +47,7 @@
         >{{ yaml_content }}</textarea>
       </fieldset>
     </div>
-    <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+    <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
       <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
       <button type="submit" name="mode" value="dry_run" class="btn btn-sm">Dry run</button>
       <button type="submit" name="mode" value="apply" class="btn btn-sm btn-primary">
@@ -57,7 +57,7 @@
     </div>
   </form>
   {% else %}
-  <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+  <div class="sg-box-bar px-5 py-3 border-b border-base-300 rounded-t-box flex flex-wrap items-center justify-between gap-2">
     <div class="flex flex-wrap items-center gap-2 min-w-0">
       {{ icon('file-code', 16, 'text-accent') }}
       <h3 class="sg-heading text-sm font-semibold truncate">{{ modal_title }}</h3>
@@ -92,7 +92,7 @@
       >{{ yaml_content }}</textarea>
     </fieldset>
   </div>
-  <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+  <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
     <button type="button" class="btn btn-sm" x-on:click="closeDialog">Close</button>
   </div>
   {% endif %}

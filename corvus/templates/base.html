@@ -14,7 +14,12 @@
   <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
   <script defer src="{{ url_for('static', filename='js/alpine-csp.min.js') }}"></script>
 </head>
-<body class="min-h-screen bg-base-200 text-base-content font-sans antialiased flex flex-col lg:flex-row [&_[x-cloak]]:hidden" x-data="appShell">
+<body class="min-h-screen bg-base-200 text-base-content font-sans antialiased [&_[x-cloak]]:hidden" x-data="appShell">
+
+  <!-- Global Non-Blocking Inspection Drawer Wrapper (DaisyUI v5 Drawer) -->
+  <div class="drawer drawer-end">
+    <input id="global-inspect-drawer" type="checkbox" class="drawer-toggle" />
+    <div class="drawer-content min-w-0 flex flex-col lg:flex-row min-h-screen">
 
   <!-- Mobile Top Header (< lg) -->
   <header class="lg:hidden navbar min-h-14 px-4 bg-base-100 border-b border-base-300 sticky top-0 z-40">
@@ -94,7 +99,7 @@
     </div>
 
     <!-- Grouped Primer Navigation Menu -->
-    <nav class="flex-1 py-3 px-3 space-y-4 overflow-visible" x-bind:class="navContainerClasses">
+    <nav class="flex-1 py-3 px-3 space-y-4" x-bind:class="navContainerClasses">
       <!-- Vault Section -->
       <ul class="menu menu-sm p-0 gap-0.5 w-full">
         <li x-show="isExpanded" class="menu-title font-mono text-[11px] uppercase tracking-wider">Vault</li>
@@ -218,7 +223,7 @@
   {% block secondary_nav %}{% endblock %}
 
   <!-- Column 3: Main Workspace -->
-  <main class="flex-1 min-w-0 w-full flex flex-col min-h-screen">
+  <main class="flex-1 min-w-0 flex flex-col lg:min-h-screen">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% set ns = namespace(top_banner=none, toasts=[]) %}
       {% for category, message in messages %}
@@ -262,6 +267,28 @@
       {% block content %}{% endblock %}
     </div>
   </main>
+    </div>
+
+    <!-- Global Non-Blocking Inspection Drawer Panel (Version Inspect/Diff & Read-Only YAML) -->
+    <div class="drawer-side z-50">
+      <label for="global-inspect-drawer" aria-label="Close inspector" class="drawer-overlay"></label>
+      <div class="w-full max-w-2xl min-h-full bg-base-100 border-l border-base-300 flex flex-col">
+        <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-base-300">
+          <div class="flex items-center gap-2 min-w-0">
+            <h2 class="sg-heading text-base font-bold font-mono truncate" data-inspect-drawer-title>Inspector</h2>
+            <span class="badge badge-ghost badge-xs font-mono hidden" data-inspect-drawer-badge></span>
+          </div>
+          <label for="global-inspect-drawer" class="btn btn-ghost btn-xs btn-square" aria-label="Close inspector">
+            {{ icon('x', 16) }}
+          </label>
+        </div>
+        <div id="inspect-drawer-body" class="p-5 flex-1 overflow-y-auto space-y-4"></div>
+        <div class="sg-box-bar px-5 py-3 border-t border-base-300 flex justify-end gap-2">
+          <label for="global-inspect-drawer" class="btn btn-sm">Close</label>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Global Quick Search / Command Palette Modal (Cmd+K / Ctrl+K) -->
   <dialog id="modal-command-palette" class="modal modal-top sm:modal-middle" x-data="commandPalette">
@@ -322,7 +349,7 @@
 
   <!-- Global Shared Confirmation Modal (RBAC, Groups, Secret Types, Machine Accounts, Trash) -->
   <dialog id="modal-confirm-action" class="modal" x-data="dialogOpener">
-    <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+    <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
       <form method="post" action="#">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <input type="hidden" name="redirect_node_id" value="" />
@@ -336,7 +363,7 @@
           </div>
           <p class="text-xs text-base-content/70" data-confirm-message-label></p>
         </div>
-        <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+        <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
           <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
           <button type="submit" class="btn btn-sm btn-error" data-confirm-submit-btn>Continue</button>
         </div>
@@ -346,28 +373,5 @@
       <button type="submit">close</button>
     </form>
   </dialog>
-
-  <!-- Global Non-Blocking Inspection Drawer (Version Inspect/Diff & Read-Only YAML) -->
-  <div class="drawer drawer-end">
-    <input id="global-inspect-drawer" type="checkbox" class="drawer-toggle" />
-    <div class="drawer-side z-50">
-      <label for="global-inspect-drawer" aria-label="Close inspector" class="drawer-overlay"></label>
-      <div class="w-full max-w-2xl min-h-full bg-base-100 border-l border-base-300 flex flex-col">
-        <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-base-300">
-          <div class="flex items-center gap-2 min-w-0">
-            <h2 class="sg-heading text-base font-bold font-mono truncate" data-inspect-drawer-title>Inspector</h2>
-            <span class="badge badge-soft badge-ghost badge-xs font-mono hidden" data-inspect-drawer-badge></span>
-          </div>
-          <label for="global-inspect-drawer" class="btn btn-ghost btn-xs btn-square" aria-label="Close inspector">
-            {{ icon('x', 16) }}
-          </label>
-        </div>
-        <div id="inspect-drawer-body" class="p-5 flex-1 overflow-y-auto space-y-4"></div>
-        <div class="sg-box-bar px-5 py-3 border-t border-base-300 flex justify-end gap-2">
-          <label for="global-inspect-drawer" class="btn btn-sm">Close</label>
-        </div>
-      </div>
-    </div>
-  </div>
 </body>
 </html>

@@ -112,7 +112,7 @@
 {% endblock %}
 
 {% block content %}
-<section id="detail-pane" class="flex-1 min-w-0 overflow-y-auto flex flex-col">
+<section id="detail-pane" class="flex-1 min-w-0 flex flex-col">
   {% if selected_node %}
     {% if selected_node.node_type == 'directory' %}
       {% include 'partials/directory_detail.html' %}

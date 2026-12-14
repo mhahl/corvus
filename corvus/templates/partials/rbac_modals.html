@@ -3,7 +3,7 @@
 {% if can_create_role %}
 <!-- Modal: Create Role (Multi-Rule Builder) -->
 <dialog id="modal-new-role" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl p-0 overflow-hidden shadow-lg" x-data="roleRulesBuilder">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl max-h-[90vh] overflow-y-auto p-0 shadow-lg" x-data="roleRulesBuilder">
     <form
       method="post"
       action="{{ url_for('web.create_role_route') }}"
@@ -85,7 +85,7 @@
           </template>
         </div>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -103,7 +103,7 @@
 {% if can_update_role %}
 <!-- Modal: Edit Custom Role (Multi-Rule Builder) -->
 <dialog id="modal-edit-role" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl p-0 overflow-hidden shadow-lg" x-data="roleRulesBuilder" data-builder-mode="edit">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-2xl max-h-[90vh] overflow-y-auto p-0 shadow-lg" x-data="roleRulesBuilder" data-builder-mode="edit">
     <form
       method="post"
       action="#"
@@ -181,7 +181,7 @@
           </template>
         </div>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -199,7 +199,7 @@
 {% if can_create_binding %}
 <!-- Modal: Create RoleBinding -->
 <dialog id="modal-new-binding" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-lg p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_binding_route') }}"
@@ -256,7 +256,7 @@
           </fieldset>
         </div>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>
@@ -274,7 +274,7 @@
 {% if can_update_binding %}
 <!-- Modal: Edit RoleBinding -->
 <dialog id="modal-edit-binding" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-lg p-0 overflow-hidden shadow-lg" x-data="bindingEditor">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg max-h-[90vh] overflow-y-auto p-0 shadow-lg" x-data="bindingEditor">
     <form
       method="post"
       action="#"
@@ -347,7 +347,7 @@
           </template>
         </div>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>

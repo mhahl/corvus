@@ -250,7 +250,7 @@
 <!-- Modal: Assign RoleBinding to an OIDC Group -->
 {% if can_manage_bindings %}
 <dialog id="modal-group-binding" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-lg p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-lg max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_binding_route') }}"
@@ -299,7 +299,7 @@
           </fieldset>
         </div>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>

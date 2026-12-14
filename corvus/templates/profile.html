@@ -384,7 +384,7 @@
 
 <!-- Modal: Create Personal Access Token -->
 <dialog id="modal-new-pat" class="modal" x-data="dialogOpener">
-  <div class="modal-box bg-base-100 border border-base-300 max-w-md p-0 overflow-hidden shadow-lg">
+  <div class="modal-box bg-base-100 border border-base-300 max-w-md max-h-[90vh] overflow-y-auto p-0 shadow-lg">
     <form
       method="post"
       action="{{ url_for('web.create_pat_route') }}"
@@ -417,7 +417,7 @@
           <input id="pat_exp" name="expires_days" type="number" min="1" max="365" value="90" required class="input input-sm w-full font-mono" />
         </fieldset>
       </div>
-      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 flex justify-end gap-2">
+      <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
         <button type="submit" class="btn btn-sm btn-primary">
           <span class="loading loading-spinner loading-xs htmx-indicator"></span>

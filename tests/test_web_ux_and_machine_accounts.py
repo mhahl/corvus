@@ -542,6 +542,8 @@ spec:
 
     # 5. Sigaint Design System v3.0 UI conformance checks
     assert "global-inspect-drawer" in home_html
+    assert "drawer-content" in home_html
+    assert home_html.index("drawer-content") < home_html.index("<main ") < home_html.index("drawer-side")
     assert "sg-box-bar" in home_html
     assert "overflow-visible" in home_html
     err_resp = client.get("/machine-accounts", headers=dev_headers)
