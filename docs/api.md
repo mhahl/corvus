@@ -11,7 +11,7 @@ All `/api/v1/*` endpoints (except `GET /api/v1/openapi.json`) require an `Author
 | Token Type | Format | HTTP Methods Allowed | Identity & RBAC |
 | --- | --- | --- | --- |
 | **Personal Access Token (PAT)** | `corvus_pat_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE` | Authenticates as the owning `user` and hydrates live synced OIDC groups from `oidc_group_memberships`. Mandatory expiry (`1`–`365` days). |
-| **MachineAccount Token** | `corvus_ma_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS` only (`403` on writes) | Authenticates as `machine_account` (no groups). Strictly read-only at both API and PostgreSQL RLS layers. |
+| **MachineAccount Token** | `corvus_ma_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS`, plus vault `POST`, `PUT`, `PATCH`, `DELETE` per RBAC (`403` on Trash/Admin/RBAC/PAT/YAML writes) | Authenticates as `machine_account` (no groups). Governed by RBAC `RoleBinding`s (`eso-reader`, `eso-readwrite`, `eso-writer`, `corvus-agent`, `secret-editor`); Trash, purge, PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS. |
 
 ### Error Envelope
 
@@ -65,10 +65,10 @@ Common status codes: `400` (validation/parameter error), `401` (missing, invalid
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/secrets` | List accessible secret metadata | `?parent_id=&prefix=&selector=env=prod,team=pay&secret_type=&limit=100&offset=0` |
 | `POST` | `/api/v1/secrets` | Create encrypted secret | `{"path": "/prod/db", "secret_type": "account", "data": {...}, "labels": {...}, "expires_at": "...", "create_parents": true}` |
-| `GET` | `/api/v1/secrets/by-path` | Get secret metadata by path | `?path=/prod/db` |
-| `PUT` | `/api/v1/secrets/by-path` | Update secret, or upsert with `?create=true` (`secret_type` defaults to `text`, `create_parents` defaults to `true`) | `?path=/prod/db&create=true` |
+| `GET` | `/api/v1/secrets/by-path` | Get secret metadata by path (`200`/`404`, used for ESO `SecretExists`) | `?path=/prod/db` |
+| `PUT` / `POST` | `/api/v1/secrets/by-path` | Update or upsert secret by path (`PUT` uses `?create=true`; `POST` defaults `create=true`; supports ESO `PushSecret` `format=raw`, `property` merge, `skip_unchanged`, `if_not_exists`) | `?path=/prod/db&create=true&secret_type=kv&format=raw&skip_unchanged=true` |
 | `PATCH` | `/api/v1/secrets/by-path` | Rename or move secret by path | `?path=/prod/db` |
-| `DELETE` | `/api/v1/secrets/by-path` | Soft-delete secret by path | `?path=/prod/db` |
+| `DELETE` | `/api/v1/secrets/by-path` | Soft-delete secret by path, or remove a single `?property=<key>` | `?path=/prod/db&property=&ignore_not_found=true` |
 | `GET` | `/api/v1/secrets/by-path/value` | Audited decrypt by path | `?path=/prod/db&version=2&field=password` |
 | `PUT` / `PATCH` | `/api/v1/secrets/by-path/metadata` | Replace KV labels in-place (no version bump) | `?path=/prod/db`, `{"labels": {"env": "prod"}}` |
 | `PUT` / `PATCH` | `/api/v1/secrets/by-path/expiry` | Set or clear (`null`) `expires_at` in-place | `?path=/prod/db`, `{"expires_at": "2027-01-01T00:00:00Z"}` |

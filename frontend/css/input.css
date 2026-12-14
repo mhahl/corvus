@@ -35,3 +35,8 @@
 .htmx-request.htmx-indicator-block {
   display: block;
 }
+
+/* Primer max-1-banner invariant: suppress secondary inline banner while a top flash banner is visible */
+main:has([data-page-banner]:not([style*="display: none"])) [data-secondary-banner] {
+  display: none;
+}

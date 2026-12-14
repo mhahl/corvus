@@ -350,17 +350,20 @@ def _build_schemas() -> dict[str, Any]:
         },
         "UpdateSecretRequest": {
             "type": "object",
-            "required": ["data"],
             "properties": {
                 "data": {"type": "object", "additionalProperties": True},
+                "value": {"type": ["string", "number", "boolean", "null"], "description": "Single property value when ?property=<key> is set."},
                 "preserve_blank_secrets": {"type": "boolean", "default": False},
+                "skip_unchanged": {"type": "boolean", "default": False, "description": "When true and caller holds secrets:read_secret_value, return 200 unchanged=true without creating a duplicate version if payload, labels, and expiry match."},
+                "if_not_exists": {"type": "boolean", "default": False, "description": "Skip overwriting when the secret (or targeted property) already exists."},
                 "labels": label_map,
                 "expires_at": dt_or_null,
                 "clear_expiry": {"type": "boolean", "default": False},
                 "change_note": {"type": "string"},
-                "secret_type": {"type": "string", "description": "Used when upserting via ?create=true (defaults to 'text')."},
+                "secret_type": {"type": "string", "description": "SecretType name (e.g. kv, text, account, certificate, ssh-key). Returns 409 if explicitly provided and mismatched with an existing secret's type."},
                 "create_parents": {"type": "boolean", "default": True, "description": "Used when upserting via ?create=true."},
             },
+            "additionalProperties": True,
         },
         "UpdateLabelsRequest": {
             "type": "object",
@@ -446,6 +449,7 @@ def _build_schemas() -> dict[str, Any]:
                 "path": {"type": "string", "example": "/prod/db"},
                 "id": {"type": "string", "format": "uuid"},
                 "version": {"type": "integer", "minimum": 1},
+                "property": {"type": "string", "description": "Optional field/key name; returns 404 if absent from secret data."},
             },
         },
     }
@@ -472,9 +476,10 @@ def build_openapi_spec() -> dict[str, Any]:
             "description": (
                 "REST API for automating directories, secrets, versions, metadata labels, "
                 "expiry, trash, secret types, roles, role bindings, machine accounts, personal access tokens, "
-                "audit logs, declarative YAML, and External Secrets Operator webhook integration. "
+                "audit logs, declarative YAML, and External Secrets Operator (ExternalSecret + PushSecret) integration. "
                 "Personal Access Tokens (corvus_pat_...) support full read/write operations per RBAC; "
-                "MachineAccount tokens (corvus_ma_...) support read-only ESO access and RBAC-governed vault creation/rotation (e.g. corvus-agent) without delete or RBAC mutations."
+                "MachineAccount tokens (corvus_ma_...) support RBAC-governed vault reads, writes, merges, and soft-deletes "
+                "(e.g. eso-reader, eso-readwrite, eso-writer, corvus-agent) while Trash, purge, PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS."
             ),
         },
         "tags": [
@@ -482,17 +487,17 @@ def build_openapi_spec() -> dict[str, Any]:
             {"name": "Identity", "description": "Caller identity and effective RBAC binding introspection."},
             {"name": "Vault", "description": "Hierarchical vault tree and unified search."},
             {"name": "Directories", "description": "Directory listing, creation, traversal, rename/move, and soft-delete."},
-            {"name": "Secrets", "description": "Secret metadata, audited decryption, rotation, labels, expiry, and YAML."},
+            {"name": "Secrets", "description": "Secret metadata, audited decryption, rotation, ESO PushSecret upserts, labels, expiry, and YAML."},
             {"name": "Versions", "description": "Immutable secret version history, inspection, diffing, and restore."},
             {"name": "Trash", "description": "Soft-deleted item listing, restoration, and permanent purge."},
-            {"name": "SecretTypes", "description": "AAP-style credential schema management."},
+            {"name": "SecretTypes", "description": "AAP-style structured schemas and built-in flexible key-value (kv) type management."},
             {"name": "RBAC", "description": "Cluster/directory Roles and RoleBindings with anti-escalation."},
             {"name": "Groups", "description": "Synced OIDC group membership inspection."},
-            {"name": "MachineAccounts", "description": "Read-only MachineAccount lifecycle and token rotation."},
+            {"name": "MachineAccounts", "description": "RBAC-governed MachineAccount lifecycle and token rotation."},
             {"name": "PersonalTokens", "description": "Self-only Personal Access Token management."},
             {"name": "Audit", "description": "Immutable security audit log querying and CSV export."},
             {"name": "YAML", "description": "Multi-document declarative CRD configuration export and apply."},
-            {"name": "ESO", "description": "External Secrets Operator single-secret webhook provider."},
+            {"name": "ESO", "description": "External Secrets Operator webhook provider (pull via /api/v1/eso/webhook; push/delete via /api/v1/secrets/by-path)."},
         ],
         "components": {
             "securitySchemes": {
@@ -610,17 +615,52 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/v1/secrets/by-path": {
                 "get": _op(
-                    "Get secret metadata by path (never returns plaintext; use /value to decrypt)",
+                    "Get secret metadata by path (never returns plaintext; use /value to decrypt; returns 200/404 for ESO SecretExists)",
                     "Secrets",
                     params=[path_query],
                     response_schema=_schema_ref("SecretMetadata"),
                 ),
                 "put": _op(
-                    "Update or upsert (?create=true) secret values by path",
+                    "Update or upsert (?create=true) secret values by path (supports ESO PushSecret format=raw, property merge, skip_unchanged, if_not_exists)",
                     "Secrets",
-                    params=[path_query, {"name": "create", "in": "query", "schema": {"type": "boolean", "default": False}}],
-                    body=_schema_ref("UpdateSecretRequest"),
+                    params=[
+                        path_query,
+                        {"name": "create", "in": "query", "schema": {"type": "boolean", "default": False}},
+                        {"name": "secret_type", "in": "query", "schema": {"type": "string"}, "example": "kv"},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["envelope", "raw"], "default": "envelope"}},
+                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Single field/key to merge into the secret payload."},
+                        {"name": "skip_unchanged", "in": "query", "schema": {"type": "boolean", "default": False}},
+                        {"name": "if_not_exists", "in": "query", "schema": {"type": "boolean", "default": False}},
+                        {"name": "create_parents", "in": "query", "schema": {"type": "boolean", "default": True}},
+                        {"name": "change_note", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    body_content={
+                        "application/json": {"schema": _schema_ref("UpdateSecretRequest")},
+                        "text/plain": {"schema": {"type": "string"}},
+                    },
+                    include_conflict=True,
                     extra_responses={"201": {"description": "Created via ?create=true upsert", "content": _json_content({"type": "object"})}},
+                ),
+                "post": _op(
+                    "Upsert secret values by path (alias for PUT with create=true default; supports ESO PushSecret)",
+                    "Secrets",
+                    params=[
+                        {"name": "path", "in": "query", "required": False, "schema": {"type": "string"}, "example": "/prod/app-config"},
+                        {"name": "create", "in": "query", "schema": {"type": "boolean", "default": True}},
+                        {"name": "secret_type", "in": "query", "schema": {"type": "string"}, "example": "kv"},
+                        {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["envelope", "raw"], "default": "envelope"}},
+                        {"name": "property", "in": "query", "schema": {"type": "string"}},
+                        {"name": "skip_unchanged", "in": "query", "schema": {"type": "boolean", "default": False}},
+                        {"name": "if_not_exists", "in": "query", "schema": {"type": "boolean", "default": False}},
+                        {"name": "create_parents", "in": "query", "schema": {"type": "boolean", "default": True}},
+                        {"name": "change_note", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    body_content={
+                        "application/json": {"schema": _schema_ref("UpdateSecretRequest")},
+                        "text/plain": {"schema": {"type": "string"}},
+                    },
+                    include_conflict=True,
+                    extra_responses={"201": {"description": "Created secret", "content": _json_content({"type": "object"})}},
                 ),
                 "patch": _op(
                     "Rename or move secret by path",
@@ -629,7 +669,15 @@ def build_openapi_spec() -> dict[str, Any]:
                     body=_schema_ref("RenameMoveRequest"),
                     include_conflict=True,
                 ),
-                "delete": _op("Soft-delete secret by path", "Secrets", params=[path_query]),
+                "delete": _op(
+                    "Soft-delete secret by path, or remove a single ?property=<key> (auto soft-deletes kv secret when removing last key)",
+                    "Secrets",
+                    params=[
+                        path_query,
+                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Optional single key/field to remove instead of deleting the whole secret."},
+                        {"name": "ignore_not_found", "in": "query", "schema": {"type": "boolean", "default": False}},
+                    ],
+                ),
             },
             "/api/v1/secrets/by-path/value": {
                 "get": _op(
@@ -869,17 +917,18 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/v1/eso/webhook": {
                 "get": _op(
-                    "External Secrets Operator single-secret webhook endpoint (MachineAccount token only)",
+                    "External Secrets Operator single-secret pull webhook endpoint (MachineAccount token only)",
                     "ESO",
                     params=[
                         {"name": "path", "in": "query", "schema": {"type": "string"}, "example": "/prod/db"},
                         {"name": "id", "in": "query", "schema": {"type": "string", "format": "uuid"}},
                         {"name": "version", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Optional field/key name; returns 404 if missing from decrypted data."},
                     ],
                     response_schema=_schema_ref("EsoWebhookResponse"),
                 ),
                 "post": _op(
-                    "External Secrets Operator single-secret webhook endpoint (MachineAccount token only)",
+                    "External Secrets Operator single-secret pull webhook endpoint (MachineAccount token only)",
                     "ESO",
                     body=_schema_ref("EsoWebhookPostRequest"),
                     body_required=False,

@@ -10,11 +10,11 @@
       <div>
         <h1 class="sg-heading text-2xl font-bold">Machine accounts</h1>
         <p class="text-xs text-base-content/70 mt-0.5">
-          Read-only Bearer token identities for External Secrets Operator and automated secret consumers.
+          Bearer token identities for External Secrets Operator, agents, and automation (permissions governed by RBAC RoleBindings).
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div role="tablist" class="tabs tabs-box tabs-sm bg-base-100" aria-label="View mode">
+        <div role="tablist" class="tabs tabs-box tabs-sm" aria-label="View mode">
           <button type="button" role="tab" class="tab text-xs gap-1.5" x-on:click="showGui" x-bind:class="guiTabClass" x-bind:aria-selected="guiSelected">
             {{ icon('layout-grid', 16) }}
             <span>GUI</span>
@@ -67,6 +67,7 @@
               <tr>
                 <th>Name</th>
                 <th>Status</th>
+                <th>Roles</th>
                 <th>Token prefix</th>
                 <th>Expires (UTC)</th>
                 <th>Last used (UTC)</th>
@@ -77,7 +78,8 @@
               {% for ma in accounts %}
               {% set is_expired = ma.expires_at and ma.expires_at <= now_utc %}
               {% set status_kw = 'disabled' if not ma.enabled else ('no-token' if not ma.token_prefix else ('expired' if is_expired else 'active')) %}
-              <tr x-data="dialogOpener" data-filter-row="{{ ma.name }} {{ ma.description or '' }} {{ ma.token_prefix or '' }} {{ status_kw }}">
+              {% set ma_roles = ma_bindings_map.get(ma.name, []) if ma_bindings_map is defined else [] %}
+              <tr x-data="dialogOpener" data-filter-row="{{ ma.name }} {{ ma.description or '' }} {{ ma.token_prefix or '' }} {{ status_kw }} {% for rb in ma_roles %}{{ rb.role_name }} {{ rb.scope_path }} {% endfor %}">
                 <td>
                   <div class="font-mono text-xs font-medium">{{ ma.name }}</div>
                   {% if ma.description %}
@@ -93,6 +95,17 @@
                   <span class="badge badge-soft badge-error badge-xs">Expired</span>
                   {% else %}
                   <span class="badge badge-soft badge-success badge-xs">Active</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if ma_roles %}
+                  <div class="flex flex-wrap gap-1">
+                    {% for rb in ma_roles %}
+                    <span class="badge badge-ghost badge-xs font-mono" title="Binding: {{ rb.binding_name }} ({{ rb.scope_path }})">{{ rb.role_name }} @ {{ rb.scope_path }}</span>
+                    {% endfor %}
+                  </div>
+                  {% else %}
+                  <span class="badge badge-ghost badge-xs text-base-content/60">Unbound</span>
                   {% endif %}
                 </td>
                 <td class="font-mono text-xs tabular-nums">
@@ -177,7 +190,7 @@
               </tr>
               {% endfor %}
               <tr x-show="hasNoMatches" x-cloak>
-                <td colspan="6" class="text-center py-6 text-xs text-base-content/70">No machine accounts match your filter.</td>
+                <td colspan="7" class="text-center py-6 text-xs text-base-content/70">No machine accounts match your filter.</td>
               </tr>
             </tbody>
           </table>
@@ -186,7 +199,7 @@
         <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
           {{ icon('bot', 24, 'mx-auto text-base-content/70') }}
           <h2 class="sg-heading text-lg font-bold">No machine accounts created yet</h2>
-          <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a read-only machine account to authenticate External Secrets Operator or automated workloads.</p>
+          <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a machine account and bind an RBAC role (such as <code class="font-mono">eso-reader</code>, <code class="font-mono">eso-readwrite</code>, or <code class="font-mono">corvus-agent</code>) for External Secrets Operator or automated workloads.</p>
           {% if can_create_ma %}
           <div class="pt-1" x-data="dialogOpener">
             <button type="button" class="btn btn-primary btn-sm" data-dialog-id="modal-new-ma" x-on:click="openById">

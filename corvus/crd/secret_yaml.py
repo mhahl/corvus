@@ -180,11 +180,12 @@ def create_secret_from_yaml(
     if raw_data is None or not isinstance(raw_data, dict):
         raise CorvusError("spec.data must be a mapping of field IDs to values")
 
-    unknown_keys = [k for k in raw_data.keys() if k not in valid_field_ids]
-    if unknown_keys:
-        raise CorvusError(
-            f"Unknown field(s) in spec.data for secretType '{secret_type.name}': {', '.join(sorted(unknown_keys))}"
-        )
+    if not schema.inputs.allow_extra_fields:
+        unknown_keys = [k for k in raw_data.keys() if k not in valid_field_ids]
+        if unknown_keys:
+            raise CorvusError(
+                f"Unknown field(s) in spec.data for secretType '{secret_type.name}': {', '.join(sorted(unknown_keys))}"
+            )
 
     payload: dict[str, Any] = {}
     for f in schema.inputs.fields:
@@ -199,8 +200,21 @@ def create_secret_from_yaml(
                 )
             payload[f.id] = str_val
 
+    if schema.inputs.allow_extra_fields:
+        for k, val in raw_data.items():
+            if k in valid_field_ids:
+                continue
+            if isinstance(val, (dict, list)):
+                raise CorvusError(f"Key '{k}' must be a scalar string value")
+            str_val = "" if val is None else ("true" if val is True else ("false" if val is False else str(val)))
+            if str_val == SECRET_REDACTED_SENTINEL:
+                raise CorvusError(
+                    f"Cannot create a secret with '{SECRET_REDACTED_SENTINEL}' placeholder for '{k}'; provide a plaintext value."
+                )
+            payload[k] = str_val
+
     full_path = f"{parent_prefix}/{secret_name}" if parent_prefix else f"/{secret_name}"
-    provided_fields = [f.id for f in schema.inputs.fields if payload.get(f.id)]
+    provided_fields = [k for k in payload.keys() if payload.get(k) != ""]
 
     if dry_run:
         nested = session.begin_nested()
@@ -352,11 +366,12 @@ def apply_secret_yaml(
     merged_payload: dict[str, Any] = {}
 
     if raw_data is not None:
-        unknown_keys = [k for k in raw_data.keys() if k not in valid_field_ids]
-        if unknown_keys:
-            raise CorvusError(
-                f"Unknown field(s) in spec.data for secretType '{secret_type.name}': {', '.join(sorted(unknown_keys))}"
-            )
+        if not schema.inputs.allow_extra_fields:
+            unknown_keys = [k for k in raw_data.keys() if k not in valid_field_ids]
+            if unknown_keys:
+                raise CorvusError(
+                    f"Unknown field(s) in spec.data for secretType '{secret_type.name}': {', '.join(sorted(unknown_keys))}"
+                )
 
         for f in schema.inputs.fields:
             fid = f.id
@@ -381,17 +396,44 @@ def apply_secret_yaml(
                 elif not f.secret:
                     merged_payload[fid] = (sec.non_sensitive_meta or {}).get(f"field_{fid}", "")
 
+        if schema.inputs.allow_extra_fields:
+            for k, val in raw_data.items():
+                if k in valid_field_ids:
+                    continue
+                if isinstance(val, (dict, list)):
+                    raise CorvusError(f"Key '{k}' must be a scalar string value")
+                str_val = "" if val is None else ("true" if val is True else ("false" if val is False else str(val)))
+                if str_val == SECRET_REDACTED_SENTINEL:
+                    if prev_payload is None:
+                        raise CorvusError(
+                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for '{k}' without secrets:read_secret_value permission; provide an explicit value."
+                        )
+                    if k not in prev_payload:
+                        raise CorvusError(
+                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for unknown key '{k}'; provide a plaintext value."
+                        )
+                    merged_payload[k] = prev_payload[k]
+                    preserved_secret_fields.append(k)
+                else:
+                    merged_payload[k] = str_val
+
         try:
             cleaned_payload = validate_secret_payload(secret_type.schema_spec, merged_payload)
         except ValueError as exc:
             raise CorvusError(str(exc)) from exc
 
-        for f in schema.inputs.fields:
-            fid = f.id
+        all_compare_keys = list(dict.fromkeys(
+            [f.id for f in schema.inputs.fields]
+            + sorted(cleaned_payload.keys())
+            + (sorted(prev_payload.keys()) if prev_payload is not None else [])
+        ))
+        for fid in all_compare_keys:
+            in_new = fid in cleaned_payload
             new_v = cleaned_payload.get(fid, "")
             if prev_payload is not None:
+                in_old = fid in prev_payload
                 old_v = prev_payload.get(fid, "")
-                if new_v != old_v:
+                if in_new != in_old or new_v != old_v:
                     changed_fields.append(fid)
             else:
                 if fid in raw_data and fid not in preserved_secret_fields:

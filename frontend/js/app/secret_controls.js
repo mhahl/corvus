@@ -310,3 +310,117 @@ export function metadataEditor() {
     },
   };
 }
+
+export function kvSecretEditor() {
+  let seq = 1;
+  const KV_KEY_RE = /^[A-Za-z0-9._-]{1,253}$/;
+  const MAX_KEYS = 256;
+
+  function makeRow(k, v, visible) {
+    const isVis = Boolean(visible);
+    return {
+      _key: "kv_" + seq++,
+      key: k || "",
+      value: v === null || v === undefined ? "" : String(v),
+      visible: isVis,
+      inputType: isVis ? "text" : "password",
+      isVisible: isVis,
+      isHidden: !isVis,
+      keyInputClass: "",
+      hasError: false,
+      errorText: "",
+    };
+  }
+
+  return {
+    rows: [],
+    serialized: "{}",
+    hasValidationError: false,
+    isEditMode: false,
+    defaultVisible: false,
+    init() {
+      this.isEditMode = this.$el.getAttribute("data-is-edit") === "1";
+      this.defaultVisible = this.$el.getAttribute("data-initial-visible") === "1";
+      const raw = this.$el.getAttribute("data-initial-kv") || "[]";
+      let initial = [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          initial = parsed;
+        }
+      } catch (_) {}
+      if (initial.length > 0) {
+        this.rows = initial.map((entry) => makeRow(entry.key, entry.value, this.defaultVisible));
+      } else {
+        this.rows = [makeRow("", "", true)];
+      }
+      this.sync();
+    },
+    addRow() {
+      if (this.rows.length >= MAX_KEYS) return;
+      this.rows.push(makeRow("", "", true));
+      this.sync();
+    },
+    removeRow() {
+      const key = this.$el.getAttribute("data-kv-key");
+      this.rows = this.rows.filter((r) => r._key !== key);
+      if (this.rows.length === 0) {
+        this.rows.push(makeRow("", "", true));
+      }
+      this.sync();
+    },
+    toggleRowVisibility() {
+      const key = this.$el.getAttribute("data-kv-key");
+      const row = this.rows.find((r) => r._key === key);
+      if (!row) return;
+      row.visible = !row.visible;
+      row.inputType = row.visible ? "text" : "password";
+      row.isVisible = row.visible;
+      row.isHidden = !row.visible;
+    },
+    hasRows() {
+      return this.rows.length > 0;
+    },
+    canAddMore() {
+      return this.rows.length < MAX_KEYS;
+    },
+    invalidAttr() {
+      return this.hasValidationError ? "1" : "";
+    },
+    sync() {
+      const seen = {};
+      let anyErr = false;
+      const out = {};
+      this.rows.forEach((r) => {
+        const k = (r.key || "").trim();
+        const v = r.value === null || r.value === undefined ? "" : String(r.value);
+        let kErr = "";
+        if (!k && !v) {
+          r.keyInputClass = "";
+          r.hasError = false;
+          r.errorText = "";
+          return;
+        }
+        if (!k) {
+          kErr = "Key is required";
+        } else if (!KV_KEY_RE.test(k) || k === "." || k === "..") {
+          kErr = "Key must be 1-253 chars [A-Za-z0-9._-] (not '.' or '..')";
+        } else if (seen[k]) {
+          kErr = "Duplicate key '" + k + "'";
+        } else {
+          seen[k] = true;
+        }
+        r.keyInputClass = kErr ? "input-error" : "";
+        r.hasError = !!kErr;
+        r.errorText = kErr;
+        if (kErr) {
+          anyErr = true;
+        } else if (k) {
+          out[k] = v;
+        }
+      });
+      this.hasValidationError = anyErr;
+      this.serialized = JSON.stringify(out);
+    },
+  };
+}

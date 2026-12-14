@@ -25,7 +25,7 @@ Bindings target one or more subjects in `subjects[]`:
 | --- | --- | --- |
 | `User` | OIDC subject / email (e.g. `dev@corvus.local`) | Matches `app.subject_type = 'user'` and `app.subject_id = name`. |
 | `Group` | OIDC group claim (e.g. `developers`) | Matches `app.subject_type = 'user'` when `name` is in `app.groups`. |
-| `MachineAccount` | MachineAccount name (e.g. `eso-prod-cluster`) | Matches `app.subject_type = 'machine_account'` and `app.subject_id = name`. Strictly read-only regardless of role verbs. |
+| `MachineAccount` | MachineAccount name (e.g. `eso-prod-cluster`) | Matches `app.subject_type = 'machine_account'` and `app.subject_id = name`. Vault reads, writes, merges, and soft-deletes are governed by bound role verbs; Trash, permanent purge, PATs, and all admin/RBAC tables remain hard-blocked in PostgreSQL RLS. |
 
 ### Resources & Verbs Reference
 
@@ -66,7 +66,10 @@ All built-in roles are `ClusterRole`s marked `is_builtin: true` (immutable via U
 | `secret-editor` | `directories`, `secrets` (`get`, `list`, `create`, `update`, `delete`, `read_secret_value`) | Engineers managing secrets (cannot purge or edit RBAC) |
 | `secret-viewer` | `directories` (`get`, `list`); `secrets` (`get`, `list`, `read_secret_value`) | Read-only engineers and services |
 | `secret-metadata-viewer` | `directories`, `secrets` (`get`, `list`) | Expiry/inventory viewers without decryption access |
-| `eso-reader` | `secrets` (`get`, `list`, `read_secret_value`) | Least-privilege role for ESO `MachineAccount`s |
+| `eso-reader` | `secrets` (`get`, `list`, `read_secret_value`) | Least-privilege read-only role for ESO `ExternalSecret` `MachineAccount`s |
+| `eso-readwrite` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`, `read_secret_value`) | Least-privilege read-write role for ESO `ExternalSecret` + `PushSecret` `MachineAccount`s (supports `skip_unchanged`, `property` merges, and `deletionPolicy: Delete`) |
+| `eso-writer` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`) | Write-only role for ESO `PushSecret` `MachineAccount`s without decrypting existing values |
+| `corvus-agent` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`) | Write-only escrow role for `corvus-agent` host `MachineAccount`s without decrypt or delete |
 | `audit-viewer` | `auditLogs` (`get`, `list`, `view_audit`) | Security & compliance auditors |
 
 ### Anti-Escalation Rules
@@ -152,7 +155,7 @@ spec:
 
 ### 4. `SecretType`
 
-Defines an AAP-style custom credential schema. Supported field `type`s are `string`, `integer`, and `boolean`; `choices` is supported for `string` fields.
+Defines an AAP-style custom credential schema (or a flexible key-value type using `inputs.allow_extra_fields: true`, as in the built-in `kv` `SecretType`). Supported field `type`s are `string`, `integer`, and `boolean`; `choices` is supported for `string` fields. Built-in types seeded in `seeds/02-secret-types.yaml`: `text`, `certificate`, `ssh-key`, `account`, and `kv`.
 
 ```yaml
 apiVersion: corvus.io/v1alpha1

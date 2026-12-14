@@ -67,6 +67,32 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
+  name: eso-readwrite
+  description: Least-privilege read-write role for External Secrets Operator MachineAccounts supporting ExternalSecret fetches, PushSecret upserts/merges, and soft-delete cleanup.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: ["corvus.io"]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "delete", "read_secret_value"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
+  name: eso-writer
+  description: Write-only role for External Secrets Operator PushSecret MachineAccounts to create, update, and soft-delete secrets without decrypting existing values.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: ["corvus.io"]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
   name: corvus-agent
   description: Least-privilege write-only role for corvus-agent host MachineAccounts to inspect expiry metadata and create/rotate host credentials without decrypting values or deleting history.
 rules:

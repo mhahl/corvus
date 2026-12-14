@@ -281,9 +281,9 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
     assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(ro_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(ro_token), json={"name": "no"}).status_code == 403
 
-    # MachineAccount bound to secret-editor can create/update under /apps per RBAC,
-    # while delete, PAT minting, and admin/RBAC mutations remain blocked (403)
-    # and PostgreSQL RLS continues to reject deletes/RBAC writes!
+    # MachineAccount bound to secret-editor can create, update, patch, restore version,
+    # and soft-delete under /apps per RBAC, while Trash, purge, PAT minting, and admin/RBAC
+    # mutations remain hard-blocked (403 + PostgreSQL RLS)!
     rw_val = client.get("/api/v1/secrets/by-path/value?path=/apps/existing-key", headers=_bearer(rw_token))
     assert rw_val.status_code == 200
     assert rw_val.get_json()["data"]["content"] == "hello-apps"
@@ -304,14 +304,23 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
         ).status_code
         == 201
     )
-    assert (
-        client.put(
-            "/api/v1/secrets/by-path?path=/apps/existing-key",
-            headers=_bearer(rw_token),
-            json={"data": {"content": "sk_live_2"}},
-        ).status_code
-        == 200
+    upd_existing = client.put(
+        "/api/v1/secrets/by-path?path=/apps/existing-key",
+        headers=_bearer(rw_token),
+        json={"data": {"content": "sk_live_2"}},
     )
+    assert upd_existing.status_code == 200
+    existing_id = upd_existing.get_json()["secret"]["id"]
+
+    # Version restore & rename/move work for RBAC-permitted MachineAccount
+    rest_ma = client.post(
+        f"/api/v1/secrets/{existing_id}/versions/1/restore",
+        headers=_bearer(rw_token),
+        json={"change_note": "MA rollback"},
+    )
+    assert rest_ma.status_code == 201
+    assert rest_ma.get_json()["version"]["version"] == 3
+
     assert (
         client.patch(
             "/api/v1/secrets/by-path/metadata?path=/apps/existing-key",
@@ -320,7 +329,18 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
         ).status_code
         == 200
     )
-    assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(rw_token)).status_code == 403
+
+    # Soft-delete succeeds for secret-editor MachineAccount (moves to Trash)
+    del_rw = client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(rw_token))
+    assert del_rw.status_code == 200
+    assert del_rw.get_json()["deleted"] is True
+
+    # Trash viewing, restore, purge, PAT minting, and admin/RBAC mutations remain strictly blocked (403 / empty)
+    trash_rw = client.get("/api/v1/trash", headers=_bearer(rw_token))
+    assert trash_rw.status_code == 200
+    assert trash_rw.get_json()["count"] == 0
+    assert client.post(f"/api/v1/trash/{existing_id}/restore", headers=_bearer(rw_token)).status_code == 403
+    assert client.delete(f"/api/v1/trash/{existing_id}", headers=_bearer(rw_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(rw_token), json={"name": "no"}).status_code == 403
     assert (
         client.post(
@@ -385,16 +405,48 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
     assert client.get("/api/v1/secrets/by-path/value?path=/hosts/node01/root-password", headers=_bearer(agent_token)).status_code == 403
     assert client.delete("/api/v1/secrets/by-path?path=/hosts/node01/root-password", headers=_bearer(agent_token)).status_code == 403
 
-    # Verify PostgreSQL FORCE ROW LEVEL SECURITY itself rejects machine_account soft-delete even with secret-editor role
+    # Verify PostgreSQL FORCE ROW LEVEL SECURITY itself still blocks machine_account from
+    # viewing Trash, purging deleted nodes, or mutating admin/RBAC tables even if bound to cluster-admin!
+    ca_token, ca_prefix, ca_hash = generate_machine_token()
     with rls_session(sf, ADMIN_CTX) as session:
-        existing_node = session.scalar(select(Node.id).where(Node.full_path == "/apps/existing-key"))
-        assert existing_node is not None
+        ma_ca = MachineAccount(
+            name="ma-overprivileged",
+            description="Overprivileged test account",
+            token_prefix=ca_prefix,
+            token_hash=ca_hash,
+            enabled=True,
+            created_by=ADMIN_CTX.subject_id,
+        )
+        session.add(ma_ca)
+        session.flush()
+        create_or_update_role_binding(
+            session,
+            name="ma-overprivileged-ca",
+            role_name="cluster-admin",
+            scope_node_id=None,
+            subjects=[{"kind": "MachineAccount", "name": "ma-overprivileged"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
 
-    ma_ctx = RLSContext(subject_type="machine_account", subject_id="ma-rw")
+    ma_ca_ctx = RLSContext(subject_type="machine_account", subject_id="ma-overprivileged")
+    with rls_session(sf, ma_ca_ctx) as session:
+        # Trash rows are invisible under RLS even with cluster-admin
+        deleted_visible = list(session.scalars(select(Node).where(Node.deleted_at.is_not(None))))
+        assert deleted_visible == []
+
     with pytest.raises(ProgrammingError):
-        with rls_session(sf, ma_ctx) as session:
-            from corvus.secrets.service import soft_delete_node
-            soft_delete_node(session, node_id=existing_node, deleted_by="ma-rw")
+        with rls_session(sf, ma_ca_ctx) as session:
+            from corvus.db.models import Role
+            session.add(
+                Role(
+                    name="rls-blocked-role",
+                    scope="directory",
+                    description="must fail",
+                    rules=[{"apiGroups": ["corvus.io"], "resources": ["secrets"], "verbs": ["get"]}],
+                    created_by="ma-overprivileged",
+                )
+            )
+            session.flush()
 
 
 def test_api_v1_full_vault_parity_and_audit_tagging(pg_app):
@@ -766,3 +818,251 @@ def test_api_v1_admin_parity_rbac_types_ma_audit_yaml_eso(pg_app):
     app_yml = client.post("/api/v1/yaml", headers=_bearer(pat), data=sample_doc, content_type="text/yaml")
     assert app_yml.status_code == 200
     assert client.get("/api/v1/directories/by-path?path=/yaml-created", headers=_bearer(pat)).status_code == 200
+
+
+def test_eso_push_secret_kv_structured_and_delete_workflows(pg_app):
+    client = pg_app.test_client()
+    sf = pg_app.extensions["corvus_session_factory"]
+
+    rw_token, rw_prefix, rw_hash = generate_machine_token()
+    wo_token, wo_prefix, wo_hash = generate_machine_token()
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        eso_dir = create_directory(session, name="eso-sync", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        ma_rw = MachineAccount(
+            name="eso-rw-cluster",
+            description="ESO read-write cluster",
+            token_prefix=rw_prefix,
+            token_hash=rw_hash,
+            enabled=True,
+            created_by=ADMIN_CTX.subject_id,
+        )
+        ma_wo = MachineAccount(
+            name="eso-writer-cluster",
+            description="ESO write-only cluster",
+            token_prefix=wo_prefix,
+            token_hash=wo_hash,
+            enabled=True,
+            created_by=ADMIN_CTX.subject_id,
+        )
+        session.add_all([ma_rw, ma_wo])
+        session.flush()
+        create_or_update_role_binding(
+            session,
+            name="eso-rw-binding",
+            role_name="eso-readwrite",
+            scope_node_id=eso_dir.id,
+            subjects=[{"kind": "MachineAccount", "name": "eso-rw-cluster"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="eso-wo-binding",
+            role_name="eso-writer",
+            scope_node_id=eso_dir.id,
+            subjects=[{"kind": "MachineAccount", "name": "eso-writer-cluster"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+    # 1. Push a whole kv secret using format=raw (empty Content-Type tolerated, empty &property= ignored)
+    raw_kv = (
+        '{"DB_HOST":"pg.internal","DB_PASS":"s3cr3t","EMPTY_VAL":"",'
+        '"tls.crt":"-----BEGIN CERTIFICATE-----\\nLINE1\\n-----END CERTIFICATE-----",'
+        '".dockerconfigjson":"{\\"auths\\":{}}"}'
+    )
+    push1 = client.put(
+        "/api/v1/secrets/by-path?path=eso-sync/payments/app-config&create=true&secret_type=kv&format=raw&skip_unchanged=true&property=",
+        headers=_bearer(rw_token),
+        data=raw_kv,
+    )
+    assert push1.status_code == 201
+    p1_json = push1.get_json()
+    assert p1_json["created"] is True
+    assert p1_json["unchanged"] is False
+    assert p1_json["secret"]["secret_type"] == "kv"
+    assert p1_json["secret"]["current_version"] == 1
+    assert p1_json["secret"]["non_sensitive_meta"]["kv_keys"] == [
+        ".dockerconfigjson",
+        "DB_HOST",
+        "DB_PASS",
+        "EMPTY_VAL",
+        "tls.crt",
+    ]
+
+    # Count audit rows before unchanged no-op push
+    from sqlalchemy import func
+    from corvus.db.models import AuditLog
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        audit_before = int(
+            session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.actor_id == "eso-rw-cluster",
+                    AuditLog.resource_path == "/eso-sync/payments/app-config",
+                )
+            )
+            or 0
+        )
+
+    # 2. Repeat identical push with skip_unchanged=true -> 200 unchanged=True, no version bump, zero new audit rows
+    push_noop = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/payments/app-config&create=true&secret_type=kv&format=raw&skip_unchanged=true",
+        headers=_bearer(rw_token),
+        data=raw_kv,
+    )
+    assert push_noop.status_code == 200
+    assert push_noop.get_json()["unchanged"] is True
+    assert push_noop.get_json()["secret"]["current_version"] == 1
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        audit_after = int(
+            session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.actor_id == "eso-rw-cluster",
+                    AuditLog.resource_path == "/eso-sync/payments/app-config",
+                )
+            )
+            or 0
+        )
+    assert audit_after == audit_before
+
+    # 3. Pull back via ESO webhook (including dotted property validation -> 200 / 404)
+    pull_ok = client.get(
+        "/api/v1/eso/webhook?path=/eso-sync/payments/app-config&property=tls.crt&version=",
+        headers=_bearer(rw_token),
+    )
+    assert pull_ok.status_code == 200
+    assert pull_ok.get_json()["data"]["tls.crt"].startswith("-----BEGIN CERTIFICATE-----")
+    assert pull_ok.get_json()["data"][".dockerconfigjson"] == '{"auths":{}}'
+    assert pull_ok.get_json()["data"]["EMPTY_VAL"] == ""
+
+    pull_missing_prop = client.get(
+        "/api/v1/eso/webhook?path=/eso-sync/payments/app-config&property=DOES_NOT_EXIST",
+        headers=_bearer(rw_token),
+    )
+    assert pull_missing_prop.status_code == 404
+
+    # 4. Explicit secret_type mismatch returns 409 Conflict
+    mismatch = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/payments/app-config&create=true&secret_type=text",
+        headers=_bearer(rw_token),
+        json={"data": {"content": "wrong-type"}},
+    )
+    assert mismatch.status_code == 409
+
+    # 5. if_not_exists=true skips overwriting existing secret
+    skip_exists = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/payments/app-config&create=true&secret_type=kv&format=raw&if_not_exists=true",
+        headers=_bearer(rw_token),
+        json={"DB_HOST": "overwritten"},
+    )
+    assert skip_exists.status_code == 200
+    assert skip_exists.get_json()["skipped"] == "if_not_exists"
+    assert skip_exists.get_json()["secret"]["current_version"] == 1
+
+    # 6. Single-field property merge preserves sibling keys (value envelope + ESO remoteKey-keyed body)
+    prop_upd = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/payments/app-config&create=true&skip_unchanged=true&property=DB_PASS",
+        headers=_bearer(rw_token),
+        json={"value": "rotated-pw"},
+    )
+    assert prop_upd.status_code == 200
+    assert prop_upd.get_json()["unchanged"] is False
+    assert prop_upd.get_json()["secret"]["current_version"] == 2
+
+    # Repeat identical property push -> unchanged=True, stays v2
+    prop_noop = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/payments/app-config&create=true&skip_unchanged=true&property=DB_PASS",
+        headers=_bearer(rw_token),
+        json={"/eso-sync/payments/app-config": "rotated-pw"},
+    )
+    assert prop_noop.status_code == 200
+    assert prop_noop.get_json()["unchanged"] is True
+    assert prop_noop.get_json()["secret"]["current_version"] == 2
+
+    pull_after = client.get("/api/v1/eso/webhook?path=/eso-sync/payments/app-config", headers=_bearer(rw_token))
+    assert pull_after.get_json()["data"]["DB_PASS"] == "rotated-pw"
+    assert pull_after.get_json()["data"]["DB_HOST"] == "pg.internal"
+
+    # 7. Structured account secret created via POST /api/v1/secrets/by-path + single-property merge
+    acc_create = client.post(
+        "/api/v1/secrets/by-path?path=/eso-sync/db-creds&secret_type=account",
+        headers=_bearer(rw_token),
+        json={"data": {"username": "svc_user", "password": "pw1", "url": "postgres://db/app"}},
+    )
+    assert acc_create.status_code == 201
+    acc_prop = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/db-creds&property=password&skip_unchanged=true",
+        headers=_bearer(rw_token),
+        data="pw2",
+        content_type="text/plain",
+    )
+    assert acc_prop.status_code == 200
+    assert acc_prop.get_json()["secret"]["current_version"] == 2
+    acc_pull = client.get("/api/v1/eso/webhook?path=/eso-sync/db-creds", headers=_bearer(rw_token))
+    assert acc_pull.get_json()["data"]["username"] == "svc_user"
+    assert acc_pull.get_json()["data"]["password"] == "pw2"
+
+    # 8. Write-only eso-writer: can push whole secret, falls back on skip_unchanged=true, gets 403 on partial ?property=, can soft-delete
+    wo_push1 = client.post(
+        "/api/v1/secrets/by-path?path=/eso-sync/wo-item&secret_type=kv&format=raw&skip_unchanged=true",
+        headers=_bearer(wo_token),
+        json={"K1": "V1"},
+    )
+    assert wo_push1.status_code == 201
+    wo_push2 = client.put(
+        "/api/v1/secrets/by-path?path=/eso-sync/wo-item&create=true&secret_type=kv&format=raw&skip_unchanged=true",
+        headers=_bearer(wo_token),
+        json={"K1": "V1"},
+    )
+    assert wo_push2.status_code == 200
+    assert wo_push2.get_json()["unchanged"] is False
+    assert wo_push2.get_json()["secret"]["current_version"] == 2
+    assert (
+        client.put(
+            "/api/v1/secrets/by-path?path=/eso-sync/wo-item&property=K1",
+            headers=_bearer(wo_token),
+            json={"value": "V2"},
+        ).status_code
+        == 403
+    )
+    assert client.delete("/api/v1/secrets/by-path?path=/eso-sync/wo-item", headers=_bearer(wo_token)).status_code == 200
+
+    # 9. DELETE ?property= removes single key, auto soft-deletes when last key is removed, and ignore_not_found=true returns 200
+    client.post(
+        "/api/v1/secrets/by-path?path=/eso-sync/two-keys&secret_type=kv&format=raw",
+        headers=_bearer(rw_token),
+        json={"A": "1", "B": "2"},
+    )
+    del_a = client.delete(
+        "/api/v1/secrets/by-path?path=/eso-sync/two-keys&property=A",
+        headers=_bearer(rw_token),
+    )
+    assert del_a.status_code == 200
+    assert del_a.get_json()["secret_deleted"] is False
+    assert del_a.get_json()["secret"]["non_sensitive_meta"]["kv_keys"] == ["B"]
+
+    del_b = client.delete(
+        "/api/v1/secrets/by-path?path=/eso-sync/two-keys&property=B",
+        headers=_bearer(rw_token),
+    )
+    assert del_b.status_code == 200
+    assert del_b.get_json()["secret_deleted"] is True
+
+    # Already deleted -> 404 by default, 200 with ignore_not_found=true
+    assert client.delete("/api/v1/secrets/by-path?path=/eso-sync/two-keys", headers=_bearer(rw_token)).status_code == 404
+    del_ign = client.delete(
+        "/api/v1/secrets/by-path?path=/eso-sync/two-keys&ignore_not_found=true",
+        headers=_bearer(rw_token),
+    )
+    assert del_ign.status_code == 200
+    assert del_ign.get_json()["not_found"] is True
+
+    # Re-pushing at the same path after soft-delete succeeds while the old node remains in Trash
+    repush = client.post(
+        "/api/v1/secrets/by-path?path=/eso-sync/two-keys&secret_type=kv&format=raw",
+        headers=_bearer(rw_token),
+        json={"C": "3"},
+    )
+    assert repush.status_code == 201
+    assert repush.get_json()["secret"]["current_version"] == 1

@@ -10,6 +10,7 @@ from typing import Any
 
 from flask import Response, current_app, flash, redirect, render_template, request, url_for
 from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload
 
 from corvus.audit.logger import apply_audit_log_filters
 from corvus.auth.machine_token import create_machine_account, rotate_machine_account
@@ -19,7 +20,7 @@ from corvus.crd.engine import (
     export_machine_account_yaml,
     export_secret_type_yaml,
 )
-from corvus.db.models import AuditLog, MachineAccount, Secret, SecretType
+from corvus.db.models import AuditLog, MachineAccount, RoleBinding, Secret, SecretType
 from corvus.db.rls import rls_session
 from corvus.secrets.schemas import SecretTypeSchemaSpec
 from corvus.secrets.service import (
@@ -448,6 +449,24 @@ def _render_machine_accounts_page(
     now_utc = datetime.now(timezone.utc)
     accounts = list(session.scalars(select(MachineAccount).order_by(MachineAccount.name.asc())))
     account_yamls = {str(ma.id): export_machine_account_yaml(ma) for ma in accounts}
+    ma_bindings_map: dict[str, list[dict[str, str]]] = {ma.name: [] for ma in accounts}
+    visible_bindings = list(
+        session.scalars(
+            select(RoleBinding)
+            .options(joinedload(RoleBinding.role), joinedload(RoleBinding.scope_node))
+            .order_by(RoleBinding.name.asc())
+        )
+    )
+    for rb in visible_bindings:
+        role_name = rb.role.name if rb.role else "unknown"
+        scope_path = rb.scope_node.full_path if rb.scope_node else "cluster-wide"
+        for subj in rb.subjects or []:
+            if isinstance(subj, dict) and subj.get("kind") == "MachineAccount":
+                sname = str(subj.get("name") or "")
+                if sname in ma_bindings_map:
+                    ma_bindings_map[sname].append(
+                        {"role_name": role_name, "scope_path": scope_path, "binding_name": rb.name}
+                    )
     ma_remaining_days = {
         str(ma.id): str(max(1, math.ceil((ma.expires_at - now_utc).total_seconds() / 86400)))
         if (ma.expires_at and ma.expires_at > now_utc)
@@ -465,6 +484,7 @@ def _render_machine_accounts_page(
         nav_perms=nav_perms,
         accounts=accounts,
         account_yamls=account_yamls,
+        ma_bindings_map=ma_bindings_map,
         ma_remaining_days=ma_remaining_days,
         machine_accounts_all_yaml=ma_all_yaml,
         generated_token=generated_token,

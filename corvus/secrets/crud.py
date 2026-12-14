@@ -147,6 +147,11 @@ def update_secret_value(
         blank_secret_ids = [
             fid for fid in secret_ids if merged_payload.get(fid) in (None, "")
         ]
+        if schema.inputs.allow_extra_fields:
+            static_ids = {f.id for f in schema.inputs.fields}
+            for k, v in merged_payload.items():
+                if k not in static_ids and v in (None, ""):
+                    blank_secret_ids.append(k)
         if blank_secret_ids:
             prev_sv = session.scalar(
                 select(SecretVersion).where(
@@ -209,6 +214,112 @@ def update_secret_value(
     session.add(sv)
     session.flush()
     return sv
+
+
+def update_secret_value_if_changed(
+    session: Session,
+    crypto: EnvelopeCrypto,
+    *,
+    node_id: uuid.UUID,
+    raw_payload: dict[str, Any],
+    updated_by: str,
+    preserve_blank_secrets: bool = False,
+    expires_at: datetime | None = None,
+    update_expiry: bool = False,
+    clear_expiry: bool = False,
+    change_note: str | None = None,
+    custom_metadata: dict[str, Any] | None = None,
+    update_metadata: bool = False,
+    skip_unchanged: bool = False,
+) -> tuple[SecretVersion, bool]:
+    """Update a secret, optionally skipping version creation when payload, labels, and expiry are identical.
+
+    Returns (secret_version, changed). When skip_unchanged=True and the caller lacks
+    secrets:read_secret_value (write-only role), gracefully falls back to writing a new version.
+    """
+    if skip_unchanged:
+        node = session.scalar(
+            select(Node)
+            .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+            .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
+        )
+        if not node or not node.secret:
+            raise NotFoundError("Secret not found")
+        if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+            raise PermissionDeniedError("Not permitted to update this secret")
+
+        prev_sv = session.scalar(
+            select(SecretVersion).where(
+                SecretVersion.node_id == node.id,
+                SecretVersion.version == node.secret.current_version,
+            )
+        )
+        if prev_sv is not None:
+            secret_type = node.secret.secret_type
+            prev_payload = crypto.decrypt_secret(
+                prev_sv.encrypted_payload,
+                prev_sv.wrapped_dek,
+                prev_sv.key_version,
+                node_id=node.id,
+                secret_type_id=secret_type.id,
+                version=prev_sv.version,
+            )
+            candidate_payload = dict(raw_payload)
+            if preserve_blank_secrets:
+                schema = SecretTypeSchemaSpec.model_validate(secret_type.schema_spec)
+                static_ids = {f.id for f in schema.inputs.fields}
+                for fid in schema.secret_field_ids():
+                    if candidate_payload.get(fid) in (None, "") and fid in prev_payload:
+                        candidate_payload[fid] = prev_payload[fid]
+                if schema.inputs.allow_extra_fields:
+                    for k, v in list(candidate_payload.items()):
+                        if k not in static_ids and v in (None, "") and k in prev_payload:
+                            candidate_payload[k] = prev_payload[k]
+
+            cleaned_payload = validate_secret_payload(secret_type.schema_spec, candidate_payload)
+            clean_custom_meta = (
+                validate_custom_metadata(custom_metadata) if update_metadata else None
+            )
+
+            prev_cert_not_after = extract_cert_not_after(node.secret.non_sensitive_meta)
+            new_meta = extract_non_sensitive_metadata(
+                secret_type.name, secret_type.schema_spec, cleaned_payload
+            )
+            new_cert_not_after = extract_cert_not_after(new_meta)
+            target_expires_at = node.secret.expires_at
+            if clear_expiry:
+                target_expires_at = None
+            elif update_expiry and expires_at is not None:
+                target_expires_at = expires_at
+            elif new_cert_not_after is not None and (
+                node.secret.expires_at is None or node.secret.expires_at == prev_cert_not_after
+            ):
+                target_expires_at = new_cert_not_after
+
+            payload_same = prev_payload == cleaned_payload
+            labels_same = (not update_metadata) or (
+                dict(node.secret.custom_metadata or {}) == (clean_custom_meta or {})
+            )
+            expiry_same = target_expires_at == node.secret.expires_at
+
+            if payload_same and labels_same and expiry_same:
+                return prev_sv, False
+
+    sv = update_secret_value(
+        session,
+        crypto,
+        node_id=node_id,
+        raw_payload=raw_payload,
+        updated_by=updated_by,
+        preserve_blank_secrets=preserve_blank_secrets,
+        expires_at=expires_at,
+        update_expiry=update_expiry,
+        clear_expiry=clear_expiry,
+        change_note=change_note,
+        custom_metadata=custom_metadata,
+        update_metadata=update_metadata,
+    )
+    return sv, True
 
 
 def update_secret_expiry(
@@ -412,7 +523,9 @@ def get_masked_secret_fields(
     """Build display field metadata without decrypting secret values."""
     schema = SecretTypeSchemaSpec.model_validate(secret_type.schema_spec)
     result: list[dict[str, Any]] = []
+    static_ids: set[str] = set()
     for field in schema.inputs.fields:
+        static_ids.add(field.id)
         display_val = None if field.secret else non_sensitive_meta.get(f"field_{field.id}", "")
         result.append(
             {
@@ -426,4 +539,20 @@ def get_masked_secret_fields(
                 "value": display_val,
             }
         )
+    if schema.inputs.allow_extra_fields:
+        kv_keys = (non_sensitive_meta or {}).get("kv_keys") or []
+        for k in kv_keys:
+            if isinstance(k, str) and k not in static_ids:
+                result.append(
+                    {
+                        "id": k,
+                        "label": k,
+                        "type": "string",
+                        "secret": True,
+                        "multiline": False,
+                        "help_text": "",
+                        "required": False,
+                        "value": None,
+                    }
+                )
     return result

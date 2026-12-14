@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -153,8 +154,17 @@ def _nav_permissions(session) -> dict[str, Any]:
 
 
 def _extract_secret_form_payload(form) -> dict[str, Any]:
-    """Extract field_* inputs from Flask MultiDict, taking the last value so hidden+checkbox boolean pairs work."""
+    """Extract field_* inputs and optional kv_payload_json from Flask MultiDict."""
     raw_payload: dict[str, Any] = {}
+    kv_raw = (form.get("kv_payload_json") or "").strip()
+    if kv_raw:
+        try:
+            parsed_kv = json.loads(kv_raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Invalid key-value payload JSON") from exc
+        if not isinstance(parsed_kv, dict):
+            raise ValueError("Key-value payload must be a JSON object")
+        raw_payload.update(parsed_kv)
     for key in form.keys():
         if key.startswith("field_"):
             vals = form.getlist(key)
@@ -287,6 +297,7 @@ def _load_node_detail_context(session, node_id: uuid.UUID) -> dict[str, Any]:
     edit_non_sensitive_values = {
         f["id"]: f["value"] for f in fields if not f["secret"] and f["value"] is not None
     }
+    edit_kv_keys = list((node.secret.non_sensitive_meta or {}).get("kv_keys") or [])
     versions: list[SecretVersion] = []
     if can_reveal:
         versions = list(
@@ -303,6 +314,7 @@ def _load_node_detail_context(session, node_id: uuid.UUID) -> dict[str, Any]:
         "secret_type": node.secret.secret_type,
         "edit_schema": edit_schema,
         "edit_non_sensitive_values": edit_non_sensitive_values,
+        "edit_kv_keys": edit_kv_keys,
         "fields": fields,
         "versions": versions,
         "breadcrumbs": breadcrumbs,

@@ -23,10 +23,14 @@ eso_bp = Blueprint("eso", __name__, url_prefix="/api/v1/eso")
 
 
 def _extract_params() -> dict[str, Any]:
-    if request.method == "POST" and request.is_json:
-        body = request.get_json(silent=True) or {}
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        if body is None:
+            body = request.get_json(force=True, silent=True)
         if isinstance(body, dict):
-            return body
+            merged = dict(request.args)
+            merged.update(body)
+            return merged
     return dict(request.args)
 
 
@@ -63,10 +67,11 @@ def eso_webhook():
         return jsonify({"error": exc.message}), 401
 
     params = _extract_params()
-    path_param = (params.get("path") or "").strip()
-    id_param = (params.get("id") or "").strip()
-    prefix_param = (params.get("prefix") or "").strip()
-    selector_param = (params.get("selector") or "").strip()
+    path_param = str(params.get("path") or "").strip()
+    id_param = str(params.get("id") or "").strip()
+    property_param = str(params.get("property") or "").strip()
+    prefix_param = str(params.get("prefix") or "").strip()
+    selector_param = str(params.get("selector") or "").strip()
 
     if prefix_param or selector_param:
         return (
@@ -134,6 +139,21 @@ def eso_webhook():
             n, sec, sv, payload = decrypt_secret_version(
                 session, crypto, node_id=target_node.id, version=version_int
             )
+            if property_param and property_param not in payload:
+                write_audit_event(
+                    engine,
+                    actor_type=ctx.subject_type,
+                    actor_id=ctx.subject_id,
+                    action="eso_fetch",
+                    resource_type="secrets",
+                    resource_id=str(n.id),
+                    resource_path=n.full_path,
+                    status="deny",
+                    source_ip=source_ip,
+                    details={"reason": "property_not_found", "property": property_param},
+                )
+                return jsonify({"error": f"Property '{property_param}' not found on secret '{n.full_path}'"}), 404
+
             exp = evaluate_expiry(sec.expires_at, warning_days=warning_days)
 
             should_log = bool(

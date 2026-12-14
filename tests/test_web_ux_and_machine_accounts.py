@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -49,7 +50,6 @@ def _extract_csrf(html: str) -> str:
 def test_machine_accounts_ui_eso_removal_audit_dedupe_and_token_cache(pg_app):
     """Verify /machine-accounts RBAC & token badges, complete removal of ESO wizard/snippets/tester,
     ESO audit deduplication, and immediate token cache invalidation on rotation/disable."""
-    import re
     import yaml
 
     sf = pg_app.extensions["corvus_session_factory"]
@@ -549,4 +549,85 @@ spec:
     err_resp = client.get("/machine-accounts", headers=dev_headers)
     assert err_resp.status_code == 403
     assert "HTTP 403" in err_resp.get_data(as_text=True)
+
+    # 6. Flexible kv SecretType Web UI: create via kv_payload_json, reveal dotted key, edit preserving blank, Secret YAML
+    with rls_session(sf, ADMIN_CTX) as session:
+        kv_type = session.scalar(select(SecretType).where(SecretType.name == "kv"))
+        assert kv_type is not None
+        kv_type_id = str(kv_type.id)
+
+    create_kv = client.post(
+        "/secrets",
+        data={
+            "_csrf_token": admin_csrf,
+            "name": "k8s-kv-bundle",
+            "parent_id": "",
+            "secret_type_id": kv_type_id,
+            "kv_payload_json": json.dumps({"API_KEY": "secret-1", "tls.crt": "PEM-BODY"}),
+        },
+        headers=admin_headers,
+        follow_redirects=False,
+    )
+    assert create_kv.status_code in (200, 302)
+    with rls_session(sf, ADMIN_CTX) as session:
+        kv_node = session.scalar(select(Node).where(Node.full_path == "/k8s-kv-bundle"))
+        assert kv_node is not None
+        kv_node_id = kv_node.id
+
+    kv_detail = client.get(f"/nodes/{kv_node_id}", headers=admin_headers).get_data(as_text=True)
+    assert "tls.crt" in kv_detail
+    assert "API_KEY" in kv_detail
+    assert 'hx-target="#field-val-1"' in kv_detail
+    assert "kvSecretEditor" in kv_detail
+
+    rev_dotted = client.post(
+        f"/nodes/{kv_node_id}/reveal/tls.crt",
+        data={"_csrf_token": admin_csrf},
+        headers=admin_headers,
+    )
+    assert rev_dotted.status_code == 200
+    assert "PEM-BODY" in rev_dotted.get_data(as_text=True)
+
+    # Edit kv secret: keep tls.crt blank (preserved), add NEW_KEY, drop API_KEY
+    upd_kv = client.post(
+        f"/secrets/{kv_node_id}/update",
+        data={
+            "_csrf_token": admin_csrf,
+            "kv_payload_json": json.dumps({"tls.crt": "", "NEW_KEY": "fresh"}),
+        },
+        headers=admin_headers,
+        follow_redirects=False,
+    )
+    assert upd_kv.status_code in (200, 302)
+    with rls_session(sf, ADMIN_CTX) as session:
+        _n, _sec, sv, payload = decrypt_secret_version(session, crypto, node_id=kv_node_id)
+        assert sv.version == 2
+        assert payload == {"tls.crt": "PEM-BODY", "NEW_KEY": "fresh"}
+
+    # MachineAccounts page displays bound RBAC role badges when accounts exist
+    _tok, ma_pfx, ma_h = generate_machine_token()
+    with rls_session(sf, ADMIN_CTX) as session:
+        session.add(
+            MachineAccount(
+                name="ui-eso-rw",
+                description="UI badge check",
+                token_prefix=ma_pfx,
+                token_hash=ma_h,
+                enabled=True,
+                created_by=ADMIN_CTX.subject_id,
+            )
+        )
+        session.flush()
+        create_or_update_role_binding(
+            session,
+            name="ui-eso-rw-binding",
+            role_name="eso-readwrite",
+            scope_node_id=yaml_dir_id,
+            subjects=[{"kind": "MachineAccount", "name": "ui-eso-rw"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+    ma_page = client.get("/machine-accounts", headers=admin_headers).get_data(as_text=True)
+    assert "Roles" in ma_page
+    assert "eso-readwrite @ /yaml-secrets" in ma_page
+    assert "permissions governed by RBAC RoleBindings" in ma_page
 

@@ -88,6 +88,8 @@ def api_audit(
 
 def json_body(*, required: bool = False) -> dict[str, Any]:
     raw = request.get_json(silent=True)
+    if raw is None and request.get_data(cache=True, as_text=True).strip():
+        raw = request.get_json(force=True, silent=True)
     if raw is None:
         if required:
             raise CorvusError("Expected a JSON object request body", status_code=400)
@@ -300,13 +302,22 @@ def serialize_audit_log(row: AuditLog) -> dict[str, Any]:
 _MACHINE_ACCOUNT_WRITE_ENDPOINTS = frozenset(
     {
         "api_v1.create_directory_api",
+        "api_v1.patch_directory_by_path",
+        "api_v1.patch_directory_by_id",
+        "api_v1.delete_directory_by_path",
+        "api_v1.delete_directory_by_id",
         "api_v1.create_secret_api",
         "api_v1.put_secret_by_path",
         "api_v1.put_secret_by_id",
+        "api_v1.patch_secret_by_path",
+        "api_v1.patch_secret_by_id",
         "api_v1.put_secret_metadata_by_path",
         "api_v1.put_secret_metadata_by_id",
         "api_v1.put_secret_expiry_by_path",
         "api_v1.put_secret_expiry_by_id",
+        "api_v1.delete_secret_by_path",
+        "api_v1.delete_secret_by_id",
+        "api_v1.restore_secret_version_api",
     }
 )
 
@@ -337,7 +348,7 @@ def authenticate_api_v1_request():
 
     if method == "machine_account" and request.method not in {"GET", "HEAD", "OPTIONS"}:
         allowed_write = (
-            request.method in {"POST", "PUT", "PATCH"}
+            request.method in {"POST", "PUT", "PATCH", "DELETE"}
             and request.endpoint in _MACHINE_ACCOUNT_WRITE_ENDPOINTS
         )
         if not allowed_write:

@@ -154,11 +154,17 @@ def export_secret_redacted_yaml(node: Node, secret: Secret) -> str:
     schema = SecretTypeSchemaSpec.model_validate(secret.secret_type.schema_spec)
     meta = secret.non_sensitive_meta or {}
     data_map: dict[str, Any] = {}
+    static_ids: set[str] = set()
     for f in schema.inputs.fields:
+        static_ids.add(f.id)
         if f.secret:
             data_map[f.id] = SECRET_REDACTED_SENTINEL
         else:
             data_map[f.id] = meta.get(f"field_{f.id}", "")
+    if schema.inputs.allow_extra_fields:
+        for k in meta.get("kv_keys") or []:
+            if isinstance(k, str) and k not in static_ids:
+                data_map[k] = SECRET_REDACTED_SENTINEL
     doc = _build_secret_yaml_doc(node, secret, data_map=data_map, redacted=True)
     return _dump_secret_yaml(doc)
 
@@ -171,9 +177,16 @@ def export_secret_unredacted_yaml(
     """Audited unredacted CRD YAML view for a Secret (multiline fields formatted with '|')."""
     schema = SecretTypeSchemaSpec.model_validate(secret.secret_type.schema_spec)
     data_map: dict[str, Any] = {}
+    static_ids: set[str] = set()
     for f in schema.inputs.fields:
+        static_ids.add(f.id)
         val = payload.get(f.id, "")
         data_map[f.id] = "" if val is None else str(val)
+    if schema.inputs.allow_extra_fields:
+        for k in sorted(payload.keys()):
+            if k not in static_ids:
+                val = payload.get(k, "")
+                data_map[k] = "" if val is None else str(val)
     doc = _build_secret_yaml_doc(node, secret, data_map=data_map, redacted=False)
     return _dump_secret_yaml(doc)
 

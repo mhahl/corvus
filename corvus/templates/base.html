@@ -113,7 +113,7 @@
           <a href="{{ url_for('web.expiring_view') }}" class="relative {% if active_nav == 'expiring' %}menu-active{% endif %}" x-bind:class="navLinkClasses" data-tip="Expiring secrets" {% if active_nav == 'expiring' %}aria-current="page"{% endif %}>
             {{ icon('clock', 16) }}
             {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
-            <span x-show="isCollapsed" x-cloak class="status status-xs {% if nav_perms.expired_count > 0 %}status-error{% else %}status-warning{% endif %} absolute top-1.5 right-1.5"></span>
+            <span x-show="isCollapsed" x-cloak class="status status-md {% if nav_perms.expired_count > 0 %}status-error{% else %}status-warning{% endif %} absolute top-1.5 right-1.5"></span>
             {% endif %}
             <span x-show="isExpanded" class="truncate flex-1">Expiring</span>
             {% if nav_perms and nav_perms.expiring_alert_count > 0 %}
@@ -239,8 +239,8 @@
       {% endfor %}
 
       {% if ns.top_banner %}
-      <div class="px-4 lg:px-6 pt-3 w-full">
-        <div role="alert" x-data="dismissibleBanner" x-show="visible" class="alert alert-soft {% if ns.top_banner[0] == 'error' %}alert-error{% else %}alert-warning{% endif %} py-2 text-xs flex items-center justify-between gap-2">
+      <div data-page-banner="1" x-data="dismissibleBanner" x-show="visible" class="px-4 lg:px-6 pt-3 w-full">
+        <div role="alert" class="alert alert-soft {% if ns.top_banner[0] == 'error' %}alert-error{% else %}alert-warning{% endif %} py-2 text-xs flex items-center justify-between gap-2">
           <span>{{ ns.top_banner[1] }}</span>
           <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" x-on:click="dismiss" title="Dismiss" aria-label="Dismiss notification">
             {{ icon('x', 16) }}

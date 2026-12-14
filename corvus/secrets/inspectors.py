@@ -83,12 +83,17 @@ def extract_non_sensitive_metadata(
     """Extract safe, non-sensitive summary metadata for UI badges and listings."""
     meta: dict[str, Any] = {}
     inputs = schema_spec.get("inputs", {})
+    static_ids: set[str] = set()
     for field in inputs.get("fields", []):
         fid = field["id"]
+        static_ids.add(fid)
         if not field.get("secret", False) and fid in payload:
             val = payload[fid]
             if isinstance(val, str) and len(val) <= 128 and "\n" not in val and val != "":
                 meta[f"field_{fid}"] = val
+
+    if inputs.get("allow_extra_fields"):
+        meta["kv_keys"] = sorted(k for k in payload.keys() if k not in static_ids)
 
     if secret_type_name == "certificate":
         meta.update(_inspect_certificate(payload))

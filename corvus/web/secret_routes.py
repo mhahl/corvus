@@ -80,10 +80,11 @@ def create_secret_route():
     parent_raw = request.form.get("parent_id", "").strip()
     parent_id = uuid.UUID(parent_raw) if parent_raw else None
     secret_type_id = uuid.UUID(request.form["secret_type_id"])
-    raw_payload = _extract_secret_form_payload(request.form)
+    raw_payload: dict[str, Any] = {}
     change_note = request.form.get("change_note", "").strip() or None
 
     try:
+        raw_payload = _extract_secret_form_payload(request.form)
         expires_at = parse_expiry_input(request.form.get("expires_at"))
         _has_meta, custom_metadata = _extract_metadata_form(request.form)
         with rls_session(sf, _ctx()) as session:
@@ -180,13 +181,13 @@ def create_secret_yaml_route():
 def update_secret_route(node_id: uuid.UUID):
     sf = current_app.extensions["corvus_session_factory"]
     crypto = current_app.extensions["corvus_crypto"]
-    raw_payload = _extract_secret_form_payload(request.form)
     change_note = request.form.get("change_note", "").strip() or None
 
     clear_expiry = request.form.get("clear_expiry") in {"1", "true", "on"}
     raw_expires = request.form.get("expires_at", "").strip()
 
     try:
+        raw_payload = _extract_secret_form_payload(request.form)
         expires_at = None if clear_expiry else parse_expiry_input(raw_expires)
         has_meta, custom_metadata = _extract_metadata_form(request.form)
         with rls_session(sf, _ctx()) as session:
@@ -497,6 +498,7 @@ def preload_secret_edit_form(node_id: uuid.UUID):
                 "partials/secret_type_fields.html",
                 schema=schema,
                 values=payload,
+                kv_keys=sorted(payload.keys()) if schema.inputs.allow_extra_fields else [],
                 is_edit=True,
                 show_plain_secrets=True,
                 field_id_prefix="edit_",

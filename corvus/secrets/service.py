@@ -11,6 +11,7 @@ from corvus.secrets.crud import (
     update_secret_expiry,
     update_secret_metadata,
     update_secret_value,
+    update_secret_value_if_changed,
 )
 from corvus.secrets.directories import (
     create_directory,
@@ -71,5 +72,6 @@ __all__ = [
     "update_secret_expiry",
     "update_secret_metadata",
     "update_secret_value",
+    "update_secret_value_if_changed",
     "validate_node_name",
 ]

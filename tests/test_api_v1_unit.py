@@ -138,6 +138,15 @@ def test_openapi_spec_structure():
     assert "application/yaml" in spec["paths"]["/api/v1/yaml"]["get"]["responses"]["200"]["content"]
     assert "include_revoked" in {p["name"] for p in spec["paths"]["/api/v1/tokens"]["get"]["parameters"]}
 
+    # ESO PushSecret & pull consistency parameters
+    assert "post" in spec["paths"]["/api/v1/secrets/by-path"]
+    by_path_put_params = {p["name"] for p in spec["paths"]["/api/v1/secrets/by-path"]["put"]["parameters"]}
+    assert {"path", "create", "secret_type", "format", "property", "skip_unchanged", "if_not_exists"} <= by_path_put_params
+    by_path_del_params = {p["name"] for p in spec["paths"]["/api/v1/secrets/by-path"]["delete"]["parameters"]}
+    assert {"path", "property", "ignore_not_found"} <= by_path_del_params
+    eso_get_params = {p["name"] for p in spec["paths"]["/api/v1/eso/webhook"]["get"]["parameters"]}
+    assert {"path", "id", "version", "property"} <= eso_get_params
+
     for schema_name in [
         "Error",
         "Directory",

@@ -14,9 +14,9 @@ flowchart LR
     Proxy -->|"X-Corvus-Proxy-Secret<br/>+ X-Forwarded-* + CSRF"| Web["Web UI Plane<br/>(/* routes)"]
 
     CLI["CLI / CI / Automation"] -->|"Authorization: Bearer corvus_pat_..."| Api["REST API v1 Plane<br/>(/api/v1/*)"]
-    Agent["Read-Only Client"] -->|"Authorization: Bearer corvus_ma_..."| Api
+    Agent["MachineAccount Client<br/>(ESO PushSecret / corvus-agent)"] -->|"Authorization: Bearer corvus_ma_..."| Api
 
-    ESO["External Secrets Operator"] -->|"Authorization: Bearer corvus_ma_..."| Webhook["ESO Webhook Plane<br/>(/api/v1/eso/webhook)"]
+    ESO["External Secrets Operator<br/>(ExternalSecret Pull)"] -->|"Authorization: Bearer corvus_ma_..."| Webhook["ESO Webhook Plane<br/>(/api/v1/eso/webhook)"]
 
     Web -->|"rls_session(user)"| PG[("PostgreSQL 16<br/>FORCE RLS (corvus_app)")]
     Api -->|"rls_session(user | machine_account)"| PG
@@ -26,8 +26,8 @@ flowchart LR
 | Plane | Routes | Accepted Credentials | Rejected Credentials | Write Access |
 | --- | --- | --- | --- | --- |
 | **Web UI** | `/*` (non-`/api/v1/`) | `oauth2-proxy` headers (`X-Forwarded-Email`, `X-Forwarded-User`, `X-Forwarded-Preferred-Username`, `X-Forwarded-Groups`) + constant-time `X-Corvus-Proxy-Secret` + CSRF token (`X-CSRFToken` / `_csrf_token`) | Bearer tokens, unauthenticated headers without valid proxy secret | Governed by user/group RBAC |
-| **REST API v1** | `/api/v1/*` (except `/api/v1/openapi.json` & `/api/v1/eso/webhook`) | `Authorization: Bearer corvus_pat_<8hex>_<secret>` (User PAT) or `corvus_ma_<8hex>_<secret>` (MachineAccount) | Session cookies, `oauth2-proxy` headers | **PATs:** governed by user/group RBAC. **MachineAccounts:** `403` on non-`GET`/`HEAD`/`OPTIONS` |
-| **ESO Webhook** | `/api/v1/eso/webhook` | `Authorization: Bearer corvus_ma_<8hex>_<secret>` (MachineAccount only) | Session cookies, `oauth2-proxy` headers, User PATs (`401`) | Strictly read-only (`GET`/`POST` fetch only) |
+| **REST API v1** | `/api/v1/*` (except `/api/v1/openapi.json` & `/api/v1/eso/webhook`) | `Authorization: Bearer corvus_pat_<8hex>_<secret>` (User PAT) or `corvus_ma_<8hex>_<secret>` (MachineAccount) | Session cookies, `oauth2-proxy` headers | **PATs:** governed by user/group RBAC. **MachineAccounts:** RBAC-governed vault reads/writes/soft-deletes only; `403` on Trash, purge, PATs, YAML, and admin/RBAC mutations |
+| **ESO Webhook** | `/api/v1/eso/webhook` | `Authorization: Bearer corvus_ma_<8hex>_<secret>` (MachineAccount only) | Session cookies, `oauth2-proxy` headers, User PATs (`401`) | Strictly read-only (`GET`/`POST` fetch only; use `/api/v1/secrets/by-path` for `PushSecret`) |
 
 ### OIDC Identity Sync
 
@@ -60,10 +60,10 @@ Because `set_config(..., true)` is transaction-local, pooled connections never l
 
 ```mermaid
 flowchart TD
-    Query["SQL Query on nodes / secrets / secret_versions"] --> RLS["PostgreSQL FORCE RLS Policy"]
-    RLS -->|"Check write op?"| MA{"subject_type == 'machine_account'?"}
-    MA -->|"Yes (INSERT/UPDATE/DELETE)"| Deny["Denied by RLS"]
-    MA -->|"No, or SELECT"| Perm["app.has_permission(node.ancestor_ltree, resource, verb)"]
+    Query["SQL Query on nodes / secrets / secret_versions / admin tables"] --> RLS["PostgreSQL FORCE RLS Policy"]
+    RLS -->|"Trash / Purge / PAT / Admin / RBAC write?"| MA{"subject_type == 'machine_account'?"}
+    MA -->|"Yes"| Deny["Hard-Denied by RLS"]
+    MA -->|"No, or Active Vault Op"| Perm["app.has_permission(node.ancestor_ltree, resource, verb)"]
     Perm --> Match["Match role_bindings where<br/>(scope_ltree IS NULL OR scope_ltree @> node.ancestor_ltree)<br/>AND app.subject_matches_binding(subjects)<br/>AND app.role_allows(role.rules, resource, verb)"]
     Match -->|"Directory tree listing"| Ancestor["nodes_select_active also allows<br/>app.has_descendant_permission(ancestor_ltree)<br/>for ancestor traversal visibility"]
 ```
@@ -72,9 +72,9 @@ flowchart TD
 
 | Table | `SELECT` Policy | `INSERT` / `UPDATE` / `DELETE` Policy |
 | --- | --- | --- |
-| `nodes` | Active nodes: `has_permission(ancestor_ltree, resource, get\|list\|read_secret_value)` or `has_descendant_permission(ancestor_ltree)` on directories. Deleted nodes: `subject_type <> 'machine_account'` and `delete\|restore\|purge`. | Strictly blocked for `machine_account`. Requires `create`, `update`, `delete`, `restore`, or `purge` at `ancestor_ltree`. |
-| `secrets` | Active secrets: `get\|list\|read_secret_value`. Deleted secrets: `subject_type <> 'machine_account'` and `restore\|purge`. | Strictly blocked for `machine_account`. Requires `create`, `update`, or `purge` on parent node. |
-| `secret_versions` | Requires `secrets:read_secret_value` on active node (or `restore\|purge` for non-`machine_account` on deleted node). | Strictly blocked for `machine_account`. `INSERT` requires `create\|update`; `UPDATE` blocked by trigger; `DELETE` requires `purge`. |
+| `nodes` | Active nodes: `has_permission(ancestor_ltree, resource, get\|list\|read_secret_value)` or `has_descendant_permission(ancestor_ltree)` on directories. Deleted nodes: `subject_type <> 'machine_account'` and `delete\|restore\|purge`. | Active `INSERT`, `UPDATE`, and soft-delete (`nodes_soft_delete`): governed by `has_permission(ancestor_ltree, resource, create\|update\|delete)` for both users and `machine_account`s. Trash `restore` and permanent `purge` (`DELETE`): strictly blocked for `machine_account`. |
+| `secrets` | Active secrets: `get\|list\|read_secret_value`. Deleted secrets: `subject_type <> 'machine_account'` and `restore\|purge`. | `INSERT` (`create`) and `UPDATE` (`update`): governed by `has_permission()` on active parent node. Permanent `DELETE` (`purge`): strictly blocked for `machine_account`. |
+| `secret_versions` | Requires `secrets:read_secret_value` on active node (or `restore\|purge` for non-`machine_account` on deleted node). | `INSERT` requires `create\|update` on active node; `UPDATE` blocked by immutability trigger; `DELETE` (`purge`) strictly blocked for `machine_account`. |
 | `secret_types` | Readable by all authenticated principals. | Strictly blocked for `machine_account`. Requires `secretTypes:create\|update\|delete`; built-in types cannot be deleted. |
 | `roles` | Readable by all authenticated principals. | Strictly blocked for `machine_account`. Requires `roles:create\|update\|delete`; built-in roles cannot be updated or deleted. |
 | `role_bindings` | Cluster-wide (`scope_ltree IS NULL`) or directory-scoped (`roleBindings:get\|list` or `has_descendant_permission`). | Strictly blocked for `machine_account`. Requires `roleBindings:create\|update\|delete` at `scope_ltree`. |

@@ -33,12 +33,15 @@ from corvus.secrets.metadata import (
     has_metadata_diff,
     parse_selector_expression,
 )
+from corvus.secrets.schemas import SecretTypeSchemaSpec
 from corvus.secrets.service import (
     CorvusError,
     NotFoundError,
+    PermissionDeniedError,
     create_secret,
     decrypt_secret_version,
     escape_sql_like,
+    has_permission,
     normalize_path,
     record_node_access,
     rename_or_move_node,
@@ -46,6 +49,7 @@ from corvus.secrets.service import (
     update_secret_expiry,
     update_secret_metadata,
     update_secret_value,
+    update_secret_value_if_changed,
 )
 
 
@@ -273,7 +277,13 @@ def get_secret_value_by_id(node_id: uuid.UUID):
         return _get_secret_value_response(session, node)
 
 
-def _update_secret_from_body(session, node: Node, body: dict[str, Any]) -> dict[str, Any]:
+def _update_secret_from_body(
+    session,
+    node: Node,
+    body: dict[str, Any],
+    *,
+    skip_unchanged: bool = False,
+) -> dict[str, Any]:
     assert node.secret is not None
     data = body.get("data")
     if not isinstance(data, dict):
@@ -293,7 +303,7 @@ def _update_secret_from_body(session, node: Node, body: dict[str, Any]) -> dict[
     new_labels = body.get("labels") if has_labels else None
     change_note = (body.get("change_note") or "").strip() or None
 
-    sv = update_secret_value(
+    sv, changed = update_secret_value_if_changed(
         session,
         _crypto(),
         node_id=node.id,
@@ -306,31 +316,126 @@ def _update_secret_from_body(session, node: Node, body: dict[str, Any]) -> dict[
         change_note=change_note,
         custom_metadata=new_labels,
         update_metadata=has_labels,
+        skip_unchanged=skip_unchanged,
     )
-    audit_details: dict[str, Any] = {
-        "version": sv.version,
-        "change_note": change_note,
-        "expires_at": node.secret.expires_at.isoformat() if node.secret.expires_at else None,
-    }
-    if has_labels:
-        diff = diff_custom_metadata(old_labels, node.secret.custom_metadata)
-        if has_metadata_diff(diff):
-            audit_details["metadata_diff"] = diff
-    api_audit("update", "secrets", resource_id=str(node.id), resource_path=node.full_path, details=audit_details)
+    if changed:
+        audit_details: dict[str, Any] = {
+            "version": sv.version,
+            "change_note": change_note,
+            "expires_at": node.secret.expires_at.isoformat() if node.secret.expires_at else None,
+        }
+        if has_labels:
+            diff = diff_custom_metadata(old_labels, node.secret.custom_metadata)
+            if has_metadata_diff(diff):
+                audit_details["metadata_diff"] = diff
+        api_audit("update", "secrets", resource_id=str(node.id), resource_path=node.full_path, details=audit_details)
     return {
+        "unchanged": not changed,
         "version": serialize_version(sv),
         "secret": serialize_secret(node, node.secret, warning_days=_warning_days()),
     }
 
 
-@api_v1_bp.route("/secrets/by-path", methods=["PUT"])
+def _parse_optional_json_or_raw() -> tuple[dict[str, Any] | None, str]:
+    raw_text = request.get_data(cache=True, as_text=True)
+    parsed = request.get_json(silent=True)
+    if parsed is None and raw_text.strip():
+        parsed = request.get_json(force=True, silent=True)
+    if isinstance(parsed, dict):
+        return parsed, raw_text
+    if parsed is not None:
+        raise CorvusError("JSON request body must be an object", status_code=400)
+    return None, raw_text
+
+
+def _extract_property_push_value(
+    parsed_body: dict[str, Any] | None,
+    raw_text: str,
+    *,
+    prop_name: str,
+    raw_path: str,
+    clean_path: str,
+) -> Any:
+    """Extract a single property value from ESO PushSecret or REST bodies."""
+    if parsed_body is not None:
+        if "value" in parsed_body:
+            return parsed_body["value"]
+        if isinstance(parsed_body.get("data"), dict) and prop_name in parsed_body["data"]:
+            return parsed_body["data"][prop_name]
+        if prop_name in parsed_body:
+            return parsed_body[prop_name]
+        if clean_path in parsed_body:
+            return parsed_body[clean_path]
+        if raw_path in parsed_body:
+            return parsed_body[raw_path]
+        if len(parsed_body) == 1:
+            # Handle ESO default remoteKey-keyed single-value JSON map when remoteKey differs slightly
+            only_key, only_val = next(iter(parsed_body.items()))
+            if only_key not in {"secret_type", "secret_type_id", "labels", "expires_at", "change_note"}:
+                return only_val
+        raise CorvusError(
+            f"Provide 'value', 'data.{prop_name}', or '{prop_name}' when pushing property '{prop_name}'",
+            status_code=400,
+        )
+    return raw_text
+
+
+@api_v1_bp.route("/secrets/by-path", methods=["PUT", "POST"])
 def put_secret_by_path():
+    parsed_body, raw_text = _parse_optional_json_or_raw()
     raw_path = (request.args.get("path") or "").strip()
+    if not raw_path and request.method == "POST" and parsed_body and isinstance(parsed_body.get("path"), str):
+        raw_path = parsed_body["path"].strip()
     if not raw_path:
         raise CorvusError("Query parameter 'path' is required", status_code=400)
-    allow_create = parse_bool_param(request.args.get("create"), default=False)
-    body = json_body(required=True)
+
     clean_path = normalize_path(raw_path)
+    if clean_path == "/":
+        raise CorvusError("Secret path cannot be '/'", status_code=400)
+
+    default_create = request.method == "POST"
+    allow_create = parse_bool_param(request.args.get("create"), default=default_create)
+    fmt = (request.args.get("format") or "envelope").strip().lower()
+    if fmt not in {"envelope", "raw"}:
+        raise CorvusError("Query parameter 'format' must be 'envelope' or 'raw'", status_code=400)
+
+    prop_name = (request.args.get("property") or "").strip()
+    query_secret_type = (request.args.get("secret_type") or "").strip()
+
+    if fmt == "raw":
+        if parsed_body is None and not prop_name:
+            raise CorvusError("Expected a JSON object request body for format=raw", status_code=400)
+        envelope_body: dict[str, Any] = {}
+        explicit_secret_type = query_secret_type or None
+        skip_unchanged = parse_bool_param(request.args.get("skip_unchanged"), default=False)
+        if_not_exists = parse_bool_param(request.args.get("if_not_exists"), default=False)
+        create_parents = parse_bool_param(request.args.get("create_parents"), default=True)
+    else:
+        if parsed_body is None and not prop_name:
+            raise CorvusError("Expected a JSON object request body", status_code=400)
+        envelope_body = dict(parsed_body or {})
+        explicit_secret_type = (
+            query_secret_type
+            or (str(envelope_body.get("secret_type") or "").strip() or None)
+        )
+        skip_unchanged = parse_bool_param(
+            request.args.get("skip_unchanged")
+            if "skip_unchanged" in request.args
+            else envelope_body.get("skip_unchanged"),
+            default=False,
+        )
+        if_not_exists = parse_bool_param(
+            request.args.get("if_not_exists")
+            if "if_not_exists" in request.args
+            else envelope_body.get("if_not_exists"),
+            default=False,
+        )
+        create_parents = parse_bool_param(
+            request.args.get("create_parents")
+            if "create_parents" in request.args
+            else envelope_body.get("create_parents"),
+            default=True,
+        )
 
     with rls_session(_sf(), api_ctx()) as session:
         existing = session.scalar(
@@ -339,24 +444,112 @@ def put_secret_by_path():
             .where(Node.full_path == clean_path, Node.node_type == "secret", Node.deleted_at.is_(None))
         )
         if existing and existing.secret:
-            return jsonify({"created": False, **_update_secret_from_body(session, existing, body)})
+            if explicit_secret_type and explicit_secret_type != existing.secret.secret_type.name:
+                raise CorvusError(
+                    f"Secret '{clean_path}' already exists with secret_type '{existing.secret.secret_type.name}' "
+                    f"(cannot overwrite with secret_type '{explicit_secret_type}')",
+                    status_code=409,
+                )
+
+            if prop_name:
+                if not has_permission(session, existing.ancestor_ltree, "secrets", "update"):
+                    raise PermissionDeniedError(f"Not permitted to update secret at {clean_path}")
+                if not has_permission(session, existing.ancestor_ltree, "secrets", "read_secret_value"):
+                    raise PermissionDeniedError(
+                        "Partial '?property=' updates require secrets:read_secret_value permission to preserve sibling fields"
+                    )
+                _n, _sec, _cur_sv, cur_payload = decrypt_secret_version(
+                    session, _crypto(), node_id=existing.id
+                )
+                if if_not_exists and cur_payload.get(prop_name) not in (None, ""):
+                    return jsonify(
+                        {
+                            "created": False,
+                            "unchanged": True,
+                            "skipped": "if_not_exists",
+                            "secret": serialize_secret(existing, existing.secret, warning_days=_warning_days()),
+                        }
+                    )
+                pushed_val = _extract_property_push_value(
+                    parsed_body, raw_text, prop_name=prop_name, raw_path=raw_path, clean_path=clean_path
+                )
+                merged_data = dict(cur_payload)
+                merged_data[prop_name] = pushed_val
+                update_body = dict(envelope_body)
+                update_body["data"] = merged_data
+                if not update_body.get("change_note") and request.args.get("change_note"):
+                    update_body["change_note"] = request.args.get("change_note", "").strip() or None
+                return jsonify(
+                    {
+                        "created": False,
+                        **_update_secret_from_body(
+                            session, existing, update_body, skip_unchanged=skip_unchanged
+                        ),
+                    }
+                )
+
+            if if_not_exists:
+                return jsonify(
+                    {
+                        "created": False,
+                        "unchanged": True,
+                        "skipped": "if_not_exists",
+                        "secret": serialize_secret(existing, existing.secret, warning_days=_warning_days()),
+                    }
+                )
+
+            if fmt == "raw":
+                update_body = {
+                    "data": dict(parsed_body or {}),
+                    "change_note": (request.args.get("change_note") or "").strip() or None,
+                }
+            else:
+                update_body = envelope_body
+            return jsonify(
+                {
+                    "created": False,
+                    **_update_secret_from_body(
+                        session, existing, update_body, skip_unchanged=skip_unchanged
+                    ),
+                }
+            )
 
         if not allow_create:
             raise NotFoundError(f"Secret '{clean_path}' not found (pass ?create=true to upsert)")
 
-        data = body.get("data")
-        if not isinstance(data, dict):
-            raise CorvusError("'data' must be a JSON object of field values", status_code=400)
-        st = _resolve_secret_type(session, body.get("secret_type") or body.get("secret_type_id") or "text")
+        if prop_name:
+            pushed_val = _extract_property_push_value(
+                parsed_body, raw_text, prop_name=prop_name, raw_path=raw_path, clean_path=clean_path
+            )
+            data: dict[str, Any] = {prop_name: pushed_val}
+            default_type = "text" if prop_name == "content" else "kv"
+        elif fmt == "raw":
+            data = dict(parsed_body or {})
+            default_type = "kv"
+        else:
+            raw_data = envelope_body.get("data")
+            if not isinstance(raw_data, dict):
+                raise CorvusError("'data' must be a JSON object of field values", status_code=400)
+            data = raw_data
+            default_type = "text"
+
+        st_ref = explicit_secret_type or envelope_body.get("secret_type_id") or default_type
+        st = _resolve_secret_type(session, st_ref)
         parent_path, leaf_name = clean_path.rsplit("/", 1)
         parent_id = resolve_parent_dir(
             session,
             parent_path_raw=parent_path or "/",
-            create_parents=parse_bool_param(body.get("create_parents"), default=True),
+            create_parents=create_parents,
             created_by=api_ctx().subject_id,
         )
-        expires_at = parse_expiry_input(body.get("expires_at")) if body.get("expires_at") not in (None, "") else None
-        change_note = (body.get("change_note") or "").strip() or None
+        expires_at = (
+            parse_expiry_input(envelope_body.get("expires_at"))
+            if envelope_body.get("expires_at") not in (None, "")
+            else None
+        )
+        change_note = (
+            (envelope_body.get("change_note") or request.args.get("change_note") or "").strip() or None
+        )
         node = create_secret(
             session,
             _crypto(),
@@ -367,7 +560,7 @@ def put_secret_by_path():
             created_by=api_ctx().subject_id,
             expires_at=expires_at,
             change_note=change_note,
-            custom_metadata=body.get("labels"),
+            custom_metadata=envelope_body.get("labels"),
         )
         assert node.secret is not None
         api_audit(
@@ -375,16 +568,30 @@ def put_secret_by_path():
             "secrets",
             resource_id=str(node.id),
             resource_path=node.full_path,
-            details={"upsert": True, "secret_type": st.name, "labels": node.secret.custom_metadata or {}},
+            details={
+                "upsert": True,
+                "secret_type": st.name,
+                "format": fmt,
+                "property": prop_name or None,
+                "labels": node.secret.custom_metadata or {},
+            },
         )
         return jsonify(
-            {"created": True, "secret": serialize_secret(node, node.secret, warning_days=_warning_days())}
+            {
+                "created": True,
+                "unchanged": False,
+                "secret": serialize_secret(node, node.secret, warning_days=_warning_days()),
+            }
         ), 201
 
 
 @api_v1_bp.route("/secrets/<uuid:node_id>", methods=["PUT"])
 def put_secret_by_id(node_id: uuid.UUID):
     body = json_body(required=True)
+    skip_unchanged = parse_bool_param(
+        request.args.get("skip_unchanged") if "skip_unchanged" in request.args else body.get("skip_unchanged"),
+        default=False,
+    )
     with rls_session(_sf(), api_ctx()) as session:
         node = session.scalar(
             select(Node)
@@ -393,7 +600,7 @@ def put_secret_by_id(node_id: uuid.UUID):
         )
         if not node or not node.secret:
             raise NotFoundError("Secret not found or access denied")
-        return jsonify(_update_secret_from_body(session, node, body))
+        return jsonify(_update_secret_from_body(session, node, body, skip_unchanged=skip_unchanged))
 
 
 def _patch_secret(session, node: Node, body: dict[str, Any]) -> dict[str, Any]:
@@ -573,9 +780,121 @@ def delete_secret_by_path():
     raw_path = (request.args.get("path") or "").strip()
     if not raw_path:
         raise CorvusError("Query parameter 'path' is required", status_code=400)
+    prop_name = (request.args.get("property") or "").strip()
+    ignore_not_found = parse_bool_param(request.args.get("ignore_not_found"), default=False)
+    clean_path = normalize_path(raw_path)
+
     with rls_session(_sf(), api_ctx()) as session:
-        node = _load_active_secret_by_path(session, raw_path)
-        return jsonify(_delete_secret(session, node))
+        node = session.scalar(
+            select(Node)
+            .options(joinedload(Node.secret).joinedload(Secret.secret_type))
+            .where(Node.full_path == clean_path, Node.node_type == "secret", Node.deleted_at.is_(None))
+        )
+        if not node or not node.secret:
+            if ignore_not_found:
+                return jsonify({"deleted": False, "not_found": True, "path": clean_path})
+            raise NotFoundError(f"Secret '{clean_path}' not found or access denied")
+
+        if not prop_name:
+            return jsonify(_delete_secret(session, node))
+
+        if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+            raise PermissionDeniedError(f"Not permitted to update secret '{node.full_path}'")
+        if not has_permission(session, node.ancestor_ltree, "secrets", "read_secret_value"):
+            raise PermissionDeniedError(
+                "Deleting a single '?property=' requires secrets:read_secret_value permission"
+            )
+
+        _n, sec, _cur_sv, cur_payload = decrypt_secret_version(session, _crypto(), node_id=node.id)
+        schema = SecretTypeSchemaSpec.model_validate(sec.secret_type.schema_spec)
+        static_fields = {f.id: f for f in schema.inputs.fields}
+
+        if prop_name in static_fields:
+            if prop_name in schema.inputs.required:
+                raise CorvusError(
+                    f"Cannot delete required field '{prop_name}' on secret_type '{sec.secret_type.name}'",
+                    status_code=400,
+                )
+            fspec = static_fields[prop_name]
+            cleared_val: Any = False if fspec.type == "boolean" else ""
+            if cur_payload.get(prop_name) in (None, "", False):
+                if ignore_not_found:
+                    return jsonify(
+                        {"deleted": False, "not_found": True, "path": node.full_path, "property": prop_name}
+                    )
+                raise NotFoundError(f"Property '{prop_name}' is not set on secret '{node.full_path}'")
+            new_payload = dict(cur_payload)
+            new_payload[prop_name] = cleared_val
+            sv = update_secret_value(
+                session,
+                _crypto(),
+                node_id=node.id,
+                raw_payload=new_payload,
+                updated_by=api_ctx().subject_id,
+                change_note=f"Removed property '{prop_name}'",
+            )
+            api_audit(
+                "update",
+                "secrets",
+                resource_id=str(node.id),
+                resource_path=node.full_path,
+                details={"removed_property": prop_name, "version": sv.version},
+            )
+            return jsonify(
+                {
+                    "deleted": True,
+                    "secret_deleted": False,
+                    "property": prop_name,
+                    "version": serialize_version(sv),
+                    "secret": serialize_secret(node, sec, warning_days=_warning_days()),
+                }
+            )
+
+        if not schema.inputs.allow_extra_fields:
+            if ignore_not_found:
+                return jsonify(
+                    {"deleted": False, "not_found": True, "path": node.full_path, "property": prop_name}
+                )
+            raise NotFoundError(f"Property '{prop_name}' not found on secret '{node.full_path}'")
+
+        if prop_name not in cur_payload:
+            if ignore_not_found:
+                return jsonify(
+                    {"deleted": False, "not_found": True, "path": node.full_path, "property": prop_name}
+                )
+            raise NotFoundError(f"Property '{prop_name}' not found on secret '{node.full_path}'")
+
+        new_payload = {k: v for k, v in cur_payload.items() if k != prop_name}
+        if not new_payload:
+            res = _delete_secret(session, node)
+            res["secret_deleted"] = True
+            res["property"] = prop_name
+            return jsonify(res)
+
+        sv = update_secret_value(
+            session,
+            _crypto(),
+            node_id=node.id,
+            raw_payload=new_payload,
+            updated_by=api_ctx().subject_id,
+            change_note=f"Removed property '{prop_name}'",
+        )
+        api_audit(
+            "update",
+            "secrets",
+            resource_id=str(node.id),
+            resource_path=node.full_path,
+            details={"removed_property": prop_name, "version": sv.version},
+        )
+        return jsonify(
+            {
+                "deleted": True,
+                "secret_deleted": False,
+                "property": prop_name,
+                "version": serialize_version(sv),
+                "secret": serialize_secret(node, sec, warning_days=_warning_days()),
+            }
+        )
 
 
 @api_v1_bp.route("/secrets/<uuid:node_id>", methods=["DELETE"])

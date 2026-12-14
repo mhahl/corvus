@@ -51,11 +51,17 @@ def soft_delete_node(
         item_res = "directories" if item.node_type == "directory" else "secrets"
         if not has_permission(session, item.ancestor_ltree, item_res, "delete"):
             raise PermissionDeniedError(f"Not permitted to delete child {item.full_path}")
+
+    for item in affected:
+        session.execute(
+            text("SELECT app.soft_delete_node(:node_id, :deleted_by, :deleted_at)"),
+            {"node_id": item.id, "deleted_by": deleted_by, "deleted_at": now},
+        )
+        session.expunge(item)
         item.deleted_at = now
         item.deleted_by = deleted_by
         item.updated_at = now
 
-    session.flush()
     return affected
 
 

@@ -96,9 +96,9 @@
           {% if node.secret %}
             {% set row_exp = expiry_info(node.secret) %}
             {% if row_exp.is_expired %}
-              <span class="status status-error status-xs shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+              <span class="status status-error status-md shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
             {% elif row_exp.is_expiring_soon %}
-              <span class="status status-warning status-xs shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
+              <span class="status status-warning status-md shrink-0" title="{{ row_exp.badge_label }}" aria-label="{{ row_exp.badge_label }}"></span>
             {% endif %}
           {% endif %}
           {% if nav_perms and nav_perms.can_delete_any %}

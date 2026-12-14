@@ -9,6 +9,7 @@ import { bindingEditor, roleRulesBuilder, secretTypeBuilder } from "./rbac_and_t
 import {
   expiryPicker,
   fileLoaderControl,
+  kvSecretEditor,
   metadataEditor,
   secretFieldControl,
 } from "./secret_controls.js";
@@ -52,4 +53,5 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("secretTypeBuilder", secretTypeBuilder);
   Alpine.data("expiryPicker", expiryPicker);
   Alpine.data("metadataEditor", metadataEditor);
+  Alpine.data("kvSecretEditor", kvSecretEditor);
 });
