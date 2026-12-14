@@ -67,6 +67,19 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
+  name: corvus-agent
+  description: Least-privilege write-only role for corvus-agent host MachineAccounts to inspect expiry metadata and create/rotate host credentials without decrypting values or deleting history.
+rules:
+  - apiGroups: ["corvus.io"]
+    resources: ["directories"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: ["corvus.io"]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update"]
+---
+apiVersion: corvus.io/v1alpha1
+kind: ClusterRole
+metadata:
   name: audit-viewer
   description: Read-only access to inspect and export immutable security audit logs.
 rules:

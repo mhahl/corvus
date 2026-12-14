@@ -76,6 +76,7 @@ def create_secret(
 
     effective_expires_at = expires_at if expires_at is not None else extract_cert_not_after(meta)
 
+    now = datetime.now(timezone.utc)
     node = Node(
         id=node_id,
         parent_id=parent_id,
@@ -84,6 +85,8 @@ def create_secret(
         full_path=full_path,
         ancestor_ltree=ancestor_ltree,
         created_by=created_by,
+        created_at=now,
+        updated_at=now,
     )
     secret = Secret(
         node_id=node_id,
@@ -102,6 +105,7 @@ def create_secret(
         key_version=blob.key_version,
         change_note=clean_note,
         created_by=created_by,
+        created_at=now,
     )
     session.add_all([node, secret, version])
     session.flush()
@@ -177,6 +181,7 @@ def update_secret_value(
     meta = extract_non_sensitive_metadata(secret_type.name, secret_type.schema_spec, cleaned_payload)
     new_cert_not_after = extract_cert_not_after(meta)
 
+    now = datetime.now(timezone.utc)
     clean_note = change_note.strip()[:500] if change_note and change_note.strip() else None
     sv = SecretVersion(
         node_id=node.id,
@@ -186,6 +191,7 @@ def update_secret_value(
         key_version=blob.key_version,
         change_note=clean_note,
         created_by=updated_by,
+        created_at=now,
     )
     node.secret.current_version = next_version
     node.secret.non_sensitive_meta = meta
@@ -199,7 +205,7 @@ def update_secret_value(
         node.secret.expires_at is None or node.secret.expires_at == prev_cert_not_after
     ):
         node.secret.expires_at = new_cert_not_after
-    node.updated_at = datetime.now(timezone.utc)
+    node.updated_at = now
     session.add(sv)
     session.flush()
     return sv

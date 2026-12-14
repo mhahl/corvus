@@ -473,8 +473,8 @@ def build_openapi_spec() -> dict[str, Any]:
                 "REST API for automating directories, secrets, versions, metadata labels, "
                 "expiry, trash, secret types, roles, role bindings, machine accounts, personal access tokens, "
                 "audit logs, declarative YAML, and External Secrets Operator webhook integration. "
-                "Personal Access Tokens (corvus_pat_...) support read/write operations per RBAC; "
-                "MachineAccount tokens (corvus_ma_...) are strictly read-only."
+                "Personal Access Tokens (corvus_pat_...) support full read/write operations per RBAC; "
+                "MachineAccount tokens (corvus_ma_...) support read-only ESO access and RBAC-governed vault creation/rotation (e.g. corvus-agent) without delete or RBAC mutations."
             ),
         },
         "tags": [
@@ -499,7 +499,7 @@ def build_openapi_spec() -> dict[str, Any]:
                 "BearerAuth": {
                     "type": "http",
                     "scheme": "bearer",
-                    "bearerFormat": "corvus_pat_<prefix>_<secret> (read/write) | corvus_ma_<prefix>_<secret> (read-only)",
+                    "bearerFormat": "corvus_pat_<prefix>_<secret> (user PAT) | corvus_ma_<prefix>_<secret> (MachineAccount)",
                 }
             },
             "schemas": _build_schemas(),

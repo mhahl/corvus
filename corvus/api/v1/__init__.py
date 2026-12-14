@@ -127,9 +127,6 @@ def resolve_parent_dir(
         clean = normalize_path(str(parent_path_raw))
         if clean == "/":
             return None
-        if create_parents:
-            node, _ = ensure_directory_hierarchy(session, clean, created_by=created_by)
-            return node.id
         parent = session.scalar(
             select(Node).where(
                 Node.full_path == clean,
@@ -137,9 +134,12 @@ def resolve_parent_dir(
                 Node.deleted_at.is_(None),
             )
         )
-        if not parent:
-            raise NotFoundError(f"Parent directory '{clean}' not found")
-        return parent.id
+        if parent:
+            return parent.id
+        if create_parents:
+            node, _ = ensure_directory_hierarchy(session, clean, created_by=created_by)
+            return node.id
+        raise NotFoundError(f"Parent directory '{clean}' not found")
     return None
 
 
@@ -297,6 +297,20 @@ def serialize_audit_log(row: AuditLog) -> dict[str, Any]:
     }
 
 
+_MACHINE_ACCOUNT_WRITE_ENDPOINTS = frozenset(
+    {
+        "api_v1.create_directory_api",
+        "api_v1.create_secret_api",
+        "api_v1.put_secret_by_path",
+        "api_v1.put_secret_by_id",
+        "api_v1.put_secret_metadata_by_path",
+        "api_v1.put_secret_metadata_by_id",
+        "api_v1.put_secret_expiry_by_path",
+        "api_v1.put_secret_expiry_by_id",
+    }
+)
+
+
 @api_v1_bp.before_request
 def authenticate_api_v1_request():
     """Enforce strict Bearer token authentication for all /api/v1/* routes (except OpenAPI schema)."""
@@ -322,33 +336,38 @@ def authenticate_api_v1_request():
         return jsonify({"error": exc.message, "status": 401}), 401
 
     if method == "machine_account" and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        write_audit_event(
-            engine,
-            actor_type=ctx.subject_type,
-            actor_id=ctx.subject_id,
-            actor_groups=ctx.groups,
-            action="api_write_denied",
-            resource_type="api_v1",
-            resource_path=request.path,
-            status="deny",
-            source_ip=source_ip,
-            details={
-                "source": "api_v1",
-                "auth_method": method,
-                "token_prefix": prefix,
-                "method": request.method,
-                "reason": "Machine accounts are read-only",
-            },
+        allowed_write = (
+            request.method in {"POST", "PUT", "PATCH"}
+            and request.endpoint in _MACHINE_ACCOUNT_WRITE_ENDPOINTS
         )
-        return (
-            jsonify(
-                {
-                    "error": "Machine accounts are read-only; use a Personal Access Token (corvus_pat_...) for write operations",
-                    "status": 403,
-                }
-            ),
-            403,
-        )
+        if not allowed_write:
+            write_audit_event(
+                engine,
+                actor_type=ctx.subject_type,
+                actor_id=ctx.subject_id,
+                actor_groups=ctx.groups,
+                action="api_write_denied",
+                resource_type="api_v1",
+                resource_path=request.path,
+                status="deny",
+                source_ip=source_ip,
+                details={
+                    "source": "api_v1",
+                    "auth_method": method,
+                    "token_prefix": prefix,
+                    "method": request.method,
+                    "reason": "Machine accounts cannot perform this mutation",
+                },
+            )
+            return (
+                jsonify(
+                    {
+                        "error": "Machine accounts cannot perform this mutation; use a Personal Access Token (corvus_pat_...) or a permitted vault write endpoint",
+                        "status": 403,
+                    }
+                ),
+                403,
+            )
 
     g.rls_ctx = ctx
     g.api_auth_method = method

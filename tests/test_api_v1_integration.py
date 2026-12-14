@@ -281,8 +281,9 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
     assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(ro_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(ro_token), json={"name": "no"}).status_code == 403
 
-    # MachineAccount bound to secret-editor can STILL only read under /apps;
-    # all mutating API methods are blocked (403) AND PostgreSQL RLS blocks SQL writes!
+    # MachineAccount bound to secret-editor can create/update under /apps per RBAC,
+    # while delete, PAT minting, and admin/RBAC mutations remain blocked (403)
+    # and PostgreSQL RLS continues to reject deletes/RBAC writes!
     rw_val = client.get("/api/v1/secrets/by-path/value?path=/apps/existing-key", headers=_bearer(rw_token))
     assert rw_val.status_code == 200
     assert rw_val.get_json()["data"]["content"] == "hello-apps"
@@ -293,7 +294,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
             headers=_bearer(rw_token),
             json={"path": "/apps/payments"},
         ).status_code
-        == 403
+        == 201
     )
     assert (
         client.put(
@@ -301,7 +302,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
             headers=_bearer(rw_token),
             json={"secret_type": "text", "data": {"content": "sk_live_1"}},
         ).status_code
-        == 403
+        == 201
     )
     assert (
         client.put(
@@ -309,7 +310,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
             headers=_bearer(rw_token),
             json={"data": {"content": "sk_live_2"}},
         ).status_code
-        == 403
+        == 200
     )
     assert (
         client.patch(
@@ -317,20 +318,83 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
             headers=_bearer(rw_token),
             json={"labels": {"env": "prod"}},
         ).status_code
-        == 403
+        == 200
     )
     assert client.delete("/api/v1/secrets/by-path?path=/apps/existing-key", headers=_bearer(rw_token)).status_code == 403
     assert client.post("/api/v1/tokens", headers=_bearer(rw_token), json={"name": "no"}).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/roles",
+            headers=_bearer(rw_token),
+            json={"name": "escalated", "rules": [{"resources": ["*"], "verbs": ["*"]}]},
+        ).status_code
+        == 403
+    )
 
-    # Verify PostgreSQL FORCE ROW LEVEL SECURITY itself rejects machine_account writes even with secret-editor role
+    # Verify corvus-agent write-only escrow MachineAccount:
+    # can inspect metadata & create/rotate secrets, CANNOT decrypt /value or delete
+    agent_token, agent_prefix, agent_hash = generate_machine_token()
     with rls_session(sf, ADMIN_CTX) as session:
-        apps_node = session.scalar(select(Node.id).where(Node.full_path == "/apps"))
-        assert apps_node is not None
+        hosts_dir = create_directory(session, name="hosts", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        node01_dir = create_directory(session, name="node01", parent_id=hosts_dir.id, created_by=ADMIN_CTX.subject_id)
+        ma_agent = MachineAccount(
+            name="ma-corvus-agent-node01",
+            description="Write-only corvus-agent host account",
+            token_prefix=agent_prefix,
+            token_hash=agent_hash,
+            enabled=True,
+            created_by=ADMIN_CTX.subject_id,
+        )
+        session.add(ma_agent)
+        session.flush()
+        create_or_update_role_binding(
+            session,
+            name="ma-agent-node01",
+            role_name="corvus-agent",
+            scope_node_id=node01_dir.id,
+            subjects=[{"kind": "MachineAccount", "name": "ma-corvus-agent-node01"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+    up_create = client.put(
+        "/api/v1/secrets/by-path?path=/hosts/node01/root-password&create=true",
+        headers=_bearer(agent_token),
+        json={
+            "secret_type": "account",
+            "data": {"username": "root", "password": "initial-secret-value"},
+            "labels": {"managed-by": "corvus-agent"},
+        },
+    )
+    assert up_create.status_code == 201
+    assert up_create.get_json()["secret"]["current_version"] == 1
+
+    up_rotate = client.put(
+        "/api/v1/secrets/by-path?path=/hosts/node01/root-password&create=true",
+        headers=_bearer(agent_token),
+        json={
+            "secret_type": "account",
+            "data": {"username": "root", "password": "rotated-secret-value"},
+        },
+    )
+    assert up_rotate.status_code == 200
+    assert up_rotate.get_json()["secret"]["current_version"] == 2
+
+    meta_get = client.get("/api/v1/secrets/by-path?path=/hosts/node01/root-password", headers=_bearer(agent_token))
+    assert meta_get.status_code == 200
+    assert meta_get.get_json()["current_version"] == 2
+    assert client.get("/api/v1/secrets/by-path/value?path=/hosts/node01/root-password", headers=_bearer(agent_token)).status_code == 403
+    assert client.delete("/api/v1/secrets/by-path?path=/hosts/node01/root-password", headers=_bearer(agent_token)).status_code == 403
+
+    # Verify PostgreSQL FORCE ROW LEVEL SECURITY itself rejects machine_account soft-delete even with secret-editor role
+    with rls_session(sf, ADMIN_CTX) as session:
+        existing_node = session.scalar(select(Node.id).where(Node.full_path == "/apps/existing-key"))
+        assert existing_node is not None
 
     ma_ctx = RLSContext(subject_type="machine_account", subject_id="ma-rw")
     with pytest.raises(ProgrammingError):
         with rls_session(sf, ma_ctx) as session:
-            create_directory(session, name="rls-bypass-test", parent_id=apps_node, created_by="ma-rw")
+            from corvus.secrets.service import soft_delete_node
+            soft_delete_node(session, node_id=existing_node, deleted_by="ma-rw")
 
 
 def test_api_v1_full_vault_parity_and_audit_tagging(pg_app):
