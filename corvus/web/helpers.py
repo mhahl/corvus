@@ -4,6 +4,7 @@ import json
 import uuid
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
@@ -50,6 +51,15 @@ def _htmx_redirect(location: str):
     if _is_htmx():
         resp = Response("", status=200)
         resp.headers["HX-Redirect"] = location
+        target = urlsplit(location)
+        if target.fragment:
+            current_raw = request.headers.get("HX-Current-URL", "")
+            if not current_raw:
+                resp.headers["HX-Refresh"] = "true"
+            else:
+                current = urlsplit(current_raw)
+                if current.path == target.path and current.query == target.query:
+                    resp.headers["HX-Refresh"] = "true"
         return resp
     return redirect(location)
 

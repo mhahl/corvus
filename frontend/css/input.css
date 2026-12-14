@@ -40,3 +40,9 @@
 main:has([data-page-banner]:not([style*="display: none"])) [data-secondary-banner] {
   display: none;
 }
+
+/* Prevent empty HTMX feedback containers from creating ghost gaps in space-y-* / grid layouts */
+[data-form-feedback]:empty,
+[data-yaml-feedback]:empty {
+  display: none;
+}

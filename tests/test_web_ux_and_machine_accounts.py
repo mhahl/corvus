@@ -394,6 +394,48 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
     assert rb_dir_resp.status_code == 302
     assert rb_dir_resp.headers["Location"].endswith(f"/nodes/{ux_dir_id}#permissions")
 
+    # Same-page HTMX fragment redirect (e.g., Bind role on /nodes/<id>#permissions) must set HX-Refresh: true
+    rb_dir_hx = client.post(
+        "/rbac/bindings",
+        data={
+            "_csrf_token": admin_csrf,
+            "name": "dir-ux-binding-hx-check",
+            "role_name": "secret-viewer",
+            "scope_node_id": str(ux_dir_id),
+            "redirect_node_id": str(ux_dir_id),
+            "subject_kind": "Group",
+            "subject_names": "developers",
+        },
+        headers={
+            **hx_admin,
+            "HX-Current-URL": f"http://localhost/nodes/{ux_dir_id}#permissions",
+        },
+    )
+    assert rb_dir_hx.status_code == 200
+    assert rb_dir_hx.headers.get("HX-Redirect", "").endswith(f"/nodes/{ux_dir_id}#permissions")
+    assert rb_dir_hx.headers.get("HX-Refresh") == "true"
+
+    # Cross-page HTMX fragment redirect must NOT set HX-Refresh
+    rb_dir_cross_hx = client.post(
+        "/rbac/bindings",
+        data={
+            "_csrf_token": admin_csrf,
+            "name": "dir-ux-binding-hx-check",
+            "role_name": "secret-viewer",
+            "scope_node_id": str(ux_dir_id),
+            "redirect_node_id": str(ux_dir_id),
+            "subject_kind": "Group",
+            "subject_names": "developers",
+        },
+        headers={
+            **hx_admin,
+            "HX-Current-URL": "http://localhost/rbac",
+        },
+    )
+    assert rb_dir_cross_hx.status_code == 200
+    assert rb_dir_cross_hx.headers.get("HX-Redirect", "").endswith(f"/nodes/{ux_dir_id}#permissions")
+    assert rb_dir_cross_hx.headers.get("HX-Refresh") is None
+
     # 5. Audit action filter completeness + /api/search quick pages, machine_accounts & secret_types
     audit_html = client.get("/audit", headers=admin_headers).get_data(as_text=True)
     for expected_action in ["update_metadata", "revoke", "revoke_user_access", "api_write_denied", "restore_version", "diff_secret_versions", "export_audit"]:
