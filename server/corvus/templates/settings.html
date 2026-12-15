@@ -299,7 +299,7 @@
           </div>
         </div>
         <form method="post" action="{{ url_for('web.settings_app_name_update') }}" class="p-4 flex flex-col sm:flex-row sm:items-end gap-3">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
           <div class="flex-1 max-w-md space-y-1">
             <label for="app_name_input" class="label text-xs font-medium">Application name</label>
             <input
@@ -328,7 +328,7 @@
             <p class="text-xs text-base-content/70">Overrides environment defaults at runtime.</p>
           </div>
           <form method="post" action="{{ url_for('web.settings_platform_reset') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
             <button type="submit" class="btn btn-ghost btn-xs text-base-content/70 hover:text-base-content">
               Reset to env defaults
             </button>
@@ -336,7 +336,7 @@
         </div>
 
         <form method="post" action="{{ url_for('web.settings_platform_update') }}" class="p-4 space-y-5">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div class="space-y-1">
