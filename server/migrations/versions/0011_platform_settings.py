@@ -31,25 +31,38 @@ def upgrade() -> None:
         ALTER TABLE platform_settings ENABLE ROW LEVEL SECURITY;
         ALTER TABLE platform_settings FORCE ROW LEVEL SECURITY;
 
-        GRANT ALL PRIVILEGES ON platform_settings TO corvus_migrator;
-        GRANT SELECT, INSERT, UPDATE ON platform_settings TO corvus_app;
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corvus_migrator') THEN
+                GRANT ALL PRIVILEGES ON platform_settings TO corvus_migrator;
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corvus_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON platform_settings TO corvus_app;
+            END IF;
+        END $$;
 
         CREATE POLICY platform_settings_select ON platform_settings FOR SELECT
             USING (true);
 
         CREATE POLICY platform_settings_insert ON platform_settings FOR INSERT
             WITH CHECK (
-                app.subject_type() = 'user'
+                current_setting('app.subject_type', true) = 'user'
                 AND app.has_permission(NULL::ltree, 'roles', 'update')
             );
 
         CREATE POLICY platform_settings_update ON platform_settings FOR UPDATE
             USING (
-                app.subject_type() = 'user'
+                current_setting('app.subject_type', true) = 'user'
                 AND app.has_permission(NULL::ltree, 'roles', 'update')
             )
             WITH CHECK (
-                app.subject_type() = 'user'
+                current_setting('app.subject_type', true) = 'user'
+                AND app.has_permission(NULL::ltree, 'roles', 'update')
+            );
+
+        CREATE POLICY platform_settings_delete ON platform_settings FOR DELETE
+            USING (
+                current_setting('app.subject_type', true) = 'user'
                 AND app.has_permission(NULL::ltree, 'roles', 'update')
             );
         """
