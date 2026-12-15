@@ -13,5 +13,8 @@
     } else if (saved && allowed[saved]) {
       document.documentElement.setAttribute("data-theme", saved);
     }
+    if (localStorage.getItem("corvus-nav-collapsed") === "1") {
+      document.documentElement.setAttribute("data-nav-collapsed", "1");
+    }
   } catch (_) {}
 })();

@@ -46,3 +46,11 @@ main:has([data-page-banner]:not([style*="display: none"])) [data-secondary-banne
 [data-yaml-feedback]:empty {
   display: none;
 }
+
+/* Pre-Alpine default widths for #app-sidenav (0 specificity so Alpine w-16/w-64 utilities always win) */
+:where(#app-sidenav) {
+  width: 16rem;
+}
+:where(html[data-nav-collapsed="1"] #app-sidenav) {
+  width: 4rem;
+}
