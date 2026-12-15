@@ -302,7 +302,7 @@
       <div class="rounded-box border border-base-300 bg-base-100 sg-grid-bg py-12 px-6 text-center space-y-3">
         {{ icon('lock', 24, 'mx-auto text-base-content/70') }}
         <h2 class="sg-heading text-lg font-bold">Vault is empty</h2>
-        <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a directory or store your first encrypted secret to begin organizing credentials.</p>
+        <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a directory or add a secret to get started.</p>
         {% if nav_perms and (nav_perms.can_create_any_dir or nav_perms.can_create_any_secret) %}
         <div class="flex justify-center gap-2 pt-1" x-data="dialogOpener">
           {% if nav_perms.can_create_any_dir %}

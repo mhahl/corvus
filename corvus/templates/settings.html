@@ -167,7 +167,7 @@
         <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="sg-heading text-sm font-semibold">Security &amp; workspace preferences</h2>
-            <p class="text-xs text-base-content/70">Browser-local controls applied immediately without weakening server security policies.</p>
+            <p class="text-xs text-base-content/70">Saved locally in this browser.</p>
           </div>
           <span class="badge badge-soft badge-success badge-xs" x-show="isSaved" x-cloak>Saved</span>
         </div>
@@ -295,7 +295,7 @@
         <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
           <div>
             <h2 class="sg-heading text-sm font-semibold">Application branding</h2>
-            <p class="text-xs text-base-content/70">Customize the application name shown in the navigation bar and browser title.</p>
+            <p class="text-xs text-base-content/70">Name shown in the navigation bar and browser title.</p>
           </div>
         </div>
         <form method="post" action="{{ url_for('web.settings_app_name_update') }}" class="p-4 flex flex-col sm:flex-row sm:items-end gap-3">
@@ -325,7 +325,7 @@
         <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="sg-heading text-sm font-semibold">Runtime &amp; security settings</h2>
-            <p class="text-xs text-base-content/70">Live database overrides applied across all workers (falls back to environment variables when reset).</p>
+            <p class="text-xs text-base-content/70">Overrides environment defaults at runtime.</p>
           </div>
           <form method="post" action="{{ url_for('web.settings_platform_reset') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />

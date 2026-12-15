@@ -10,7 +10,7 @@
       <div>
         <h1 class="sg-heading text-2xl font-bold">Machine accounts</h1>
         <p class="text-xs text-base-content/70 mt-0.5">
-          Bearer token identities for External Secrets Operator, agents, and automation (permissions governed by RBAC RoleBindings).
+          Token identities for External Secrets Operator and automation.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -199,7 +199,7 @@
         <div class="py-12 px-6 text-center sg-grid-bg space-y-3">
           {{ icon('bot', 24, 'mx-auto text-base-content/70') }}
           <h2 class="sg-heading text-lg font-bold">No machine accounts created yet</h2>
-          <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a machine account and bind an RBAC role (such as <code class="font-mono">eso-reader</code>, <code class="font-mono">eso-readwrite</code>, or <code class="font-mono">corvus-agent</code>) for External Secrets Operator or automated workloads.</p>
+          <p class="text-sm text-base-content/70 max-w-md mx-auto">Create a machine account and bind a role to grant automated workloads access.</p>
           {% if can_create_ma %}
           <div class="pt-1" x-data="dialogOpener">
             <button type="button" class="btn btn-primary btn-sm" data-dialog-id="modal-new-ma" x-on:click="openById">

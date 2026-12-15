@@ -4,7 +4,7 @@
   <div class="flex flex-wrap items-start justify-between gap-2" x-data="copyWidget">
     <div>
       <h2 class="sg-heading text-sm font-semibold">{{ token_title }} <code class="font-mono">{{ token_name }}</code></h2>
-      <p class="text-xs text-base-content/70">Copy this token now. Corvus stores only an Argon2id hash and will not display this token again.</p>
+      <p class="text-xs text-base-content/70">Copy this token now. It will not be shown again.</p>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
       <button type="button" class="btn btn-sm" data-copy-target="{{ token_dom_id }}" data-copy-sensitive="1" x-on:click="copyFromTarget">
