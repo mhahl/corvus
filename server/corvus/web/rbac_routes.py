@@ -292,10 +292,10 @@ def create_role_route():
             )
             _audit("create" if created else "update", "roles", resource_id=str(role.id), resource_path=role.name)
             flash(f"Role '{role.name}' saved.", "success")
-            return _htmx_redirect(url_for("web.rbac_view"))
+            return _htmx_redirect(url_for("web.rbac_view") + "#roles")
     except CorvusError as exc:
         _audit("create", "roles", status="deny" if exc.status_code == 403 else "error", details={"name": name, "error": exc.message})
-        return _htmx_or_flash_error(exc.message, url_for("web.rbac_view"), status_code=exc.status_code)
+        return _htmx_or_flash_error(exc.message, url_for("web.rbac_view") + "#roles", status_code=exc.status_code)
 
 
 @web_bp.route("/rbac/roles/<uuid:role_id>/update", methods=["POST"])
@@ -315,10 +315,10 @@ def update_role_route(role_id: uuid.UUID):
             )
             _audit("update", "roles", resource_id=str(role.id), resource_path=role.name)
             flash(f"Role '{role.name}' updated.", "success")
-            return _htmx_redirect(url_for("web.rbac_view"))
+            return _htmx_redirect(url_for("web.rbac_view") + "#roles")
     except CorvusError as exc:
         _audit("update", "roles", resource_id=str(role_id), status="deny" if exc.status_code == 403 else "error", details={"error": exc.message})
-        return _htmx_or_flash_error(exc.message, url_for("web.rbac_view"), status_code=exc.status_code)
+        return _htmx_or_flash_error(exc.message, url_for("web.rbac_view") + "#roles", status_code=exc.status_code)
 
 
 @web_bp.route("/rbac/roles/<uuid:role_id>/delete", methods=["POST"])
@@ -332,7 +332,7 @@ def delete_role_route(role_id: uuid.UUID):
     except CorvusError as exc:
         _audit("delete", "roles", resource_id=str(role_id), status="deny", details={"error": exc.message})
         flash(exc.message, "error")
-    return redirect(url_for("web.rbac_view"))
+    return redirect(url_for("web.rbac_view") + "#roles")
 
 
 @web_bp.route("/rbac/bindings", methods=["POST"])
@@ -417,4 +417,4 @@ def delete_binding_route(binding_id: uuid.UUID):
         return redirect(url_for("web.node_detail", node_id=uuid.UUID(redirect_node)) + "#permissions")
     if redirect_to == "groups":
         return redirect(url_for("web.groups_view"))
-    return redirect(url_for("web.rbac_view"))
+    return redirect(url_for("web.rbac_view") + "#roles")

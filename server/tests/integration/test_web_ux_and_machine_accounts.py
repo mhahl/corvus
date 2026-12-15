@@ -291,6 +291,9 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
 
     # Read-only RBAC auditor sees custom role & bindings WITHOUT Delete or New binding buttons
     aud_rbac_html = client.get("/rbac", headers=aud_headers).get_data(as_text=True)
+    assert 'x-data="rbacTabs"' in aud_rbac_html
+    assert "Kind &amp; source" in aud_rbac_html
+    assert "badge badge-ghost badge-xs whitespace-nowrap\">Built-in</span>" in aud_rbac_html
     assert "custom-ux-role" in aud_rbac_html
     assert "New binding" not in aud_rbac_html
     assert "Delete role" not in aud_rbac_html

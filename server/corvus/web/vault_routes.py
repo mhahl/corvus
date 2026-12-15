@@ -294,7 +294,7 @@ def global_search_api():
         for item in res["directories"]:
             item["url"] = url_for("web.node_detail", node_id=uuid.UUID(item["id"]))
         for item in res["roles"]:
-            item["url"] = url_for("web.rbac_view", q=item["name"])
+            item["url"] = url_for("web.rbac_view", q=item["name"]) + "#roles"
         for item in res["groups"]:
             item["url"] = url_for("web.groups_view", q=item["name"])
 

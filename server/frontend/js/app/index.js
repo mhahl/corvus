@@ -18,6 +18,7 @@ import {
   copyWidget,
   dismissibleBanner,
   profileTabs,
+  rbacTabs,
   settingsTabs,
   themeControl,
   workspacePrefs,
@@ -36,6 +37,7 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("vaultTreeShell", vaultTreeShell);
   Alpine.data("themeControl", themeControl);
   Alpine.data("settingsTabs", settingsTabs);
+  Alpine.data("rbacTabs", rbacTabs);
   Alpine.data("profileTabs", profileTabs);
   Alpine.data("workspacePrefs", workspacePrefs);
   Alpine.data("viewMode", viewMode);

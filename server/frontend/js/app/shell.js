@@ -2,7 +2,7 @@
  * Corvus Web Console — App Shell, Theme Control, Settings/Profile Tabs & Copy Widget
  */
 
-import { closeClosestDialog } from "./dom_utils.js";
+import { closeClosestDialog, enhanceYamlEditors } from "./dom_utils.js";
 
 export function dismissibleBanner() {
   return {
@@ -228,6 +228,79 @@ export function settingsTabs() {
     },
     platformTabClass() {
       return this.active === "platform" ? "tab-active" : "";
+    },
+  };
+}
+
+export function rbacTabs() {
+  let initial = "bindings";
+  if (window.location.hash === "#roles") initial = "roles";
+  else if (window.location.hash === "#yaml") initial = "yaml";
+  return {
+    active: initial,
+    init() {
+      const serverInit = this.$el.getAttribute("data-initial-tab");
+      if (window.location.hash === "#roles" || serverInit === "roles") {
+        this.active = "roles";
+      } else if (window.location.hash === "#yaml" || serverInit === "yaml") {
+        this.active = "yaml";
+        this.$nextTick(() => {
+          enhanceYamlEditors(document);
+        });
+      } else {
+        this.active = "bindings";
+      }
+    },
+    setTab(tabName) {
+      this.active = tabName;
+      if (window.history && window.history.replaceState) {
+        if (tabName === "bindings") {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        } else {
+          window.history.replaceState(null, "", "#" + tabName);
+        }
+      }
+      if (tabName === "yaml") {
+        this.$nextTick(() => {
+          enhanceYamlEditors(document);
+        });
+      }
+    },
+    showBindings() {
+      this.setTab("bindings");
+    },
+    showRoles() {
+      this.setTab("roles");
+    },
+    showYaml() {
+      this.setTab("yaml");
+    },
+    isBindings() {
+      return this.active === "bindings";
+    },
+    isRoles() {
+      return this.active === "roles";
+    },
+    isYaml() {
+      return this.active === "yaml";
+    },
+    bindingsSelected() {
+      return this.active === "bindings" ? "true" : "false";
+    },
+    rolesSelected() {
+      return this.active === "roles" ? "true" : "false";
+    },
+    yamlSelected() {
+      return this.active === "yaml" ? "true" : "false";
+    },
+    bindingsTabClass() {
+      return this.active === "bindings" ? "tab-active" : "";
+    },
+    rolesTabClass() {
+      return this.active === "roles" ? "tab-active" : "";
+    },
+    yamlTabClass() {
+      return this.active === "yaml" ? "tab-active" : "";
     },
   };
 }
