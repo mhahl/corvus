@@ -53,7 +53,7 @@ def test_platform_settings_forms_csrf_update_and_reset(pg_app):
             "pat_max_ttl_days": "30",
             "audit_retention_days": "180",
             "sign_out_url": "/oauth2/sign_out",
-            "env_banner_text": "PRE-PROD // INTERNAL",
+            "env_banner_text": "CUSTOM BANNER TEXT",
             "env_banner_bg": "#b91c1c",
             "env_banner_fg": "#ffffff",
         },
@@ -61,7 +61,8 @@ def test_platform_settings_forms_csrf_update_and_reset(pg_app):
     )
     assert r_plat.status_code == 200
     body_plat = r_plat.get_data(as_text=True)
-    assert "PRE-PROD // INTERNAL" in body_plat
+    assert 'aria-label="Environment classification banner"' in body_plat
+    assert "CUSTOM BANNER TEXT" in body_plat
     assert "background-color: #b91c1c; color: #ffffff;" in body_plat
 
     # 3. Reset runtime overrides (verifies DELETE grant + RLS policy)
@@ -73,5 +74,6 @@ def test_platform_settings_forms_csrf_update_and_reset(pg_app):
     )
     assert r_reset.status_code == 200
     body_reset = r_reset.get_data(as_text=True)
-    assert "PRE-PROD // INTERNAL" not in body_reset
+    assert 'aria-label="Environment classification banner"' not in body_reset
+    assert "CUSTOM BANNER TEXT" not in body_reset
     assert "<title>Settings | Secret Server</title>" in body_reset
