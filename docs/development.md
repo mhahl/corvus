@@ -6,32 +6,28 @@ This guide covers setting up a local Corvus development environment, building ze
 
 ## Prerequisites & Repository Layout
 
-- **Python:** `3.12+` (dependencies in `requirements.txt` / `pyproject.toml`)
-- **Node.js:** `22+` (for Tailwind CSS v4, DaisyUI v5, `esbuild`, and CodeMirror 6)
+- **Python:** `3.12+` (server dependencies in `server/pyproject.toml`; agent in `agent/pyproject.toml`)
+- **Node.js:** `22+` (for Tailwind CSS v4, DaisyUI v5, `esbuild`, and CodeMirror 6 in `server/`)
 - **Container Runtime:** Podman (default in `scripts/`) or Docker / Docker Compose
 
 ```text
 corvus/
-├── corvus/
-│   ├── api/            # ESO webhook (/api/v1/eso/webhook) + REST API v1 (/api/v1/*) + OpenAPI 3.1
-│   ├── audit/          # Structured JSON logging + immutable audit_logs writer + redaction
-│   ├── auth/           # oauth2-proxy header auth, PATs, MachineAccounts (Argon2id + cache)
-│   ├── crd/            # Declarative YAML parser, applier, exporter, seeder, single-Secret YAML
-│   ├── crypto/         # AES-256-GCM envelope encryption (EnvelopeCrypto)
-│   ├── db/             # SQLAlchemy 2.0 models, engines, transaction-local RLS context
-│   ├── rbac/           # RBAC rule validation & Kubernetes-style anti-escalation
-│   ├── secrets/        # Vault CRUD, schemas, KV labels, X.509/SSH inspectors, expiry, trash
-│   ├── security/       # Strict CSP, security headers, CSRF validation
-│   ├── static/         # Compiled CSS/JS + vendored HTMX & @alpinejs/csp
-│   ├── templates/      # Jinja2 templates + macros + partials
-│   └── web/            # Web UI routes (vault, secrets, rbac, account, platform)
-├── deploy/kustomize/   # Base + dev/prod Kubernetes Kustomize overlays
-├── docker/             # Entrypoint, init-db.sql, dev_oidc.py, oauth2-proxy-alpha.yaml
-├── frontend/           # Tailwind v4/DaisyUI v5 CSS & JS sources (app + yaml_editor)
-├── migrations/         # Alembic migrations (0001–0008, FORCE RLS + triggers)
-├── scripts/            # dev-stack.sh & run-tests.sh
-├── seeds/              # Built-in ClusterRoles & SecretTypes YAML
-└── tests/              # Unit, crypto, CRD, RLS, API v1, and Web integration tests
+├── server/
+│   ├── corvus/             # Flask app: api, audit, auth, crd, crypto, db, rbac, secrets, security, settings, web
+│   ├── frontend/           # Tailwind v4/DaisyUI v5 CSS & JS sources (app + yaml_editor)
+│   ├── migrations/         # Alembic migrations (FORCE RLS + triggers)
+│   ├── seeds/              # Built-in ClusterRoles & SecretTypes YAML
+│   ├── tests/              # unit/ (no DB) and integration/ (PostgreSQL 16 RLS)
+│   ├── Dockerfile          # Multi-stage Node 22 asset build + Python 3.12 runtime
+│   ├── entrypoint.sh       # Optional migrate + seed entrypoint
+│   ├── package.json        # Frontend asset build scripts
+│   └── pyproject.toml      # Server Python package & dependencies
+├── agent/                  # corvus-agent (Linux & FreeBSD host credential rotator, packaging, scripts, tests)
+├── deploy/
+│   ├── compose/            # init-db.sql and local dev OIDC / oauth2-proxy configs
+│   └── kustomize/          # Base + dev/prod Kubernetes Kustomize overlays
+├── docs/                   # Guides and architecture docs
+└── scripts/                # dev-stack.sh & run-tests.sh
 ```
 
 ---
@@ -49,7 +45,7 @@ docker compose up --build
 Build the local image first, then start the stack:
 
 ```bash
-podman build -t localhost/corvus:dev .
+podman build --build-arg INSTALL_DEV=true -t localhost/corvus:dev ./server
 ./scripts/dev-stack.sh up
 ```
 
@@ -68,9 +64,9 @@ Environment overrides: `CONTAINER_RUNTIME=docker` (defaults to `podman`), `CORVU
 | --- | --- |
 | `http://localhost:4180` | Web UI behind `oauth2-proxy` + local dev OIDC |
 | `http://127.0.0.1:8088` | Direct Flask/Gunicorn port (for `/api/v1/*`, `/api/v1/eso/webhook`, `/healthz`) |
-| `http://localhost:5556` | Local RS256 dev OIDC provider (`docker/dev_oidc.py`) |
+| `http://localhost:5556` | Local RS256 dev OIDC provider (`deploy/compose/dev/dev_oidc.py`) |
 
-Pre-configured dev OIDC accounts in `docker/dev_oidc.py`:
+Pre-configured dev OIDC accounts in `deploy/compose/dev/dev_oidc.py`:
 
 - `admin@corvus.local` — groups: `admins`, `platform` (`admins` is bound to `cluster-admin` by `seed`)
 - `dev@corvus.local` — groups: `developers`
@@ -80,9 +76,10 @@ Pre-configured dev OIDC accounts in `docker/dev_oidc.py`:
 
 ## Frontend Asset Build (Zero-CDN)
 
-All CSS and JavaScript is compiled locally into `corvus/static/` (`package.json`):
+All CSS and JavaScript is compiled locally into `server/corvus/static/` (`server/package.json`):
 
 ```bash
+cd server
 npm install
 npm run build
 ```
@@ -102,10 +99,10 @@ What `npm run build` produces:
 
 ### Full Containerized Suite (`./scripts/run-tests.sh`)
 
-Spins up an ephemeral PostgreSQL 16 container initialized with `docker/init-db.sql`, runs `pytest -v` inside `localhost/corvus:dev`, and tears everything down on exit:
+Spins up an ephemeral PostgreSQL 16 container initialized with `deploy/compose/init-db.sql`, runs `pytest -v` inside `localhost/corvus:dev`, and tears everything down on exit:
 
 ```bash
-podman build -t localhost/corvus:dev .
+podman build --build-arg INSTALL_DEV=true -t localhost/corvus:dev ./server
 ./scripts/run-tests.sh
 ```
 

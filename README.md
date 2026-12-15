@@ -26,6 +26,19 @@ flowchart LR
 
 ---
 
+## Monorepo Structure
+
+```text
+corvus/
+├── server/     # Corvus Flask/PostgreSQL RLS secrets server, frontend assets, migrations, seeds, and tests
+├── agent/      # corvus-agent host credential rotator (Linux & FreeBSD, RPM/pkg/tarball/pip)
+├── deploy/     # Kubernetes Kustomize overlays (deploy/kustomize) and Compose/DB assets (deploy/compose)
+├── docs/       # Architecture, Web UI, RBAC/YAML, REST API, ESO, and operations guides
+└── scripts/    # Local dev stack and container test runners
+```
+
+---
+
 ## Local Quickstart
 
 ### Docker Compose
@@ -37,7 +50,7 @@ docker compose up --build
 ### Podman (`scripts/dev-stack.sh`)
 
 ```bash
-podman build -t localhost/corvus:dev .
+podman build --build-arg INSTALL_DEV=true -t localhost/corvus:dev ./server
 ./scripts/dev-stack.sh up
 ```
 
@@ -63,7 +76,8 @@ Start with **[docs/README.md](docs/README.md)** or jump directly to a guide:
 | **[REST API v1 Reference](docs/api.md)** | PAT & MachineAccount auth, OpenAPI 3.1 (`/api/v1/openapi.json`), endpoint tables, and `curl` recipes |
 | **[ESO Integration Guide](docs/eso.md)** | `/api/v1/eso/webhook` schema, `SecretStore`, `ClusterSecretStore`, `ExternalSecret` manifests, and troubleshooting |
 | **[Deployment & Operations Runbook](docs/deployment-and-operations.md)** | `CORVUS_*` env vars, PostgreSQL 16 & CloudNativePG, `oauth2-proxy`, Kustomize (`dev`/`prod`), KEK rotation, offboarding, and CLI |
-| **[Developer & Testing Guide](docs/development.md)** | Local dev stack, zero-CDN frontend build (`npm run build`), `pytest` + `./scripts/run-tests.sh`, and migrations |
+| **[Developer & Testing Guide](docs/development.md)** | Local dev stack, zero-CDN frontend build (`server/`), `pytest` + `./scripts/run-tests.sh`, and migrations |
+| **[Corvus Agent (`agent/`)](agent/README.md)** | Automated Linux/FreeBSD host credential & SSH key rotation with escrow-first Corvus sync |
 
 ---
 

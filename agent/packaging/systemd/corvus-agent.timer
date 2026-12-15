@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic Corvus Host Credential Rotation Timer
+Documentation=https://github.com/corvus/corvus-agent
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -18,7 +18,7 @@ trap cleanup EXIT
     -e POSTGRES_DB=corvus \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD=postgres_dev_password \
-    -v "$(pwd)/docker/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro,Z" \
+    -v "$(pwd)/deploy/compose/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro,Z" \
     docker.io/library/postgres:16-alpine >/dev/null
 
 echo "Waiting for PostgreSQL 16 to become ready..."
@@ -36,6 +36,6 @@ done
     --network "$NET_NAME" \
     -e CORVUS_TEST_DATABASE_URL="postgresql+psycopg://corvus_app:corvus_app_dev@${PG_NAME}:5432/corvus" \
     -e CORVUS_TEST_MIGRATOR_URL="postgresql+psycopg://corvus_migrator:corvus_migrator_dev@${PG_NAME}:5432/corvus" \
-    -v "$(pwd)/tests:/app/tests:ro,Z" \
+    -v "$(pwd)/server/tests:/app/tests:ro,Z" \
     localhost/corvus:dev \
     pytest -v

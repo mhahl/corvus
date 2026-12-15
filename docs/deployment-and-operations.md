@@ -27,7 +27,7 @@ Runtime pods mount only `corvus-config` and `corvus-app-secrets` (`CORVUS_DATABA
 | `CORVUS_ENV` | No | `production` | Both | Environment label (`development`, `production`). |
 | `CORVUS_ESO_AUDIT_DEDUPE_SECONDS` | No | `300` (min `0`) | Runtime | Window to deduplicate identical `eso_fetch` `"allow"` DB audit records (`0` logs every poll). |
 | `CORVUS_SIGN_OUT_URL` | No | `/oauth2/sign_out` | Runtime | Sign-out redirect URL rendered in the Profile/account UI. |
-| `CORVUS_RUN_MIGRATIONS` | No | `false` | Entrypoint | When `true`, `docker/entrypoint.sh` runs `migrate` and `seed` before starting Gunicorn. Keep `false` on production runtime pods and use `corvus-migrate-seed` Job instead. |
+| `CORVUS_RUN_MIGRATIONS` | No | `false` | Entrypoint | When `true`, `server/entrypoint.sh` runs `migrate` and `seed` before starting Gunicorn. Keep `false` on production runtime pods and use `corvus-migrate-seed` Job instead. |
 | `CORVUS_SEEDS_DIR` | No | Auto-detected (`./seeds` or `/app/seeds`) | Seed | Override directory containing built-in `*.yaml` seed files. |
 
 Generate strong secrets for `CORVUS_MASTER_KEY`, `CORVUS_FLASK_SECRET_KEY`, and `CORVUS_PROXY_SECRET`:
@@ -40,7 +40,7 @@ python3 -c "import os, base64; print(base64.b64encode(os.urandom(32)).decode())"
 
 ## PostgreSQL 16 Prerequisites
 
-Corvus requires **PostgreSQL 16** with the `ltree` and `pgcrypto` extensions and two distinct roles (`docker/init-db.sql`):
+Corvus requires **PostgreSQL 16** with the `ltree` and `pgcrypto` extensions and two distinct roles (`deploy/compose/init-db.sql`):
 
 - `corvus_migrator` (`BYPASSRLS`) — owns the schema and runs migrations/maintenance.
 - `corvus_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) — runtime role subject to `FORCE ROW LEVEL SECURITY`.

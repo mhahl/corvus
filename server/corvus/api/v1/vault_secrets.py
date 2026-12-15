@@ -3,8 +3,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from flask import jsonify, request
-from sqlalchemy import select
+from flask import current_app, jsonify, request
+from sqlalchemy import select, text
 from sqlalchemy.orm import joinedload
 
 from corvus.api.v1 import (
@@ -27,6 +27,7 @@ from corvus.api.v1.vault_helpers import (
 )
 from corvus.db.models import Node, Secret, SecretType
 from corvus.db.rls import rls_session
+from corvus.settings import get_runtime_settings
 from corvus.secrets.expiry import evaluate_expiry, parse_expiry_input
 from corvus.secrets.metadata import (
     diff_custom_metadata,
@@ -175,7 +176,33 @@ def _get_secret_response(session, node: Node):
             status_code=400,
         )
     record_node_access(session, node.id)
-    api_audit("read", "secrets", resource_id=str(node.id), resource_path=node.full_path)
+    ctx = api_ctx()
+    should_log = True
+    if ctx.subject_type == "machine_account":
+        dedupe_seconds = get_runtime_settings(
+            current_app.extensions["corvus_engine"],
+            current_app.extensions["corvus_config"],
+        ).eso_audit_dedupe_seconds
+        if dedupe_seconds > 0:
+            should_log = bool(
+                session.execute(
+                    text(
+                        """
+                        SELECT app.should_log_ma_secret_read(
+                            :actor_id, :resource_id, :source_ip, :dedupe_seconds
+                        )
+                        """
+                    ),
+                    {
+                        "actor_id": ctx.subject_id,
+                        "resource_id": str(node.id),
+                        "source_ip": ctx.source_ip,
+                        "dedupe_seconds": dedupe_seconds,
+                    },
+                ).scalar_one()
+            )
+    if should_log:
+        api_audit("read", "secrets", resource_id=str(node.id), resource_path=node.full_path)
     return jsonify(serialize_secret(node, node.secret, warning_days=_warning_days()))
 
 

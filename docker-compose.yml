@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: postgres_dev_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+      - ./deploy/compose/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d corvus"]
       interval: 5s
@@ -19,12 +19,12 @@ services:
 
   oidc:
     build:
-      context: .
+      context: ./server
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: ["python3", "/app/docker/dev_oidc.py"]
+    command: ["python3", "/app/dev_oidc.py"]
     volumes:
-      - ./docker/dev_oidc.py:/app/docker/dev_oidc.py:ro
+      - ./deploy/compose/dev/dev_oidc.py:/app/dev_oidc.py:ro
     ports:
       - "5556:5556"
     networks:
@@ -32,8 +32,10 @@ services:
 
   corvus:
     build:
-      context: .
+      context: ./server
       dockerfile: Dockerfile
+      args:
+        INSTALL_DEV: "true"
     restart: unless-stopped
     depends_on:
       postgres:
@@ -74,7 +76,7 @@ services:
       - --skip-auth-route=^/api/v1/
       - --skip-auth-route=^/healthz$
     volumes:
-      - ./docker/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro
+      - ./deploy/compose/dev/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro
     ports:
       - "4180:4180"
     networks:

@@ -1,0 +1,20 @@
+[Unit]
+Description=Corvus Host Credential Rotation Agent
+Documentation=https://github.com/mhahl/corvus
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/corvus-agent rotate --config /etc/corvus/config.toml
+UMask=0077
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

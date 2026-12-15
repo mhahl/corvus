@@ -1,0 +1,78 @@
+name: Server CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "deploy/compose/init-db.sql"
+      - ".github/workflows/server-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "deploy/compose/init-db.sql"
+      - ".github/workflows/server-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  frontend-build:
+    name: Build Frontend Assets
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install and build assets
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+  pytest:
+    name: Server Unit & Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: corvus
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d corvus"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Initialize PostgreSQL roles and extensions
+        env:
+          PGPASSWORD: postgres_dev_password
+        run: |
+          psql -h 127.0.0.1 -U postgres -d corvus -f deploy/compose/init-db.sql
+
+      - name: Install server package and dev dependencies
+        working-directory: server
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run unit and PostgreSQL RLS integration tests
+        working-directory: server
+        env:
+          CORVUS_TEST_DATABASE_URL: "postgresql+psycopg://corvus_app:corvus_app_dev@127.0.0.1:5432/corvus"
+          CORVUS_TEST_MIGRATOR_URL: "postgresql+psycopg://corvus_migrator:corvus_migrator_dev@127.0.0.1:5432/corvus"
+        run: pytest -v

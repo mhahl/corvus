@@ -28,7 +28,7 @@ up_stack() {
         -e POSTGRES_USER=postgres \
         -e POSTGRES_PASSWORD=postgres_dev_password \
         -v "${VOL}:/var/lib/postgresql/data:Z" \
-        -v "$(pwd)/docker/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro,Z" \
+        -v "$(pwd)/deploy/compose/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro,Z" \
         docker.io/library/postgres:16-alpine >/dev/null
 
     for _ in $(seq 1 30); do
@@ -46,9 +46,9 @@ up_stack() {
         --network "$NET" \
         --network-alias oidc \
         -p 5556:5556 \
-        -v "$(pwd)/docker/dev_oidc.py:/app/docker/dev_oidc.py:ro,Z" \
+        -v "$(pwd)/deploy/compose/dev/dev_oidc.py:/app/dev_oidc.py:ro,Z" \
         localhost/corvus:dev \
-        python3 /app/docker/dev_oidc.py >/dev/null
+        python3 /app/dev_oidc.py >/dev/null
 
     CORVUS_HOST_PORT="${CORVUS_PORT:-8088}"
     echo "Starting Corvus Flask App (corvus-app on 127.0.0.1:${CORVUS_HOST_PORT})..."
@@ -83,7 +83,7 @@ up_stack() {
         --name corvus-oauth2-proxy \
         --network "$NET" \
         -p 4180:4180 \
-        -v "$(pwd)/docker/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro,Z" \
+        -v "$(pwd)/deploy/compose/dev/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro,Z" \
         quay.io/oauth2-proxy/oauth2-proxy:v7.7.1 \
         --alpha-config=/etc/oauth2-proxy/alpha.yaml \
         --cookie-secret=OQINaROshtE9TcZkNAm-5dNP83e95a3D_a_b2c3d4e5= \

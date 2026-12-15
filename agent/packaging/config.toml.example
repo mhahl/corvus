@@ -1,0 +1,53 @@
+# /etc/corvus/config.toml - corvus-agent configuration (chmod 0600 root:root)
+
+[corvus]
+url = "https://corvus.example.com"
+# MachineAccount token (corvus_ma_...) bound to 'corvus-agent' role, or PAT (corvus_pat_...)
+token = "corvus_ma_replace_me"
+# token_file = "/etc/corvus/token"
+ca_file = ""
+verify_tls = true
+timeout_seconds = 15
+base_path = "/servers/{fqdn}"
+# Optional path/hostname overrides (supported vars: {fqdn}, {hostname}, {short_hostname}, {os}, {username}, {base_path}):
+# fqdn = "web01.prod.example.com"
+# password_secret_template = "{base_path}/{username}/password"
+# ssh_secret_template = "{base_path}/{username}/ssh"
+
+[rotation]
+interval_hours = 168
+rotate_before_expiry_hours = 24
+state_dir = "/var/lib/corvus-agent"
+strict_permissions = true
+
+[password_policy]
+length = 28
+include_symbols = true
+symbols = "!@#%^&*()-_=+[]{}:,.?"
+exclude_ambiguous = true
+
+[ssh_policy]
+key_type = "ed25519"
+rsa_bits = 4096
+ecdsa_bits = 384
+comment_template = "corvus-agent:{short_hostname}:{username}:{timestamp}"
+
+[[accounts]]
+username = "root"
+mode = "push"
+rotate_password = true
+rotate_ssh_key = true
+authorized_keys_mode = "managed"
+install_client_key = false
+
+# Example managed local breakglass user:
+# [[accounts]]
+# username = "breakglass"
+# mode = "push"
+# ensure_present = true
+# groups = ["wheel"]
+# shell = "/bin/bash"
+# create_home = true
+# rotate_password = true
+# rotate_ssh_key = true
+# authorized_keys_mode = "exclusive"

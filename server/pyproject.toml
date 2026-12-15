@@ -29,6 +29,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["corvus*"]
+exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 corvus = ["templates/*.html", "templates/**/*.html", "static/css/*", "static/js/*", "static/*.svg"]

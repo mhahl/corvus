@@ -39,7 +39,7 @@ On Web UI requests, `sync_oidc_identity_if_needed()` persists the verified user 
 
 ### Dual Database Roles
 
-Corvus separates runtime database privileges from schema/maintenance privileges at the PostgreSQL role level (`docker/init-db.sql`):
+Corvus separates runtime database privileges from schema/maintenance privileges at the PostgreSQL role level (`deploy/compose/init-db.sql`):
 
 | Role | PostgreSQL Attributes | Purpose |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ Every response includes:
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - Dynamic routes (all non-`/static/` responses): `Cache-Control: no-store, no-cache, must-revalidate, private` and `Pragma: no-cache`
 - Session cookies: `HttpOnly=True`, `SameSite=Lax`, and `Secure=True` by default (`CORVUS_CSRF_COOKIE_SECURE`).
-- **Zero external CDNs:** Tailwind CSS v4, DaisyUI v5, HTMX, `@alpinejs/csp`, and CodeMirror 6 are compiled and vendored locally into `corvus/static/`.
+- **Zero external CDNs:** Tailwind CSS v4, DaisyUI v5, HTMX, `@alpinejs/csp`, and CodeMirror 6 are compiled and vendored locally into `server/corvus/static/`.
 
 ### Immutable Audit Logging & Redaction (`corvus/audit/logger.py`)
 

@@ -11,6 +11,8 @@ RUN npm run build
 # Stage 2: Minimal non-root Python 3.12 runtime
 FROM python:3.12-slim AS runtime
 
+ARG INSTALL_DEV=false
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -21,14 +23,11 @@ WORKDIR /app
 RUN groupadd --gid 10001 corvus \
     && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --create-home corvus
 
-COPY requirements.txt pyproject.toml ./
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY alembic.ini ./
+COPY pyproject.toml alembic.ini ./
 COPY migrations ./migrations
 COPY seeds ./seeds
 COPY corvus ./corvus
-COPY docker/entrypoint.sh /usr/local/bin/corvus-entrypoint.sh
+COPY entrypoint.sh /usr/local/bin/corvus-entrypoint.sh
 
 # Copy compiled zero-CDN static assets from Stage 1
 COPY --from=assets /build/corvus/static/css/app.css ./corvus/static/css/app.css
@@ -38,7 +37,11 @@ COPY --from=assets /build/corvus/static/js/htmx.min.js ./corvus/static/js/htmx.m
 COPY --from=assets /build/corvus/static/js/alpine-csp.min.js ./corvus/static/js/alpine-csp.min.js
 COPY --from=assets /build/corvus/static/js/yaml-editor.min.js ./corvus/static/js/yaml-editor.min.js
 
-RUN pip install --no-cache-dir --no-deps . \
+RUN if [ "$INSTALL_DEV" = "true" ]; then \
+        pip install --no-cache-dir ".[dev]"; \
+    else \
+        pip install --no-cache-dir "."; \
+    fi \
     && chmod 0755 /usr/local/bin/corvus-entrypoint.sh \
     && chown -R 10001:10001 /app
 

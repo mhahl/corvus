@@ -9,7 +9,7 @@ from corvus.crd.models import parse_crd_document
 
 
 def test_seed_yaml_files_are_valid_crds():
-    seeds_dir = Path(__file__).resolve().parent.parent / "seeds"
+    seeds_dir = Path(__file__).resolve().parents[2] / "seeds"
     yaml_files = sorted(seeds_dir.glob("*.yaml"))
     assert len(yaml_files) >= 2
 

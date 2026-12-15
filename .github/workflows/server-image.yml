@@ -1,11 +1,15 @@
-name: Build and Push Container Image
+name: Server Container Image
 
 on:
   push:
     branches:
       - main
+    paths:
+      - "server/**"
+      - ".github/workflows/server-image.yml"
     tags:
       - "v*"
+      - "server-v*"
   workflow_dispatch:
 
 env:
@@ -50,7 +54,8 @@ jobs:
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./server
+          file: ./server/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

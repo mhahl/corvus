@@ -1,0 +1,23 @@
+#!/bin/sh
+
+# PROVIDE: corvus_agent
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="corvus_agent"
+rcvar="corvus_agent_enable"
+
+load_rc_config $name
+
+: ${corvus_agent_enable:="NO"}
+: ${corvus_agent_config:="/usr/local/etc/corvus/config.toml"}
+: ${corvus_agent_interval:="3600"}
+
+pidfile="/var/run/${name}.pid"
+command="/usr/sbin/daemon"
+procname="/usr/local/bin/corvus-agent"
+command_args="-f -p ${pidfile} ${procname} daemon --config ${corvus_agent_config} --check-interval ${corvus_agent_interval}"
+
+run_rc_command "$1"
