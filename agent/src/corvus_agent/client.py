@@ -109,6 +109,8 @@ class CorvusClient:
             except HTTPError as exc:
                 try:
                     raw_err = exc.read().decode("utf-8", errors="replace")
+                except OSError:
+                    raw_err = str(exc.reason or "")
                 finally:
                     exc.close()
                 msg = raw_err

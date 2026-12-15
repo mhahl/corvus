@@ -671,5 +671,5 @@ spec:
     ma_page = client.get("/machine-accounts", headers=admin_headers).get_data(as_text=True)
     assert "Roles" in ma_page
     assert "eso-readwrite @ /yaml-secrets" in ma_page
-    assert "permissions governed by RBAC RoleBindings" in ma_page
+    assert "Token identities for External Secrets Operator and automation." in ma_page
 

@@ -178,11 +178,21 @@ rotate_ssh_key = true
             def do_GET(self) -> None:
                 counts["GET"] += 1
                 if counts["GET"] == 1:
+                    err_body = b'{"error":"busy"}'
                     self.send_response(503)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(err_body)))
                     self.end_headers()
-                    self.wfile.write(b'{"error":"busy"}')
+                    self.wfile.write(err_body)
                     return
-                body = json.dumps({"subject_type": "machine_account", "subject_id": "ma1", "auth_method": "ma", "effective_bindings": []}).encode()
+                body = json.dumps(
+                    {
+                        "subject_type": "machine_account",
+                        "subject_id": "ma1",
+                        "auth_method": "ma",
+                        "effective_bindings": [],
+                    }
+                ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -191,9 +201,15 @@ rotate_ssh_key = true
 
             def do_PUT(self) -> None:
                 counts["PUT"] += 1
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 0:
+                    self.rfile.read(length)
+                err_body = b'{"error":"busy"}'
                 self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err_body)))
                 self.end_headers()
-                self.wfile.write(b'{"error":"busy"}')
+                self.wfile.write(err_body)
 
         srv = HTTPServer(("127.0.0.1", 0), Handler)
         t = threading.Thread(target=srv.serve_forever, daemon=True)
