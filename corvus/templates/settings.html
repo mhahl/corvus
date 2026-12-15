@@ -288,6 +288,198 @@
           </dl>
         </section>
       </div>
+
+      {% if can_manage_app_name %}
+      <!-- Application Branding -->
+      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="sg-heading text-sm font-semibold">Application branding</h2>
+            <p class="text-xs text-base-content/70">Customize the application name shown in the navigation bar and browser title.</p>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('web.settings_app_name_update') }}" class="p-4 flex flex-col sm:flex-row sm:items-end gap-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="flex-1 max-w-md space-y-1">
+            <label for="app_name_input" class="label text-xs font-medium">Application name</label>
+            <input
+              id="app_name_input"
+              name="app_name"
+              type="text"
+              maxlength="64"
+              required
+              value="{{ app_name|default('Corvus') }}"
+              placeholder="e.g. Secret Server"
+              class="input input-sm input-bordered w-full"
+            />
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">
+            {{ icon('check', 16) }}
+            <span>Save name</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- Runtime & Classification Settings -->
+      <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+        <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="sg-heading text-sm font-semibold">Runtime &amp; security settings</h2>
+            <p class="text-xs text-base-content/70">Live database overrides applied across all workers (falls back to environment variables when reset).</p>
+          </div>
+          <form method="post" action="{{ url_for('web.settings_platform_reset') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="btn btn-ghost btn-xs text-base-content/70 hover:text-base-content">
+              Reset to env defaults
+            </button>
+          </form>
+        </div>
+
+        <form method="post" action="{{ url_for('web.settings_platform_update') }}" class="p-4 space-y-5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="space-y-1">
+              <label for="reveal_timeout_seconds" class="label text-xs font-medium">Reveal auto-mask ceiling (seconds)</label>
+              <input
+                id="reveal_timeout_seconds"
+                name="reveal_timeout_seconds"
+                type="number"
+                min="5"
+                max="3600"
+                required
+                value="{{ platform_info.reveal_timeout_seconds }}"
+                class="input input-sm input-bordered w-full font-mono tabular-nums"
+              />
+              <p class="text-[11px] text-base-content/60">Range: 5–3600s.</p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="expiry_warning_days" class="label text-xs font-medium">Expiry warning threshold (days)</label>
+              <input
+                id="expiry_warning_days"
+                name="expiry_warning_days"
+                type="number"
+                min="1"
+                max="365"
+                required
+                value="{{ platform_info.expiry_warning_days }}"
+                class="input input-sm input-bordered w-full font-mono tabular-nums"
+              />
+              <p class="text-[11px] text-base-content/60">Range: 1–365 days.</p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="eso_audit_dedupe_seconds" class="label text-xs font-medium">ESO audit dedupe window (seconds)</label>
+              <input
+                id="eso_audit_dedupe_seconds"
+                name="eso_audit_dedupe_seconds"
+                type="number"
+                min="0"
+                max="86400"
+                required
+                value="{{ platform_info.eso_audit_dedupe_seconds }}"
+                class="input input-sm input-bordered w-full font-mono tabular-nums"
+              />
+              <p class="text-[11px] text-base-content/60">0 logs every ESO poll; max 86400s.</p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="pat_max_ttl_days" class="label text-xs font-medium">PAT max lifetime (days)</label>
+              <input
+                id="pat_max_ttl_days"
+                name="pat_max_ttl_days"
+                type="number"
+                min="0"
+                max="3650"
+                required
+                value="{{ platform_info.pat_max_ttl_days }}"
+                class="input input-sm input-bordered w-full font-mono tabular-nums"
+              />
+              <p class="text-[11px] text-base-content/60">0 = default policy (up to 365d). &gt;0 enforces strict cap.</p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="audit_retention_days" class="label text-xs font-medium">Audit retention (days)</label>
+              <input
+                id="audit_retention_days"
+                name="audit_retention_days"
+                type="number"
+                min="1"
+                max="3650"
+                required
+                value="{{ platform_info.audit_retention_days }}"
+                class="input input-sm input-bordered w-full font-mono tabular-nums"
+              />
+              <p class="text-[11px] text-base-content/60">Default window for <code>audit-prune</code> CLI.</p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="sign_out_url" class="label text-xs font-medium">Sign-out URL</label>
+              <input
+                id="sign_out_url"
+                name="sign_out_url"
+                type="text"
+                maxlength="256"
+                required
+                value="{{ platform_info.sign_out_url }}"
+                placeholder="/oauth2/sign_out"
+                class="input input-sm input-bordered w-full font-mono"
+              />
+              <p class="text-[11px] text-base-content/60">Must start with <code>/</code> or <code>https://</code>.</p>
+            </div>
+          </div>
+
+          <div class="border-t border-base-300 pt-4 space-y-3">
+            <div>
+              <h3 class="sg-heading text-xs font-semibold uppercase tracking-wider text-base-content/80">Classification / environment banner</h3>
+              <p class="text-xs text-base-content/70">Non-dismissible top bar across all pages (leave text empty to hide).</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div class="md:col-span-6 space-y-1">
+                <label for="env_banner_text" class="label text-xs font-medium">Banner text</label>
+                <input
+                  id="env_banner_text"
+                  name="env_banner_text"
+                  type="text"
+                  maxlength="160"
+                  value="{{ platform_info.env_banner_text }}"
+                  placeholder="e.g. PRE-PROD // INTERNAL USE ONLY"
+                  class="input input-sm input-bordered w-full"
+                />
+              </div>
+              <div class="md:col-span-3 space-y-1">
+                <label for="env_banner_bg" class="label text-xs font-medium">Background colour</label>
+                <input
+                  id="env_banner_bg"
+                  name="env_banner_bg"
+                  type="color"
+                  value="{{ platform_info.env_banner_bg }}"
+                  class="input input-sm input-bordered w-full p-1 h-8 cursor-pointer"
+                />
+              </div>
+              <div class="md:col-span-3 space-y-1">
+                <label for="env_banner_fg" class="label text-xs font-medium">Text colour</label>
+                <input
+                  id="env_banner_fg"
+                  name="env_banner_fg"
+                  type="color"
+                  value="{{ platform_info.env_banner_fg }}"
+                  class="input input-sm input-bordered w-full p-1 h-8 cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end pt-2">
+            <button type="submit" class="btn btn-primary btn-sm">
+              {{ icon('check', 16) }}
+              <span>Save settings</span>
+            </button>
+          </div>
+        </form>
+      </section>
+      {% endif %}
     </div>
     {% endif %}
   </div>

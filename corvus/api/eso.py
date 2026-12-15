@@ -12,6 +12,7 @@ from corvus.auth.oidc_proxy import get_client_ip
 from corvus.db.models import Node
 from corvus.db.rls import rls_session
 from corvus.secrets.expiry import evaluate_expiry
+from corvus.settings import get_runtime_settings
 from corvus.secrets.service import (
     CorvusError,
     PermissionDeniedError,
@@ -47,8 +48,9 @@ def eso_webhook():
     session_factory = current_app.extensions["corvus_session_factory"]
     crypto = current_app.extensions["corvus_crypto"]
     cfg = current_app.extensions["corvus_config"]
-    warning_days = cfg.expiry_warning_days
-    dedupe_seconds = cfg.eso_audit_dedupe_seconds
+    runtime = get_runtime_settings(engine, cfg)
+    warning_days = runtime.expiry_warning_days
+    dedupe_seconds = runtime.eso_audit_dedupe_seconds
     source_ip = get_client_ip(request)
 
     try:

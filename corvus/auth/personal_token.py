@@ -51,6 +51,7 @@ def create_personal_access_token(
     name: str,
     description: str = "",
     expires_days: Any = None,
+    max_expires_days: int | None = None,
 ) -> tuple[PersonalAccessToken, str]:
     """Validate identity, PAT name, uniqueness, and mandatory 1-365d expiry before minting."""
     if ctx.subject_type != "user":
@@ -63,16 +64,26 @@ def create_personal_access_token(
             status_code=400,
         )
 
+    effective_max = (
+        min(PAT_MAX_EXPIRES_DAYS, max_expires_days)
+        if max_expires_days is not None and max_expires_days > 0
+        else PAT_MAX_EXPIRES_DAYS
+    )
     if expires_days in (None, ""):
+        if max_expires_days is not None and max_expires_days > 0:
+            raise CorvusError(
+                f"Expiration days is required (maximum {effective_max} days)",
+                status_code=400,
+            )
         days = PAT_DEFAULT_EXPIRES_DAYS
     else:
         try:
             days = int(expires_days)
         except (TypeError, ValueError) as exc:
             raise CorvusError("Expiration days must be a positive integer", status_code=400) from exc
-        if days < 1 or days > PAT_MAX_EXPIRES_DAYS:
+        if days < 1 or days > effective_max:
             raise CorvusError(
-                f"Expiration days must be between 1 and {PAT_MAX_EXPIRES_DAYS}",
+                f"Expiration days must be between 1 and {effective_max}",
                 status_code=400,
             )
 

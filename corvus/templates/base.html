@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
-  <title>{% block title %}Corvus{% endblock %} | Corvus</title>
+  <title>{% block title %}{{ app_name|default('Corvus') }}{% endblock %} | {{ app_name|default('Corvus') }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}" />
   <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
@@ -15,6 +15,18 @@
   <script defer src="{{ url_for('static', filename='js/alpine-csp.min.js') }}"></script>
 </head>
 <body class="min-h-screen bg-base-200 text-base-content font-sans antialiased [&_[x-cloak]]:hidden" x-data="appShell">
+
+  {% if env_banner_text %}
+  <!-- Global Non-Dismissible Classification / Environment Banner -->
+  <div
+    role="region"
+    aria-label="Environment classification banner"
+    class="w-full px-4 py-1 text-center text-xs font-semibold uppercase tracking-wider select-none sticky top-0 z-[60]"
+    style="background-color: {{ env_banner_bg }}; color: {{ env_banner_fg }};"
+  >
+    {{ env_banner_text }}
+  </div>
+  {% endif %}
 
   <!-- Global Non-Blocking Inspection Drawer Wrapper (DaisyUI v5 Drawer) -->
   <div class="drawer drawer-end">
@@ -29,7 +41,7 @@
       </button>
       <a href="{{ url_for('web.index') }}" class="sg-subbrand">
         {{ corvus_logo(24) }}
-        <span class="sg-heading font-semibold text-sm">Corvus</span>
+        <span class="sg-heading font-semibold text-sm">{{ app_name|default('Corvus') }}</span>
       </a>
     </div>
     <div class="navbar-end gap-1" x-data="themeControl">
@@ -60,9 +72,9 @@
   >
     <!-- Brand & Collapse Toggle -->
     <div class="h-14 px-3 border-b border-base-300 flex items-center justify-between gap-2 shrink-0">
-      <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5 min-w-0" title="Corvus secrets management">
+      <a href="{{ url_for('web.index') }}" class="flex items-center gap-2.5 min-w-0" title="{{ app_name|default('Corvus') }} secrets management">
         {{ corvus_logo(24) }}
-        <span x-show="isExpanded" class="sg-heading font-semibold text-base tracking-tight truncate">Corvus</span>
+        <span x-show="isExpanded" class="sg-heading font-semibold text-base tracking-tight truncate">{{ app_name|default('Corvus') }}</span>
       </a>
       <button
         type="button"

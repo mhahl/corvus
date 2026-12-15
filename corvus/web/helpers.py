@@ -28,6 +28,7 @@ from corvus.auth.oidc_proxy import (
 )
 from corvus.crd.engine import export_directory_yaml, export_secret_redacted_yaml
 from corvus.db.models import Node, Role, RoleBinding, Secret, SecretType, SecretVersion
+from corvus.settings import get_runtime_settings
 from corvus.db.rls import RLSContext
 from corvus.secrets.metadata import parse_metadata_form_json
 from corvus.secrets.schemas import SecretTypeSchemaSpec
@@ -135,7 +136,10 @@ def _has_any_permission(session, resource: str, verb: str) -> bool:
 
 
 def _nav_permissions(session) -> dict[str, Any]:
-    warning_days = current_app.extensions["corvus_config"].expiry_warning_days
+    warning_days = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).expiry_warning_days
     expired_count, expiring_soon_count = count_expiring_alerts(session, warning_days=warning_days)
     return {
         "can_create_root_dir": has_permission(session, None, "directories", "create"),
@@ -336,5 +340,6 @@ def _load_node_detail_context(session, node_id: uuid.UUID) -> dict[str, Any]:
             reveal=can_reveal,
             update=has_permission(session, node.ancestor_ltree, "secrets", "update"),
             delete=has_permission(session, node.ancestor_ltree, "secrets", "delete"),
+            duplicate=can_reveal and _has_any_permission(session, "secrets", "create"),
         ),
     }

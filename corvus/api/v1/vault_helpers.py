@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload
 from corvus.db.models import Node, Secret, SecretType
 from corvus.secrets.expiry import evaluate_expiry
 from corvus.secrets.service import CorvusError, NotFoundError, TreeNodeView, normalize_path
+from corvus.settings import get_runtime_settings
 
 
 def _sf():
@@ -21,7 +22,10 @@ def _crypto():
 
 
 def _warning_days() -> int:
-    return current_app.extensions["corvus_config"].expiry_warning_days
+    return get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).expiry_warning_days
 
 
 def _serialize_tree(views: list[TreeNodeView]) -> list[dict[str, Any]]:

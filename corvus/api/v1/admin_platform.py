@@ -22,6 +22,7 @@ from corvus.api.v1 import (
 from corvus.audit.logger import apply_audit_log_filters
 from corvus.auth.machine_token import create_machine_account, rotate_machine_account
 from corvus.auth.personal_token import create_personal_access_token
+from corvus.settings import get_runtime_settings
 from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
 from corvus.db.models import AuditLog, MachineAccount, PersonalAccessToken
 from corvus.db.rls import rls_session
@@ -154,6 +155,11 @@ def create_pat_api():
     name = (body.get("name") or "").strip()
     description = (body.get("description") or "").strip()
 
+    max_ttl = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).pat_max_ttl_days
+
     with rls_session(_sf(), ctx) as session:
         pat, full_token = create_personal_access_token(
             session,
@@ -161,6 +167,7 @@ def create_pat_api():
             name=name,
             description=description,
             expires_days=body.get("expires_days"),
+            max_expires_days=max_ttl if max_ttl > 0 else None,
         )
         api_audit(
             "create",

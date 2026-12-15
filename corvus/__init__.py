@@ -21,7 +21,8 @@ from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.engine import create_app_engine, create_migrator_engine, get_session_factory
 from corvus.db.models import Node, Secret, SecretVersion
 from corvus.secrets.expiry import evaluate_expiry
-from corvus.security.headers import apply_security_headers, get_csrf_token
+from corvus.security.headers import apply_security_headers
+from corvus.settings import get_runtime_settings, get_csrf_token
 from corvus.web.routes import web_bp
 
 
@@ -80,15 +81,23 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
 
     @app.context_processor
     def inject_globals():
+        runtime = get_runtime_settings(engine, cfg) if not request.path.startswith("/static/") else None
+
         def expiry_info(secret_obj):
+            warning_days = runtime.expiry_warning_days if runtime else cfg.expiry_warning_days
             if secret_obj is None:
-                return evaluate_expiry(None, warning_days=cfg.expiry_warning_days)
-            return evaluate_expiry(secret_obj.expires_at, warning_days=cfg.expiry_warning_days)
+                return evaluate_expiry(None, warning_days=warning_days)
+            return evaluate_expiry(secret_obj.expires_at, warning_days=warning_days)
 
         return {
+            "app_name": runtime.app_name if runtime else "Corvus",
             "csrf_token": get_csrf_token,
-            "reveal_timeout_seconds": cfg.reveal_timeout_seconds,
-            "expiry_warning_days": cfg.expiry_warning_days,
+            "reveal_timeout_seconds": runtime.reveal_timeout_seconds if runtime else cfg.reveal_timeout_seconds,
+            "expiry_warning_days": runtime.expiry_warning_days if runtime else cfg.expiry_warning_days,
+            "sign_out_url": runtime.sign_out_url if runtime else cfg.sign_out_url,
+            "env_banner_text": runtime.env_banner_text if runtime else "",
+            "env_banner_bg": runtime.env_banner_bg if runtime else "#15803d",
+            "env_banner_fg": runtime.env_banner_fg if runtime else "#ffffff",
             "expiry_info": expiry_info,
         }
 
@@ -186,13 +195,24 @@ def _register_cli(app: Flask, cfg: CorvusConfig) -> None:
             migrator_engine.dispose()
 
     @app.cli.command("audit-prune")
-    @click.option("--older-than-days", type=int, required=True, help="Delete audit logs older than N days.")
-    def audit_prune_cmd(older_than_days: int) -> None:
+    @click.option(
+        "--older-than-days",
+        type=int,
+        default=None,
+        help="Delete audit logs older than N days (defaults to platform setting audit_retention_days or 90).",
+    )
+    def audit_prune_cmd(older_than_days: int | None) -> None:
         """Prune historical audit logs older than N days (runs exclusively under corvus_migrator)."""
-        if older_than_days < 1:
-            raise click.BadParameter("--older-than-days must be >= 1")
-        cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
         migrator_engine = create_migrator_engine(cfg.migrator_database_url)
+        effective_days = (
+            get_runtime_settings(migrator_engine, cfg).audit_retention_days
+            if older_than_days is None
+            else older_than_days
+        )
+        if effective_days < 1:
+            migrator_engine.dispose()
+            raise click.BadParameter("--older-than-days must be >= 1")
+        cutoff = datetime.now(timezone.utc) - timedelta(days=effective_days)
         try:
             with migrator_engine.begin() as conn:
                 conn.execute(text("SELECT set_config('app.audit_prune', 'on', true)"))
@@ -237,12 +257,17 @@ def _register_cli(app: Flask, cfg: CorvusConfig) -> None:
         fail_on_expired: bool,
     ) -> None:
         """Report expired and soon-to-expire secrets (metadata only; runs under corvus_migrator)."""
-        warning_days = cfg.expiry_warning_days if days is None else days
+        migrator_engine = create_migrator_engine(cfg.migrator_database_url)
+        warning_days = (
+            get_runtime_settings(migrator_engine, cfg).expiry_warning_days
+            if days is None
+            else days
+        )
         if warning_days < 0:
+            migrator_engine.dispose()
             raise click.BadParameter("--days must be >= 0")
 
         now = datetime.now(timezone.utc)
-        migrator_engine = create_migrator_engine(cfg.migrator_database_url)
         migrator_sf = get_session_factory(migrator_engine)
         try:
             with migrator_sf() as session:

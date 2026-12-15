@@ -16,6 +16,7 @@ from corvus.crd.engine import (
 )
 from corvus.db.models import Node, Secret, SecretType
 from corvus.db.rls import rls_session
+from corvus.settings import get_runtime_settings
 from corvus.secrets.expiry import parse_expiry_input
 from corvus.secrets.metadata import (
     diff_custom_metadata,
@@ -122,6 +123,66 @@ def create_secret_route():
         _audit("create", "secrets", status="deny" if status_code == 403 else "error", details={"name": name, "error": msg})
         fallback = url_for("web.node_detail", node_id=parent_id) if parent_id else url_for("web.index")
         return _htmx_or_flash_error(msg, fallback, status_code=status_code)
+
+
+@web_bp.route("/secrets/<uuid:node_id>/duplicate", methods=["POST"])
+def duplicate_secret_route(node_id: uuid.UUID):
+    sf = current_app.extensions["corvus_session_factory"]
+    crypto = current_app.extensions["corvus_crypto"]
+    ctx = _ctx()
+    new_name = (request.form.get("name") or "").strip()
+    dest_raw = (request.form.get("destination_parent_id") or "").strip()
+    change_note_raw = (request.form.get("change_note") or "").strip()
+
+    try:
+        with rls_session(sf, ctx) as session:
+            source_node, source_sec, _sv, payload = decrypt_secret_version(
+                session,
+                crypto,
+                node_id=node_id,
+            )
+            if not dest_raw:
+                dest_parent_id = source_node.parent_id
+            elif dest_raw == "__ROOT__":
+                dest_parent_id = None
+            else:
+                dest_parent_id = uuid.UUID(dest_raw)
+
+            new_node = create_secret(
+                session,
+                crypto,
+                name=new_name,
+                parent_id=dest_parent_id,
+                secret_type_id=source_sec.secret_type_id,
+                raw_payload=payload,
+                created_by=ctx.subject_id,
+                expires_at=source_sec.expires_at,
+                change_note=change_note_raw or f"Duplicated from {source_node.full_path}",
+                custom_metadata=dict(source_sec.custom_metadata or {}),
+            )
+            _audit(
+                "duplicate",
+                "secrets",
+                resource_id=str(new_node.id),
+                resource_path=new_node.full_path,
+                details={
+                    "source_node_id": str(source_node.id),
+                    "source_path": source_node.full_path,
+                },
+            )
+            flash(f"Secret duplicated to '{new_node.full_path}'.", "success")
+            return _htmx_redirect(url_for("web.node_detail", node_id=new_node.id))
+    except (CorvusError, ValueError) as exc:
+        msg = exc.message if isinstance(exc, CorvusError) else str(exc)
+        status_code = exc.status_code if isinstance(exc, CorvusError) else 400
+        _audit(
+            "duplicate",
+            "secrets",
+            resource_id=str(node_id),
+            status="deny" if status_code == 403 else "error",
+            details={"name": new_name, "error": msg},
+        )
+        return _htmx_form_error(msg, url_for("web.node_detail", node_id=node_id), status_code=status_code)
 
 
 @web_bp.route("/secrets/from-yaml", methods=["POST"])
@@ -330,7 +391,10 @@ def unredact_secret_yaml_route(node_id: uuid.UUID):
     """Audited HTMX endpoint returning the Secret CRD YAML editor with decrypted plaintext values."""
     sf = current_app.extensions["corvus_session_factory"]
     crypto = current_app.extensions["corvus_crypto"]
-    timeout = current_app.extensions["corvus_config"].reveal_timeout_seconds
+    timeout = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).reveal_timeout_seconds
     try:
         with rls_session(sf, _ctx()) as session:
             node, sec, sv, payload = decrypt_secret_version(session, crypto, node_id=node_id)
@@ -373,7 +437,10 @@ def unredact_secret_yaml_route(node_id: uuid.UUID):
 def redact_secret_yaml_route(node_id: uuid.UUID):
     """HTMX endpoint restoring the Secret CRD YAML editor back to redacted mode (zero decryption)."""
     sf = current_app.extensions["corvus_session_factory"]
-    timeout = current_app.extensions["corvus_config"].reveal_timeout_seconds
+    timeout = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).reveal_timeout_seconds
     try:
         with rls_session(sf, _ctx()) as session:
             node = session.scalar(
@@ -530,7 +597,10 @@ def inspect_secret_version_route(node_id: uuid.UUID, version: int):
                 node_id=node.id,
                 version=sv.version,
                 payload=payload,
-                timeout=current_app.extensions["corvus_config"].reveal_timeout_seconds,
+                timeout=get_runtime_settings(
+                    current_app.extensions["corvus_engine"],
+                    current_app.extensions["corvus_config"],
+                ).reveal_timeout_seconds,
             )
     except CorvusError as exc:
         return _htmx_form_error(exc.message, status_code=exc.status_code)
@@ -565,7 +635,10 @@ def diff_secret_version_route(node_id: uuid.UUID, version: int):
                 "partials/version_diff.html",
                 node_id=diff_data["node"].id,
                 diff=diff_data,
-                timeout=current_app.extensions["corvus_config"].reveal_timeout_seconds,
+                timeout=get_runtime_settings(
+                    current_app.extensions["corvus_engine"],
+                    current_app.extensions["corvus_config"],
+                ).reveal_timeout_seconds,
             )
     except CorvusError as exc:
         return _htmx_form_error(exc.message, status_code=exc.status_code)
@@ -631,7 +704,10 @@ def reveal_secret_field(node_id: uuid.UUID, field_id: str):
                 field_id=field_id,
                 value=str(value),
                 version=sv.version,
-                timeout=current_app.extensions["corvus_config"].reveal_timeout_seconds,
+                timeout=get_runtime_settings(
+                    current_app.extensions["corvus_engine"],
+                    current_app.extensions["corvus_config"],
+                ).reveal_timeout_seconds,
             )
     except CorvusError as exc:
         _audit(

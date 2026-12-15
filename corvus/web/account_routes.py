@@ -8,9 +8,19 @@ from flask import Response, current_app, flash, redirect, render_template, reque
 from sqlalchemy import func, select, text
 
 from corvus.auth.personal_token import create_personal_access_token
-from corvus.db.models import Node, OidcUser, PersonalAccessToken
+from corvus.db.models import Node, OidcUser, PersonalAccessToken, PlatformSetting
 from corvus.db.rls import rls_session
+from corvus.rbac.service import has_permission
 from corvus.secrets.service import CorvusError, NotFoundError
+from corvus.settings import (
+    DEFAULT_BANNER_BG,
+    DEFAULT_BANNER_FG,
+    get_runtime_settings,
+    is_valid_sign_out_url,
+    reset_runtime_platform_settings,
+    upsert_platform_settings,
+    validate_hex_color,
+)
 from corvus.web.helpers import (
     _audit,
     _ctx,
@@ -103,6 +113,10 @@ def _render_profile_page(
         "groups_count": len(ctx.groups),
     }
 
+    runtime = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        cfg,
+    )
     return render_template(
         "profile.html",
         active_nav="profile",
@@ -118,7 +132,7 @@ def _render_profile_page(
         api_base_url=request.host_url.rstrip("/"),
         access_summary=access_summary,
         initial_profile_tab=initial_tab_override or "overview",
-        sign_out_url=cfg.sign_out_url,
+        sign_out_url=runtime.sign_out_url,
     )
 
 
@@ -137,6 +151,11 @@ def create_pat_route():
     description = (request.form.get("description") or "").strip()
     expires_days_raw = (request.form.get("expires_days") or "").strip()
 
+    max_ttl = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).pat_max_ttl_days
+
     try:
         with rls_session(sf, ctx) as session:
             pat, full_token = create_personal_access_token(
@@ -145,6 +164,7 @@ def create_pat_route():
                 name=name,
                 description=description,
                 expires_days=expires_days_raw,
+                max_expires_days=max_ttl if max_ttl > 0 else None,
             )
             _audit(
                 "create",
@@ -206,9 +226,11 @@ def settings_view():
     sf = current_app.extensions["corvus_session_factory"]
     cfg = current_app.extensions["corvus_config"]
     ctx = _ctx()
+    runtime = get_runtime_settings(current_app.extensions["corvus_engine"], cfg)
     with rls_session(sf, ctx) as session:
         nav_perms = _nav_permissions(session)
         show_platform_tab = bool(nav_perms["can_view_rbac"] or nav_perms["can_view_audit"])
+        can_manage_app_name = has_permission(session, None, "roles", "update")
         platform_info: dict[str, Any] | None = None
         if show_platform_tab:
             stats_row = session.execute(
@@ -225,8 +247,15 @@ def settings_view():
                 "cipher": "AES-256-GCM",
                 "active_key_version": cfg.active_key_version,
                 "loaded_key_versions": sorted(cfg.master_keys.keys()),
-                "reveal_timeout_seconds": cfg.reveal_timeout_seconds,
-                "expiry_warning_days": cfg.expiry_warning_days,
+                "reveal_timeout_seconds": runtime.reveal_timeout_seconds,
+                "expiry_warning_days": runtime.expiry_warning_days,
+                "eso_audit_dedupe_seconds": runtime.eso_audit_dedupe_seconds,
+                "sign_out_url": runtime.sign_out_url,
+                "env_banner_text": runtime.env_banner_text,
+                "env_banner_bg": runtime.env_banner_bg,
+                "env_banner_fg": runtime.env_banner_fg,
+                "pat_max_ttl_days": runtime.pat_max_ttl_days,
+                "audit_retention_days": runtime.audit_retention_days,
                 "require_proxy_secret": cfg.require_proxy_secret,
                 "total_versions": int(stats_row["total_versions"]) if stats_row else 0,
                 "versions_needing_rewrap": int(stats_row["versions_needing_rewrap"]) if stats_row else 0,
@@ -234,12 +263,170 @@ def settings_view():
                 "schema_revision": stats_row["schema_revision"] if stats_row else "unknown",
             }
 
-        return render_template(
+        runtime = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        cfg,
+    )
+    return render_template(
             "settings.html",
             active_nav="settings",
             ctx=ctx,
             nav_perms=nav_perms,
             show_platform_tab=show_platform_tab,
             platform_info=platform_info,
+            can_manage_app_name=can_manage_app_name,
             initial_settings_tab="appearance",
         )
+
+
+@web_bp.route("/settings/app-name", methods=["POST"])
+def settings_app_name_update():
+    sf = current_app.extensions["corvus_session_factory"]
+    ctx = _ctx()
+    raw_name = (request.form.get("app_name") or "").strip()
+    if not raw_name:
+        flash("Application name cannot be empty.", "error")
+        return redirect(url_for("web.settings_view") + "#platform")
+    if len(raw_name) > 64:
+        flash("Application name must be 64 characters or fewer.", "error")
+        return redirect(url_for("web.settings_view") + "#platform")
+
+    with rls_session(sf, ctx) as session:
+        if not has_permission(session, None, "roles", "update"):
+            flash("Permission denied: cluster administrator access is required.", "error")
+            return redirect(url_for("web.settings_view") + "#platform")
+
+        setting = session.scalar(
+            select(PlatformSetting).where(PlatformSetting.key == "app_name")
+        )
+        if setting is None:
+            session.add(
+                PlatformSetting(
+                    key="app_name",
+                    value=raw_name,
+                    updated_by=ctx.subject_id,
+                )
+            )
+        else:
+            setting.value = raw_name
+            setting.updated_at = datetime.now(timezone.utc)
+            setting.updated_by = ctx.subject_id
+
+        _audit(
+            "update_platform_setting",
+            "platform_setting",
+            resource_id="app_name",
+            details={"app_name": raw_name},
+        )
+        flash(f"Application name updated to '{raw_name}'.", "success")
+
+    return redirect(url_for("web.settings_view") + "#platform")
+
+
+def _parse_int_field(name: str, raw: str | None, *, min_value: int, max_value: int) -> int:
+    cleaned = (raw or "").strip()
+    try:
+        val = int(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer between {min_value} and {max_value}.") from exc
+    if val < min_value or val > max_value:
+        raise ValueError(f"{name} must be between {min_value} and {max_value}.")
+    return val
+
+
+@web_bp.route("/settings/platform", methods=["POST"])
+def settings_platform_update():
+    sf = current_app.extensions["corvus_session_factory"]
+    ctx = _ctx()
+
+    try:
+        reveal_timeout = _parse_int_field(
+            "Reveal auto-mask timeout",
+            request.form.get("reveal_timeout_seconds"),
+            min_value=5,
+            max_value=3600,
+        )
+        expiry_warning = _parse_int_field(
+            "Expiry warning threshold",
+            request.form.get("expiry_warning_days"),
+            min_value=1,
+            max_value=365,
+        )
+        eso_dedupe = _parse_int_field(
+            "ESO audit deduplication window",
+            request.form.get("eso_audit_dedupe_seconds"),
+            min_value=0,
+            max_value=86400,
+        )
+        pat_max_ttl = _parse_int_field(
+            "PAT max lifetime",
+            request.form.get("pat_max_ttl_days"),
+            min_value=0,
+            max_value=3650,
+        )
+        audit_retention = _parse_int_field(
+            "Audit retention days",
+            request.form.get("audit_retention_days"),
+            min_value=1,
+            max_value=3650,
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("web.settings_view") + "#platform")
+
+    sign_out_url = (request.form.get("sign_out_url") or "").strip()
+    if not sign_out_url or not is_valid_sign_out_url(sign_out_url):
+        flash("Sign-out URL must start with '/' or 'https://'.", "error")
+        return redirect(url_for("web.settings_view") + "#platform")
+
+    banner_text = (request.form.get("env_banner_text") or "").strip()
+    if len(banner_text) > 160:
+        flash("Classification banner text must be 160 characters or fewer.", "error")
+        return redirect(url_for("web.settings_view") + "#platform")
+
+    banner_bg = validate_hex_color(request.form.get("env_banner_bg"), default=DEFAULT_BANNER_BG)
+    banner_fg = validate_hex_color(request.form.get("env_banner_fg"), default=DEFAULT_BANNER_FG)
+
+    updates = {
+        "reveal_timeout_seconds": str(reveal_timeout),
+        "expiry_warning_days": str(expiry_warning),
+        "eso_audit_dedupe_seconds": str(eso_dedupe),
+        "sign_out_url": sign_out_url,
+        "env_banner_text": banner_text,
+        "env_banner_bg": banner_bg,
+        "env_banner_fg": banner_fg,
+        "pat_max_ttl_days": str(pat_max_ttl),
+        "audit_retention_days": str(audit_retention),
+    }
+
+    with rls_session(sf, ctx) as session:
+        if not has_permission(session, None, "roles", "update"):
+            flash("Permission denied: cluster administrator access is required.", "error")
+            return redirect(url_for("web.settings_view") + "#platform")
+
+        upsert_platform_settings(session, updates, actor_id=ctx.subject_id)
+        _audit(
+            "update_platform_settings",
+            "platform_setting",
+            details=updates,
+        )
+        flash("Platform settings updated.", "success")
+
+    return redirect(url_for("web.settings_view") + "#platform")
+
+
+@web_bp.route("/settings/platform/reset", methods=["POST"])
+def settings_platform_reset():
+    sf = current_app.extensions["corvus_session_factory"]
+    ctx = _ctx()
+
+    with rls_session(sf, ctx) as session:
+        if not has_permission(session, None, "roles", "update"):
+            flash("Permission denied: cluster administrator access is required.", "error")
+            return redirect(url_for("web.settings_view") + "#platform")
+
+        reset_runtime_platform_settings(session)
+        _audit("reset_platform_settings", "platform_setting")
+        flash("Runtime platform settings reset to environment defaults.", "success")
+
+    return redirect(url_for("web.settings_view") + "#platform")

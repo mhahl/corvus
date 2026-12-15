@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from corvus.db.models import MachineAccount, Node, SecretType
 from corvus.db.rls import rls_session
 from corvus.secrets.expiry import evaluate_expiry
+from corvus.settings import get_runtime_settings
 from corvus.secrets.schemas import SecretTypeSchemaSpec
 from corvus.secrets.service import (
     CorvusError,
@@ -81,7 +82,10 @@ def index():
 @web_bp.route("/expiring", methods=["GET"])
 def expiring_view():
     sf = current_app.extensions["corvus_session_factory"]
-    warning_days = current_app.extensions["corvus_config"].expiry_warning_days
+    warning_days = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    ).expiry_warning_days
     window = (request.args.get("window") or "all").strip().lower()
     if window not in {"all", "expired", "7", "30", "90"}:
         window = "all"
