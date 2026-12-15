@@ -28,7 +28,7 @@ from corvus.api.v1.vault_helpers import (
     _sf,
     _warning_days,
 )
-from corvus.db.models import Node, RoleBinding, Secret
+from corvus.db.models import Node, PersonalAccessToken, RoleBinding, Secret
 from corvus.db.rls import rls_session
 from corvus.secrets.service import (
     CorvusError,
@@ -70,14 +70,34 @@ def whoami():
             }
             for r in rows
         ]
+        auth_method = api_auth_method()
+        tok_prefix = api_token_prefix()
+        pat_id: str | None = None
+        pat_name: str | None = None
+        pat_expires_at: str | None = None
+        if auth_method == "pat" and tok_prefix:
+            pat = session.scalar(
+                select(PersonalAccessToken).where(
+                    PersonalAccessToken.token_prefix == tok_prefix,
+                    PersonalAccessToken.revoked_at.is_(None),
+                )
+            )
+            if pat:
+                pat_id = str(pat.id)
+                pat_name = pat.name
+                pat_expires_at = pat.expires_at.isoformat() if pat.expires_at else None
+
         return jsonify(
             {
                 "subject_type": ctx.subject_type,
                 "subject_id": ctx.subject_id,
                 "display_name": ctx.display_name or ctx.subject_id,
                 "groups": list(ctx.groups),
-                "auth_method": api_auth_method(),
-                "token_prefix": api_token_prefix(),
+                "auth_method": auth_method,
+                "token_prefix": tok_prefix,
+                "pat_id": pat_id,
+                "pat_name": pat_name,
+                "pat_expires_at": pat_expires_at,
                 "effective_bindings": bindings,
             }
         )

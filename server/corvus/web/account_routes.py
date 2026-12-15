@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -7,7 +9,8 @@ from typing import Any
 from flask import Response, current_app, flash, redirect, render_template, request, url_for
 from sqlalchemy import func, select, text
 
-from corvus.auth.personal_token import create_personal_access_token
+from corvus.api.v1.auth_device import DEVICE_AAD_NAMESPACE, get_external_base_url, normalize_user_code
+from corvus.auth.personal_token import PAT_MAX_EXPIRES_DAYS, create_personal_access_token
 from corvus.db.models import Node, OidcUser, PersonalAccessToken, PlatformSetting
 from corvus.db.rls import rls_session
 from corvus.rbac.service import has_permission
@@ -430,3 +433,313 @@ def settings_platform_reset():
         flash("Runtime platform settings reset to environment defaults.", "success")
 
     return redirect(url_for("web.settings_view") + "#platform")
+
+
+def _build_cli_pat_name(client_name: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", (client_name or "host").strip()).strip("-._")[:48] or "host"
+    suffix = secrets.token_hex(3)
+    return f"corvus-cli-{slug}-{suffix}"
+
+
+@web_bp.route("/device", methods=["GET"])
+def device_verify_view():
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+    runtime = get_runtime_settings(current_app.extensions["corvus_engine"], cfg)
+    max_ttl = min(PAT_MAX_EXPIRES_DAYS, runtime.pat_max_ttl_days) if runtime.pat_max_ttl_days > 0 else PAT_MAX_EXPIRES_DAYS
+    default_ttl = min(30, max_ttl)
+
+    raw_code = (request.args.get("code") or "").strip()
+    norm_code = normalize_user_code(raw_code) if raw_code else ""
+    pending_device = None
+    lookup_error = None
+
+    with rls_session(sf, ctx) as session:
+        nav_perms = _nav_permissions(session)
+        if norm_code:
+            row = session.execute(
+                text(
+                    """
+                    SELECT id, user_code, client_name, requested_ip, status, expires_at, created_at
+                    FROM app.lookup_cli_device_by_user_code(:user_code)
+                    """
+                ),
+                {"user_code": norm_code},
+            ).mappings().first()
+            if row:
+                pending_device = dict(row)
+            else:
+                lookup_error = "Invalid or expired verification code."
+
+        return render_template(
+            "device_verify.html",
+            active_nav="",
+            ctx=ctx,
+            nav_perms=nav_perms,
+            pending_device=pending_device,
+            submitted_code=norm_code,
+            lookup_error=lookup_error,
+            completed_state=None,
+            default_ttl_days=default_ttl,
+            max_ttl_days=max_ttl,
+        )
+
+
+@web_bp.route("/device", methods=["POST"])
+def device_verify_submit():
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    crypto = current_app.extensions["corvus_crypto"]
+    ctx = _ctx()
+    runtime = get_runtime_settings(current_app.extensions["corvus_engine"], cfg)
+    max_ttl = min(PAT_MAX_EXPIRES_DAYS, runtime.pat_max_ttl_days) if runtime.pat_max_ttl_days > 0 else PAT_MAX_EXPIRES_DAYS
+    default_ttl = min(30, max_ttl)
+
+    norm_code = normalize_user_code(request.form.get("user_code"))
+    decision = (request.form.get("decision") or "").strip().lower()
+    expires_days_raw = (request.form.get("expires_days") or str(default_ttl)).strip()
+
+    with rls_session(sf, ctx) as session:
+        nav_perms = _nav_permissions(session)
+        row = session.execute(
+            text(
+                """
+                SELECT id, user_code, client_name, requested_ip, status, expires_at, created_at
+                FROM app.lookup_cli_device_by_user_code(:user_code)
+                """
+            ),
+            {"user_code": norm_code},
+        ).mappings().first()
+
+        if not row:
+            return render_template(
+                "device_verify.html",
+                active_nav="",
+                ctx=ctx,
+                nav_perms=nav_perms,
+                pending_device=None,
+                submitted_code=norm_code,
+                lookup_error="Verification code expired or already used. Run 'corvus login' again.",
+                completed_state=None,
+                default_ttl_days=default_ttl,
+                max_ttl_days=max_ttl,
+            ), 400
+
+        if decision == "deny":
+            session.execute(
+                text("SELECT app.deny_cli_device_code(:id, :denied_by)"),
+                {"id": row["id"], "denied_by": ctx.subject_id},
+            )
+            _audit(
+                "cli_device_deny",
+                "auth",
+                resource_id=str(row["id"]),
+                status="deny",
+                details={"client_name": row["client_name"], "requested_ip": row["requested_ip"]},
+            )
+            return render_template(
+                "device_verify.html",
+                active_nav="",
+                ctx=ctx,
+                nav_perms=nav_perms,
+                pending_device=None,
+                submitted_code="",
+                lookup_error=None,
+                completed_state="denied",
+                default_ttl_days=default_ttl,
+                max_ttl_days=max_ttl,
+            )
+
+        try:
+            pat_name = _build_cli_pat_name(str(row["client_name"] or "host"))
+            pat, full_token = create_personal_access_token(
+                session,
+                ctx=ctx,
+                name=pat_name,
+                description=f"corvus-cli device login from {row['client_name'] or row['requested_ip'] or 'CLI'}",
+                expires_days=expires_days_raw,
+                max_expires_days=runtime.pat_max_ttl_days if runtime.pat_max_ttl_days > 0 else None,
+            )
+        except CorvusError as exc:
+            flash(exc.message, "error")
+            return redirect(url_for("web.device_verify_view", code=norm_code))
+
+        blob = crypto.encrypt_secret(
+            {"token": full_token},
+            node_id=row["id"],
+            secret_type_id=DEVICE_AAD_NAMESPACE,
+            version=1,
+        )
+        ok = bool(
+            session.execute(
+                text(
+                    """
+                    SELECT app.approve_cli_device_code(
+                        :id, :approved_by, :pat_id, :pat_name, :pat_expires_at,
+                        :encrypted_pat, :wrapped_dek, :key_version
+                    )
+                    """
+                ),
+                {
+                    "id": row["id"],
+                    "approved_by": ctx.subject_id,
+                    "pat_id": pat.id,
+                    "pat_name": pat.name,
+                    "pat_expires_at": pat.expires_at,
+                    "encrypted_pat": blob.encrypted_payload,
+                    "wrapped_dek": blob.wrapped_dek,
+                    "key_version": blob.key_version,
+                },
+            ).scalar_one()
+        )
+        if not ok:
+            raise CorvusError("Device code expired before approval could complete", status_code=409)
+
+        _audit(
+            "cli_device_approve",
+            "personalAccessTokens",
+            resource_id=str(pat.id),
+            resource_path=pat.name,
+            details={
+                "device_code_id": str(row["id"]),
+                "client_name": row["client_name"],
+                "requested_ip": row["requested_ip"],
+                "expires_at": pat.expires_at.isoformat(),
+            },
+        )
+        return render_template(
+            "device_verify.html",
+            active_nav="",
+            ctx=ctx,
+            nav_perms=nav_perms,
+            pending_device=None,
+            submitted_code="",
+            lookup_error=None,
+            completed_state="approved",
+            approved_pat_name=pat.name,
+            approved_expires_at=pat.expires_at.strftime("%Y-%m-%d %H:%M UTC"),
+            default_ttl_days=default_ttl,
+            max_ttl_days=max_ttl,
+        )
+
+
+def _cli_login_ttl_presets(max_ttl: int) -> list[tuple[int, str]]:
+    candidates = [
+        (1, "1 day (24h)"),
+        (7, "7 days"),
+        (30, "30 days"),
+    ]
+    presets = [(days, label) for days, label in candidates if days <= max_ttl]
+    if not presets:
+        presets = [(max_ttl, f"{max_ttl} day" if max_ttl == 1 else f"{max_ttl} days")]
+    return presets
+
+
+def _build_cli_login_commands(server_url: str, token: str | None = None) -> dict[str, str]:
+    http_flag = " --allow-insecure-http" if server_url.startswith("http://") else ""
+    device_cmd = f"corvus{http_flag} login --url {server_url}"
+    out = {"device_cmd": device_cmd}
+    if token:
+        out["login_cmd"] = f"corvus{http_flag} login --url {server_url} --token {token}"
+        out["stdin_cmd"] = f"printf '%s' '{token}' | corvus{http_flag} login --url {server_url} --token-stdin"
+        out["env_cmd"] = f"export CORVUS_URL='{server_url}' CORVUS_TOKEN='{token}'"
+    return out
+
+
+@web_bp.route("/cli-login", methods=["GET"])
+def cli_login_view():
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+    runtime = get_runtime_settings(current_app.extensions["corvus_engine"], cfg)
+    max_ttl = min(PAT_MAX_EXPIRES_DAYS, runtime.pat_max_ttl_days) if runtime.pat_max_ttl_days > 0 else PAT_MAX_EXPIRES_DAYS
+    presets = _cli_login_ttl_presets(max_ttl)
+    default_ttl = presets[0][0]
+    server_url = get_external_base_url()
+    commands = _build_cli_login_commands(server_url)
+
+    with rls_session(sf, ctx) as session:
+        nav_perms = _nav_permissions(session)
+        return render_template(
+            "cli_login.html",
+            active_nav="profile",
+            ctx=ctx,
+            nav_perms=nav_perms,
+            server_url=server_url,
+            ttl_presets=presets,
+            default_ttl_days=default_ttl,
+            max_ttl_days=max_ttl,
+            commands=commands,
+            issued=None,
+        )
+
+
+@web_bp.route("/cli-login", methods=["POST"])
+def cli_login_generate():
+    sf = current_app.extensions["corvus_session_factory"]
+    cfg = current_app.extensions["corvus_config"]
+    ctx = _ctx()
+    runtime = get_runtime_settings(current_app.extensions["corvus_engine"], cfg)
+    max_ttl = min(PAT_MAX_EXPIRES_DAYS, runtime.pat_max_ttl_days) if runtime.pat_max_ttl_days > 0 else PAT_MAX_EXPIRES_DAYS
+    presets = _cli_login_ttl_presets(max_ttl)
+    default_ttl = presets[0][0]
+    server_url = get_external_base_url()
+
+    expires_days_raw = (request.form.get("expires_days") or str(default_ttl)).strip()
+    custom_label = (request.form.get("token_label") or "").strip()
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    suffix = secrets.token_hex(2)
+    if custom_label:
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", custom_label).strip("-")[:48] or "session"
+        pat_name = f"cli-{slug}-{suffix}"
+    else:
+        pat_name = f"cli-login-{ts}-{suffix}"
+
+    try:
+        with rls_session(sf, ctx) as session:
+            nav_perms = _nav_permissions(session)
+            pat, full_token = create_personal_access_token(
+                session,
+                ctx=ctx,
+                name=pat_name,
+                description="Issued via Web UI Copy login command",
+                expires_days=expires_days_raw,
+                max_expires_days=runtime.pat_max_ttl_days if runtime.pat_max_ttl_days > 0 else None,
+            )
+            _audit(
+                "create",
+                "personalAccessTokens",
+                resource_id=str(pat.id),
+                resource_path=pat.name,
+                details={
+                    "via": "web_cli_login",
+                    "token_prefix": pat.token_prefix,
+                    "expires_at": pat.expires_at.isoformat(),
+                },
+            )
+            commands = _build_cli_login_commands(server_url, full_token)
+            html = render_template(
+                "cli_login.html",
+                active_nav="profile",
+                ctx=ctx,
+                nav_perms=nav_perms,
+                server_url=server_url,
+                ttl_presets=presets,
+                default_ttl_days=default_ttl,
+                max_ttl_days=max_ttl,
+                commands=commands,
+                issued={
+                    "token": full_token,
+                    "pat_id": str(pat.id),
+                    "pat_name": pat.name,
+                    "token_prefix": pat.token_prefix,
+                    "expires_at": pat.expires_at.strftime("%Y-%m-%d %H:%M UTC"),
+                },
+            )
+            resp = Response(html, status=200)
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
+    except CorvusError as exc:
+        flash(exc.message, "error")
+        return redirect(url_for("web.cli_login_view"))

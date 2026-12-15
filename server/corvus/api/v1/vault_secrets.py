@@ -933,3 +933,70 @@ def delete_secret_by_id(node_id: uuid.UUID):
         if not node:
             raise NotFoundError("Secret not found or access denied")
         return jsonify(_delete_secret(session, node))
+
+
+def _duplicate_secret(session, source_node_id: uuid.UUID, body: dict[str, Any]) -> dict[str, Any]:
+    new_name = (body.get("name") or "").strip()
+    if not new_name:
+        raise CorvusError("'name' is required to duplicate a secret", status_code=400)
+
+    source_node, source_sec, _sv, payload = decrypt_secret_version(
+        session,
+        _crypto(),
+        node_id=source_node_id,
+    )
+    if body.get("move_to_root"):
+        dest_parent_id = None
+    elif "destination_parent_id" in body or "destination_parent_path" in body:
+        dest_parent_id = resolve_parent_dir(
+            session,
+            parent_id_raw=body.get("destination_parent_id"),
+            parent_path_raw=body.get("destination_parent_path"),
+            create_parents=parse_bool_param(body.get("create_parents"), default=False),
+            created_by=api_ctx().subject_id,
+        )
+    else:
+        dest_parent_id = source_node.parent_id
+
+    change_note = (body.get("change_note") or "").strip() or f"Duplicated from {source_node.full_path}"
+    new_node = create_secret(
+        session,
+        _crypto(),
+        name=new_name,
+        parent_id=dest_parent_id,
+        secret_type_id=source_sec.secret_type_id,
+        raw_payload=payload,
+        created_by=api_ctx().subject_id,
+        expires_at=source_sec.expires_at,
+        change_note=change_note,
+        custom_metadata=dict(source_sec.custom_metadata or {}),
+    )
+    assert new_node.secret is not None
+    api_audit(
+        "duplicate",
+        "secrets",
+        resource_id=str(new_node.id),
+        resource_path=new_node.full_path,
+        details={"source_node_id": str(source_node.id), "source_path": source_node.full_path},
+    )
+    return {"secret": serialize_secret(new_node, new_node.secret, warning_days=_warning_days())}
+
+
+@api_v1_bp.route("/secrets/by-path/duplicate", methods=["POST"])
+def duplicate_secret_by_path():
+    raw_path = (request.args.get("path") or "").strip()
+    body = json_body(required=True)
+    if not raw_path and isinstance(body.get("path"), str):
+        raw_path = body["path"].strip()
+    if not raw_path:
+        raise CorvusError("Query parameter 'path' is required", status_code=400)
+    with rls_session(_sf(), api_ctx()) as session:
+        node = _load_active_secret_by_path(session, raw_path)
+        return jsonify(_duplicate_secret(session, node.id, body)), 201
+
+
+@api_v1_bp.route("/secrets/<uuid:node_id>/duplicate", methods=["POST"])
+def duplicate_secret_by_id(node_id: uuid.UUID):
+    body = json_body(required=True)
+    with rls_session(_sf(), api_ctx()) as session:
+        return jsonify(_duplicate_secret(session, node_id, body)), 201

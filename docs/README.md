@@ -21,4 +21,5 @@ Welcome to the Corvus documentation suite. Use the guides below based on your ro
 - **[External Secrets Operator (ESO) Integration](eso.md)** — `/api/v1/eso/webhook` security model, response schema, Kubernetes `SecretStore` / `ClusterSecretStore` / `ExternalSecret` manifests, token rotation, and troubleshooting.
 - **[Deployment & Operations Runbook](deployment-and-operations.md)** — All `CORVUS_*` environment variables, PostgreSQL 16 & CloudNativePG setup, production `oauth2-proxy` configuration, Kustomize overlays (`dev` / `prod`), Master KEK rotation, user offboarding, expiry alerting, and audit pruning.
 - **[Developer & Testing Guide](development.md)** — Local Docker Compose & Podman dev stack, dev OIDC accounts, zero-CDN frontend build, `pytest` + PostgreSQL RLS test execution, and Alembic migration rules.
+- **[Corvus CLI](../cli/README.md)**: Python CLI (`corvus` / `corvus-cli`) with OIDC device-flow login, full Web UI parity, and RHEL 10/Fedora RPM packaging (`cli/`).
 - **[Corvus Agent](../agent/README.md)** — Host credential and SSH key rotator for Linux and FreeBSD (`agent/`).

@@ -915,6 +915,84 @@ def build_openapi_spec() -> dict[str, Any]:
                     body_content=yaml_or_json_body("YamlApplyRequest"),
                 ),
             },
+            "/api/v1/auth/device": {
+                "post": {
+                    **_op(
+                        "Start a CLI OIDC browser device login flow",
+                        "Auth",
+                        body={
+                            "type": "object",
+                            "properties": {"client_name": {"type": "string"}},
+                        },
+                        body_required=False,
+                        status="200",
+                    ),
+                    "security": [],
+                },
+            },
+            "/api/v1/auth/device/token": {
+                "post": {
+                    **_op(
+                        "Poll for an approved CLI device login token",
+                        "Auth",
+                        body={
+                            "type": "object",
+                            "required": ["device_code"],
+                            "properties": {"device_code": {"type": "string"}},
+                        },
+                        status="200",
+                    ),
+                    "security": [],
+                },
+            },
+            "/api/v1/secrets/by-path/duplicate": {
+                "post": _op(
+                    "Duplicate a secret by path",
+                    "Secrets",
+                    params=[{"name": "path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    body={
+                        "type": "object",
+                        "required": ["name"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "destination_parent_path": {"type": "string"},
+                            "destination_parent_id": {"type": "string", "format": "uuid"},
+                            "move_to_root": {"type": "boolean"},
+                            "create_parents": {"type": "boolean"},
+                            "change_note": {"type": "string"},
+                        },
+                    },
+                    status="201",
+                ),
+            },
+            "/api/v1/secrets/{node_id}/duplicate": {
+                "post": _op(
+                    "Duplicate a secret by UUID",
+                    "Secrets",
+                    params=[{"name": "node_id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}],
+                    body={
+                        "type": "object",
+                        "required": ["name"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "destination_parent_path": {"type": "string"},
+                            "destination_parent_id": {"type": "string", "format": "uuid"},
+                            "move_to_root": {"type": "boolean"},
+                            "create_parents": {"type": "boolean"},
+                            "change_note": {"type": "string"},
+                        },
+                    },
+                    status="201",
+                ),
+            },
+            "/api/v1/settings/platform": {
+                "get": _op("Get runtime platform settings", "Settings"),
+                "put": _op("Update runtime platform settings", "Settings", body={"type": "object"}),
+                "patch": _op("Partially update runtime platform settings", "Settings", body={"type": "object"}),
+            },
+            "/api/v1/settings/platform/reset": {
+                "post": _op("Reset runtime platform settings to defaults", "Settings", body_required=False),
+            },
             "/api/v1/eso/webhook": {
                 "get": _op(
                     "External Secrets Operator single-secret pull webhook endpoint (MachineAccount token only)",

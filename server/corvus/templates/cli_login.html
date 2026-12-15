@@ -1,0 +1,221 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Copy login command{% endblock %}
+
+{% block content %}
+<header class="border-b border-base-300 bg-base-100 px-4 lg:px-6 py-5">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="sg-heading text-2xl font-bold">CLI login command</h1>
+      <p class="text-xs text-base-content/70 mt-0.5">
+        Authenticate <code class="font-mono">corvus</code> or <code class="font-mono">corvus-cli</code> against this server.
+      </p>
+    </div>
+    <a href="{{ url_for('web.profile_view') }}#tokens" class="btn btn-sm">
+      {{ icon('key-round', 16) }}
+      <span>Manage API tokens</span>
+    </a>
+  </div>
+</header>
+
+<div class="w-full p-4 lg:p-6">
+  <div class="max-w-4xl space-y-5">
+    {% if issued %}
+    <!-- Displayed Token & Ready-to-Paste Commands -->
+    <section class="card card-border bg-base-100 border-warning sg-accent-top overflow-hidden">
+      <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          {{ icon('terminal', 16) }}
+          <h2 class="sg-heading text-sm font-semibold">Log in with this token</h2>
+        </div>
+        <span class="badge badge-soft badge-warning badge-xs font-mono">Shown once</span>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <div role="status" class="alert alert-soft alert-warning text-xs py-2.5">
+          <span>Copy this command now. This token will not be shown again. Run <code class="font-mono">corvus logout</code> to revoke it when done.</span>
+        </div>
+
+        <!-- Primary OpenShift-style 1-liner -->
+        <div class="space-y-1.5" x-data="copyWidget">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="cli-login-cmd" class="text-xs font-medium">Log in with this token</label>
+            <button
+              type="button"
+              class="btn btn-primary btn-xs"
+              data-copy-target="cli-login-cmd"
+              data-copy-sensitive="1"
+              x-on:click="copyFromTarget"
+            >
+              {{ icon('copy', 14) }}
+              <span x-show="notCopied">Copy login command</span>
+              <span x-show="copied" x-cloak>Copied</span>
+            </button>
+          </div>
+          <div class="mockup-code bg-neutral text-neutral-content border border-base-300 text-xs font-mono">
+            <pre data-prefix="$"><code id="cli-login-cmd">{{ commands.login_cmd }}</code></pre>
+          </div>
+        </div>
+
+        <!-- Shell-history-safe stdin variant -->
+        <div class="space-y-1.5" x-data="copyWidget">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="cli-stdin-cmd" class="text-xs font-medium text-base-content/80">Pass token via stdin (avoids token in process list)</label>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-copy-target="cli-stdin-cmd"
+              data-copy-sensitive="1"
+              x-on:click="copyFromTarget"
+            >
+              {{ icon('copy', 14) }}
+              <span x-show="notCopied">Copy command</span>
+              <span x-show="copied" x-cloak>Copied</span>
+            </button>
+          </div>
+          <div class="mockup-code bg-neutral text-neutral-content border border-base-300 text-xs font-mono">
+            <pre data-prefix="$"><code id="cli-stdin-cmd">{{ commands.stdin_cmd }}</code></pre>
+          </div>
+        </div>
+
+        <!-- Raw API Token -->
+        <div class="space-y-1.5" x-data="copyWidget">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="cli-raw-token" class="text-xs font-medium text-base-content/80">Your API token</label>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              data-copy-target="cli-raw-token"
+              data-copy-sensitive="1"
+              x-on:click="copyFromTarget"
+            >
+              {{ icon('copy', 14) }}
+              <span x-show="notCopied">Copy token</span>
+              <span x-show="copied" x-cloak>Copied</span>
+            </button>
+          </div>
+          <div class="mockup-code bg-neutral text-neutral-content border border-base-300 text-xs font-mono">
+            <pre data-prefix=">"><code id="cli-raw-token">{{ issued.token }}</code></pre>
+          </div>
+        </div>
+
+        <!-- Token metadata -->
+        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-base-300 text-xs">
+          <div>
+            <dt class="text-base-content/70">Token name</dt>
+            <dd class="font-mono mt-0.5 truncate">{{ issued.pat_name }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Prefix</dt>
+            <dd class="font-mono mt-0.5">{{ issued.token_prefix }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Expires (UTC)</dt>
+            <dd class="font-mono tabular-nums mt-0.5">{{ issued.expires_at }}</dd>
+          </div>
+        </dl>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-base-300">
+          <a href="{{ url_for('web.cli_login_view') }}" class="btn btn-ghost btn-sm">Generate another token</a>
+          <a href="{{ url_for('web.profile_view') }}#tokens" class="btn btn-sm">
+            {{ icon('key-round', 16) }}
+            <span>View or revoke in Profile</span>
+          </a>
+        </div>
+      </div>
+    </section>
+    {% else %}
+    <!-- OpenShift-style Display Token Gate (No PAT minted on GET) -->
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          {{ icon('terminal', 16) }}
+          <h2 class="sg-heading text-sm font-semibold">Display API token</h2>
+        </div>
+        <span class="badge badge-ghost badge-xs font-mono">{{ ctx.subject_id }}</span>
+      </div>
+
+      <form method="post" action="{{ url_for('web.cli_login_generate') }}" class="p-5 space-y-4">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <p class="text-xs text-base-content/75">
+          Generate a scoped Personal Access Token for <code class="font-mono">{{ server_url }}</code> and display a ready-to-paste <code class="font-mono">corvus login</code> command. No token is created until you click <strong>Display token</strong>.
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <fieldset class="fieldset">
+            <legend class="label text-xs font-medium">Token lifetime</legend>
+            <div class="join flex flex-wrap">
+              {% for days, label in ttl_presets %}
+              <input
+                class="join-item btn btn-sm"
+                type="radio"
+                name="expires_days"
+                value="{{ days }}"
+                aria-label="{{ label }}"
+                {% if days == default_ttl_days %}checked{% endif %}
+              />
+              {% endfor %}
+            </div>
+            <p class="text-[11px] text-base-content/60 mt-1">Policy limit: up to {{ max_ttl_days }} days. Existing terminal sessions stay active.</p>
+          </fieldset>
+
+          <fieldset class="fieldset">
+            <label for="cli_token_label" class="label text-xs font-medium">Optional label</label>
+            <input
+              id="cli_token_label"
+              name="token_label"
+              type="text"
+              maxlength="48"
+              placeholder="e.g. laptop, bastion, ci-debug"
+              autocomplete="off"
+              class="input input-sm input-bordered w-full font-mono"
+            />
+            <p class="text-[11px] text-base-content/60 mt-1">Helps identify this token under Profile &rarr; API tokens.</p>
+          </fieldset>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-base-300">
+          <span class="text-[11px] text-base-content/60">Server: <code class="font-mono">{{ server_url }}</code></span>
+          <button type="submit" class="btn btn-primary btn-sm">
+            {{ icon('key-round', 16) }}
+            <span>Display token</span>
+          </button>
+        </div>
+      </form>
+    </section>
+    {% endif %}
+
+    <!-- Alternative: Browser OIDC Device Flow (Zero Clipboard Token) -->
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+      <div class="sg-box-bar px-5 py-3 border-b border-base-300 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          {{ icon('shield-check', 16) }}
+          <h2 class="sg-heading text-sm font-semibold">Or sign in via browser device flow</h2>
+        </div>
+        <span class="badge badge-soft badge-success badge-xs">No token on clipboard</span>
+      </div>
+      <div class="p-5 space-y-3" x-data="copyWidget">
+        <p class="text-xs text-base-content/75">
+          Run this command in your terminal to approve login in your browser without copying a token or storing it in shell history:
+        </p>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-medium text-base-content/70">Interactive browser login</span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs"
+            data-copy-target="cli-device-cmd"
+            x-on:click="copyFromTarget"
+          >
+            {{ icon('copy', 14) }}
+            <span x-show="notCopied">Copy command</span>
+            <span x-show="copied" x-cloak>Copied</span>
+          </button>
+        </div>
+        <div class="mockup-code bg-neutral text-neutral-content border border-base-300 text-xs font-mono">
+          <pre data-prefix="$"><code id="cli-device-cmd">{{ commands.device_cmd }}</code></pre>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

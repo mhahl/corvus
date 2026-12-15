@@ -211,18 +211,54 @@
       </ul>
     </nav>
 
-    <!-- Bottom User & Theme Footer -->
+    <!-- Bottom User Menu Dropdown & Theme Footer -->
     <div class="p-3 border-t border-base-300 flex items-center justify-between gap-2 shrink-0" x-data="themeControl">
       {% if ctx %}
-      <a href="{{ url_for('web.profile_view') }}" class="flex items-center gap-2 min-w-0 flex-1 hover:text-primary" title="{{ ctx.subject_id }}">
-        <span class="inline-flex items-center justify-center w-7 h-7 rounded-field bg-base-200 border border-base-300 shrink-0">
-          {{ icon('user', 16, 'text-base-content/70') }}
-        </span>
-        <div x-show="isExpanded" class="min-w-0">
-          <div class="text-xs font-medium truncate">{{ ctx.display_name or ctx.subject_id }}</div>
-          <div class="text-[11px] font-mono text-base-content/70 truncate">{{ ctx.groups|join(', ') if ctx.groups else 'OIDC' }}</div>
-        </div>
-      </a>
+      <div class="dropdown dropdown-top min-w-0 flex-1">
+        <button
+          type="button"
+          tabindex="0"
+          class="flex items-center gap-2 min-w-0 w-full text-left rounded-field p-1 -m-1 hover:bg-base-200 transition-colors cursor-pointer"
+          title="{{ ctx.subject_id }}"
+          aria-label="Account menu"
+        >
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded-field bg-base-200 border border-base-300 shrink-0">
+            {{ icon('user', 16, 'text-base-content/70') }}
+          </span>
+          <div x-show="isExpanded" class="min-w-0 flex-1">
+            <div class="text-xs font-medium truncate">{{ ctx.display_name or ctx.subject_id }}</div>
+            <div class="text-[11px] font-mono text-base-content/70 truncate">{{ ctx.groups|join(', ') if ctx.groups else 'OIDC' }}</div>
+          </div>
+          <span x-show="isExpanded" class="text-base-content/50 shrink-0">{{ icon('unfold-vertical', 14) }}</span>
+        </button>
+        <ul tabindex="0" class="dropdown-content menu menu-sm bg-base-100 border border-base-300 rounded-box shadow-lg w-56 p-1.5 mb-2 z-[60]">
+          <li class="menu-title px-2 py-1 text-[11px] font-mono truncate">{{ ctx.subject_id }}</li>
+          <li>
+            <a href="{{ url_for('web.profile_view') }}">
+              {{ icon('user', 15) }}
+              <span>Profile</span>
+            </a>
+          </li>
+          <li>
+            <a href="{{ url_for('web.cli_login_view') }}">
+              {{ icon('terminal', 15) }}
+              <span>Copy login command</span>
+            </a>
+          </li>
+          <li>
+            <a href="{{ url_for('web.settings_view') }}">
+              {{ icon('settings', 15) }}
+              <span>Settings</span>
+            </a>
+          </li>
+          <li class="mt-1 pt-1 border-t border-base-300">
+            <a href="{{ sign_out_url }}" class="text-error">
+              {{ icon('log-out', 15) }}
+              <span>Sign out</span>
+            </a>
+          </li>
+        </ul>
+      </div>
       {% endif %}
       <button type="button" class="btn btn-ghost btn-xs btn-square shrink-0" title="Toggle light or dark theme" aria-label="Toggle light or dark theme" x-on:click="toggleLightDark">
         <span x-show="isDark">{{ icon('sun', 16) }}</span>

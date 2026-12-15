@@ -13,6 +13,8 @@ mkdir -p "${STAGEDIR}/usr/local/bin"
 mkdir -p "${STAGEDIR}/usr/local/etc/rc.d"
 mkdir -p "${STAGEDIR}/usr/local/etc/corvus"
 mkdir -p "${STAGEDIR}/var/lib/corvus-agent"
+mkdir -p "${STAGEDIR}/usr/local/share/man/man8"
+mkdir -p "${STAGEDIR}/usr/local/share/man/man5"
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 PY_VER="$("${PYTHON_BIN}" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
@@ -22,6 +24,8 @@ PY_PKG_VER="$("${PYTHON_BIN}" -c 'import sys; print(f"python{sys.version_info.ma
 
 install -m 0755 "${ROOT_DIR}/packaging/freebsd/corvus_agent" "${STAGEDIR}/usr/local/etc/rc.d/corvus_agent"
 install -m 0600 "${ROOT_DIR}/packaging/config.toml.example" "${STAGEDIR}/usr/local/etc/corvus/config.toml.sample"
+install -m 0644 "${ROOT_DIR}/packaging/man/corvus-agent.8" "${STAGEDIR}/usr/local/share/man/man8/corvus-agent.8"
+install -m 0644 "${ROOT_DIR}/packaging/man/corvus-agent.toml.5" "${STAGEDIR}/usr/local/share/man/man5/corvus-agent.toml.5"
 
 cat > "${STAGEDIR}/+MANIFEST" << EOF
 name: "corvus-agent"

@@ -317,6 +317,8 @@ _MACHINE_ACCOUNT_WRITE_ENDPOINTS = frozenset(
         "api_v1.put_secret_expiry_by_id",
         "api_v1.delete_secret_by_path",
         "api_v1.delete_secret_by_id",
+        "api_v1.duplicate_secret_by_path",
+        "api_v1.duplicate_secret_by_id",
         "api_v1.restore_secret_version_api",
     }
 )
@@ -324,8 +326,10 @@ _MACHINE_ACCOUNT_WRITE_ENDPOINTS = frozenset(
 
 @api_v1_bp.before_request
 def authenticate_api_v1_request():
-    """Enforce strict Bearer token authentication for all /api/v1/* routes (except OpenAPI schema)."""
+    """Enforce strict Bearer token authentication for all /api/v1/* routes (except OpenAPI and device auth)."""
     if request.endpoint == "api_v1.openapi_spec" and request.method == "GET":
+        return None
+    if request.endpoint in {"api_v1.device_auth_start", "api_v1.device_auth_token"} and request.method == "POST":
         return None
 
     engine = current_app.extensions["corvus_engine"]
@@ -404,5 +408,6 @@ def _handle_http_error(exc: HTTPException):
 
 # Register route submodules on api_v1_bp
 from corvus.api.v1 import admin as _admin_routes  # noqa: E402, F401
+from corvus.api.v1 import auth_device as _auth_device_routes  # noqa: E402, F401
 from corvus.api.v1 import openapi as _openapi_routes  # noqa: E402, F401
 from corvus.api.v1 import vault as _vault_routes  # noqa: E402, F401

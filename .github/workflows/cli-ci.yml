@@ -1,0 +1,139 @@
+name: CLI CI and RPM Builds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cli/**"
+      - ".github/workflows/cli-ci.yml"
+    tags: ["v*", "cli-v*"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "cli/**"
+      - ".github/workflows/cli-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: cli
+
+jobs:
+  test-and-pip:
+    name: Test & Build Wheel (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check src tests
+
+      - name: Run pytest
+        run: pytest --cov=corvus_cli --cov-report=term-missing
+
+      - name: Build wheel, sdist, and tarball
+        if: matrix.python-version == '3.12'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION#cli-v}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then VERSION="0.1.0"; fi
+          python -m build --outdir dist/pip
+          ./scripts/build-tarball.sh "${VERSION}" dist/tar
+
+      - name: Upload pip and tarball artifacts
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-pip-and-tarball
+          path: |
+            cli/dist/pip/*
+            cli/dist/tar/*.tar.gz
+
+  build-rpm:
+    name: Build & Smoke-Test RPM (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: el10
+            image: almalinux:10
+          - label: fedora
+            image: fedora:latest
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install RPM build toolchain
+        run: |
+          if [ "${{ matrix.label }}" = "el10" ]; then
+            dnf install -y epel-release || true
+          fi
+          dnf install -y rpm-build python3-devel python3-pip python3-setuptools python3-wheel python3-click python3-pyyaml tar gzip
+
+      - name: Build noarch & source RPMs
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION#cli-v}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then VERSION="0.1.0"; fi
+          ./scripts/build-rpm.sh "${VERSION}" dist/rpm-${{ matrix.label }}
+
+      - name: Install built RPM and smoke-test
+        run: |
+          dnf install -y dist/rpm-${{ matrix.label }}/corvus-cli-*.noarch.rpm
+          corvus --version
+          corvus-cli --version
+          corvus --help
+          corvus secret --help
+          test -s /usr/share/bash-completion/completions/corvus
+          test -s /usr/share/bash-completion/completions/corvus-cli
+          test -s /usr/share/zsh/site-functions/_corvus
+          test -s /usr/share/fish/vendor_completions.d/corvus.fish
+          ls /usr/share/man/man1/corvus.1* >/dev/null
+          ls /usr/share/man/man1/corvus-cli.1* >/dev/null
+
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-rpm-${{ matrix.label }}
+          path: cli/dist/rpm-${{ matrix.label }}/*.rpm
+
+  release:
+    name: Publish CLI Release Artifacts
+    needs: [test-and-pip, build-rpm]
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/cli-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Generate SHA256SUMS
+        working-directory: .
+        run: |
+          mkdir -p dist-all
+          find release-artifacts -type f -exec mv -v {} dist-all/ \;
+          (cd dist-all && sha256sum * > SHA256SUMS)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-all/*
+          generate_release_notes: true

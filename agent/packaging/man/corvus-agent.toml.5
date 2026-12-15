@@ -1,0 +1,156 @@
+.TH CORVUS-AGENT.TOML 5 "December 2026" "corvus-agent" "File Formats"
+.SH NAME
+corvus-agent.toml \- configuration file for corvus-agent(8)
+.SH SYNOPSIS
+.I /etc/corvus/config.toml
+.SH DESCRIPTION
+.B corvus-agent.toml
+is a TOML file configuring how
+.BR corvus-agent (8)
+connects to a Corvus server, generates passwords and SSH keys, and maps local OS accounts
+to vault paths.
+.PP
+When
+.B strict_permissions
+is enabled (the default), the file must be a regular file (not a symlink) with permissions
+.B 0600
+and no group or world access.
+.SH SECTIONS
+.SS [corvus]
+.TP
+.B url
+Required. HTTPS base URL of the Corvus server (for example,
+.IR https://secrets.example.com ).
+.TP
+.B token
+MachineAccount token
+.RI ( corvus_ma_... )
+or Personal Access Token
+.RI ( corvus_pat_... ).
+May be omitted if
+.B token_file
+or
+.B CORVUS_AGENT_TOKEN
+is used.
+.TP
+.B token_file
+Optional path to a
+.B 0600
+file containing the bearer token.
+.TP
+.B ca_file
+Optional path to a PEM CA bundle for internal certificate authorities (such as FreeIPA).
+.TP
+.B verify_tls
+Boolean (default:
+.BR true ).
+Controls TLS certificate verification.
+.TP
+.B timeout_seconds
+HTTP request timeout in seconds (default:
+.BR 15 ).
+.TP
+.B base_path
+Vault path prefix template (default:
+.IR /servers/{fqdn} ).
+Supported placeholders:
+.BR {fqdn} ,
+.BR {hostname} ,
+.BR {short_hostname} ,
+.BR {os} ,
+.BR {username} ,
+and
+.BR {base_path} .
+.TP
+.B fqdn
+Optional explicit FQDN override for vault paths.
+.TP
+.B password_secret_template\fR, \fBssh_secret_template
+Optional vault path templates (defaults:
+.I {base_path}/{username}/password
+and
+.IR {base_path}/{username}/ssh ).
+.SS [rotation]
+.TP
+.B interval_hours
+Hours between rotations (default:
+.BR 168 ).
+.TP
+.B rotate_before_expiry_hours
+Rotate proactively this many hours before a secret's expiry timestamp (default:
+.BR 24 ).
+.TP
+.B state_dir
+Directory for
+.I state.json
+(default:
+.IR /var/lib/corvus-agent ).
+.TP
+.B strict_permissions
+Boolean (default:
+.BR true ).
+Enforce
+.B 0600
+on config and token files and
+.B 0700
+on state directory.
+.SS [password_policy]
+.TP
+.B length
+Generated password length (default:
+.BR 28 ).
+.TP
+.B include_symbols\fR, \fBsymbols\fR, \fBexclude_ambiguous
+Controls symbol inclusion, custom symbol alphabet, and removal of ambiguous glyphs
+.RI ( 0 ", " O ", " l ", " 1 ", " I ).
+.SS [ssh_policy]
+.TP
+.B key_type
+Key algorithm:
+.BR ed25519
+(default),
+.BR rsa ,
+or
+.BR ecdsa .
+.TP
+.B rsa_bits\fR, \fBecdsa_bits
+Key sizes for RSA (default:
+.BR 4096 )
+and ECDSA (default:
+.BR 384 ).
+.TP
+.B comment_template
+SSH public key comment template.
+.SS [[accounts]]
+Repeatable table defining each managed local OS user.
+.TP
+.B username
+Local OS account name (for example,
+.B root
+or
+.BR breakglass ).
+.TP
+.B mode
+.B push
+(generate locally and escrow to Corvus before applying) or
+.B pull
+(fetch from Corvus and apply locally).
+.TP
+.B rotate_password\fR, \fBrotate_ssh_key
+Booleans selecting which credential types to manage for this account.
+.TP
+.B authorized_keys_mode
+.B managed
+(replace only corvus-agent tagged entries) or
+.B exclusive
+(overwrite the entire
+.I authorized_keys
+file).
+.TP
+.B ensure_present\fR, \fBgroups\fR, \fBshell\fR, \fBcreate_home
+Optional local user provisioning settings.
+.TP
+.B password_secret_path\fR, \fBssh_secret_path
+Optional per-account explicit Corvus secret path overrides.
+.SH SEE ALSO
+.BR corvus-agent (8)

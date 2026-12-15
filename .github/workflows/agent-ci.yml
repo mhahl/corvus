@@ -105,6 +105,8 @@ jobs:
           stat -c '%a' /etc/corvus/config.toml | grep -qx '600'
           test -f /usr/lib/systemd/system/corvus-agent.service
           test -f /usr/lib/systemd/system/corvus-agent.timer
+          ls /usr/share/man/man8/corvus-agent.8* >/dev/null
+          ls /usr/share/man/man5/corvus-agent.toml.5* >/dev/null
           corvus-agent --version
           corvus-agent check-config --offline
 
@@ -143,6 +145,8 @@ jobs:
             pkg add -f dist/freebsd/corvus-agent-*.pkg
             /usr/local/bin/corvus-agent --version
             test -x /usr/local/etc/rc.d/corvus_agent
+            test -f /usr/local/share/man/man8/corvus-agent.8
+            test -f /usr/local/share/man/man5/corvus-agent.toml.5
 
       - name: Upload FreeBSD pkg artifact
         uses: actions/upload-artifact@v4

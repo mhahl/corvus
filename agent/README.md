@@ -43,3 +43,5 @@ pkg install corvus-agent
 sysrc corvus_agent_enable=YES
 service corvus_agent start
 ```
+
+Manual pages (`man corvus-agent` and `man corvus-agent.toml`) are installed with both the RPM and FreeBSD packages.

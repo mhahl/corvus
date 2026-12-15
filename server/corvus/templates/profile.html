@@ -14,10 +14,16 @@
             Account details, groups, effective access, and API tokens.
           </p>
         </div>
-        <a href="{{ sign_out_url }}" class="btn btn-sm">
-          {{ icon('log-out', 16) }}
-          <span>Sign out</span>
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="{{ url_for('web.cli_login_view') }}" class="btn btn-sm">
+            {{ icon('terminal', 16) }}
+            <span>Copy login command</span>
+          </a>
+          <a href="{{ sign_out_url }}" class="btn btn-sm">
+            {{ icon('log-out', 16) }}
+            <span>Sign out</span>
+          </a>
+        </div>
       </div>
 
       <!-- Flush Primer Underline Tabs -->
@@ -214,6 +220,10 @@
             {% if my_pats %}
             <input type="search" aria-label="Filter personal access tokens" placeholder="Filter tokens…" class="input input-sm font-mono w-48" x-model="query" x-on:input="applyFilter" />
             {% endif %}
+            <a href="{{ url_for('web.cli_login_view') }}" class="btn btn-sm">
+              {{ icon('terminal', 16) }}
+              <span>Copy login command</span>
+            </a>
             <a href="{{ url_for('api_v1.openapi_spec') }}" target="_blank" rel="noopener" class="btn btn-sm">
               {{ icon('file-code', 16) }}
               <span>OpenAPI schema</span>

@@ -65,7 +65,7 @@ def pg_app(test_config: CorvusConfig):
         conn.execute(text("DROP TABLE IF EXISTS alembic_version CASCADE"))
         conn.execute(
             text(
-                "DROP TABLE IF EXISTS platform_settings, personal_access_tokens, oidc_group_memberships, oidc_groups, oidc_users, "
+                "DROP TABLE IF EXISTS cli_device_codes, platform_settings, personal_access_tokens, oidc_group_memberships, oidc_groups, oidc_users, "
                 "audit_logs, machine_accounts, role_bindings, roles, secret_versions, secrets, secret_types, nodes CASCADE"
             )
         )

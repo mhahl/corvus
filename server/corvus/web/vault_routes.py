@@ -366,6 +366,7 @@ def global_search_api():
         all_pages.extend(
             [
                 {"title": "Profile", "subtitle": "Account details and effective access", "url": url_for("web.profile_view"), "keywords": "user whoami"},
+                {"title": "Copy login command", "subtitle": "Generate a ready-to-paste corvus CLI login command", "url": url_for("web.cli_login_view"), "keywords": "cli login token oc command terminal"},
                 {"title": "API tokens", "subtitle": "Manage personal access tokens (/api/v1)", "url": url_for("web.profile_view") + "#tokens", "keywords": "pat bearer cli"},
                 {"title": "Settings", "subtitle": "Theme, workspace preferences, and platform status", "url": url_for("web.settings_view"), "keywords": "dark light theme kek"},
             ]

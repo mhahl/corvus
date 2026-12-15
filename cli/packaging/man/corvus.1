@@ -1,0 +1,240 @@
+.TH CORVUS 1 "December 2026" "corvus-cli" "User Commands"
+.SH NAME
+corvus, corvus-cli \- command-line interface for the Corvus secrets platform
+.SH SYNOPSIS
+.B corvus
+.RI [ global-options ]
+.I command
+.RI [ args... ]
+.br
+.B corvus-cli
+.RI [ global-options ]
+.I command
+.RI [ args... ]
+.SH DESCRIPTION
+.B corvus
+(also installed as
+.BR corvus-cli )
+is the command-line client for Corvus.
+It exposes the full feature set of the Corvus Web UI, including secrets, directories,
+version history and diffs, metadata labels, expiration tracking, Trash, RBAC roles and
+bindings, machine accounts, personal access tokens, secret types, audit logs,
+declarative YAML, and runtime platform settings.
+.PP
+Human users authenticate interactively via the Corvus OIDC browser device flow
+.RB ( "corvus login" ),
+which works behind
+.B oauth2-proxy
+without requiring upstream IdP changes.
+Automation and CI workflows can authenticate using Personal Access Tokens or
+MachineAccount tokens via
+.B \-\-token\-stdin
+or environment variables.
+.SH GLOBAL OPTIONS
+Global options are placed before the subcommand:
+.TP
+.B \-\-profile \fIname\fR
+Use the named configuration profile (overrides
+.BR CORVUS_PROFILE ).
+.TP
+.B \-\-url \fIurl\fR
+Override the Corvus server base URL (overrides
+.BR CORVUS_URL ).
+.TP
+.B \-\-ca\-file \fIpath\fR
+Path to a custom CA certificate bundle, such as a FreeIPA CA (overrides
+.BR CORVUS_CA_FILE ).
+.TP
+.B \-\-insecure\-skip\-tls\-verify
+Disable TLS certificate verification.
+.TP
+.B \-\-allow\-insecure\-http
+Permit plain
+.I http://
+server URLs (local development only).
+.TP
+.BR \-o ", " \-\-output " " \fItable|json|yaml|raw\fR
+Select output format (default:
+.BR table ).
+.TP
+.B \-\-no\-color
+Disable colored terminal output.
+.TP
+.BR \-q ", " \-\-quiet
+Suppress informational status messages.
+.TP
+.B \-\-version
+Print CLI version and exit.
+.SH COMMANDS
+.SS Authentication and Profiles
+.TP
+.B login \fR[\fB\-\-url\fR \fIurl\fR] [\fB\-\-profile\fR \fIname\fR] [\fB\-\-keyring\fR] [\fB\-\-token\-stdin\fR]
+Sign in via OIDC browser device flow (default) or a direct bearer token.
+Device flow issues a scoped Personal Access Token (default 30-day lifetime, adjustable
+in the browser up to server policy).
+.TP
+.B logout \fR[\fB\-\-profile\fR \fIname\fR] [\fB\-\-local\-only\fR]
+Revoke the CLI Personal Access Token on the Corvus server and remove local credentials.
+.TP
+.B whoami
+Display the authenticated subject, OIDC groups, auth method, and effective RBAC bindings.
+.TP
+.B config \fIshow|list\-profiles|use\-profile|set\fR
+Inspect or update saved CLI profiles and connection settings.
+.TP
+.B completion \fIbash|zsh|fish\fR
+Print shell completion script for the specified shell.
+.SS Vault Shortcuts
+.TP
+.B tree
+Display the accessible directory and secret hierarchy.
+.TP
+.B ls \fR[\fIprefix\fR] [\fB\-\-type\fR \fIname\fR] [\fB\-\-selector\fR \fIexpr\fR]
+List accessible secrets (shortcut for
+.BR "corvus secret list" ).
+.TP
+.B get \fItarget\fR \fR[\fB\-\-reveal\fR] [\fB\-\-field\fR \fIname\fR] [\fB\-\-raw\fR] [\fB\-\-copy\fR] [\fB\-\-clear\-after\fR \fIsec\fR]
+Read secret metadata by path or UUID (shortcut for
+.BR "corvus secret get" ).
+Values are never decrypted unless
+.BR \-\-reveal ,
+.BR \-\-field ,
+or
+.B \-\-copy
+is specified.
+.TP
+.B set \fItarget\fR \fB\-f\fR \fIkey=val\fR ...
+Update or upsert secret values (shortcut for
+.BR "corvus secret set" ).
+.TP
+.B search \fIquery\fR
+Search accessible secrets and directories.
+.TP
+.B expiring \fR[\fB\-\-window\fR \fIall|expired|7|30|90\fR]
+List expired or soon-to-expire secrets.
+.SS Vault Subcommands
+.TP
+.B secret \fIlist|get|create|set|edit|move|duplicate|delete|metadata|expiry|versions|diff|restore|yaml\fR
+Full secret lifecycle management, including secure
+.B $EDITOR
+editing using an unlinked
+.B 0600
+temporary file.
+.TP
+.B dir \fIlist|get|create|move|delete\fR
+Create, browse, move, rename, and soft-delete directories.
+.TP
+.B trash \fIlist|restore|purge|empty\fR
+Inspect, restore, or permanently purge soft-deleted items.
+.SS Access, Identity, and Platform Subcommands
+.TP
+.B group list
+List synced OIDC groups and memberships.
+.TP
+.B role \fIlist|get|create|update|delete\fR
+Manage RBAC roles.
+.TP
+.B binding \fIlist|get|create|update|delete\fR
+Manage RBAC role bindings.
+.TP
+.B machine\-account \fR(alias: \fBma\fR) \fIlist|get|create|update|enable|disable|rotate|delete\fR
+Manage workload MachineAccounts for ESO and
+.BR corvus-agent (8).
+.TP
+.B token \fIlist|create|revoke\fR
+Manage Personal Access Tokens.
+.TP
+.B secret\-type \fR(alias: \fBst\fR) \fIlist|get|create|update|delete\fR
+Manage SecretType schemas.
+.TP
+.B audit \fIlist|export\fR
+Query and export audit logs in JSON or CSV format.
+.TP
+.B yaml \fIexport|apply\fR
+Export or apply multi-document declarative Corvus YAML manifests.
+.TP
+.B settings \fIget|set|reset\fR
+Inspect, update, or reset runtime platform settings.
+.SH ENVIRONMENT
+.TP
+.B CORVUS_URL
+Corvus server base URL override.
+.TP
+.B CORVUS_TOKEN
+Bearer token override (bypasses stored profile credentials).
+.TP
+.B CORVUS_PROFILE
+Active profile name override.
+.TP
+.B CORVUS_CA_FILE
+Custom PEM CA bundle path override.
+.TP
+.B CORVUS_CONFIG_DIR
+Override configuration directory (default:
+.IR ~/.config/corvus ).
+.TP
+.B CORVUS_VERIFY_TLS
+Set to
+.B 0
+or
+.B false
+to disable TLS verification.
+.TP
+.B CORVUS_ALLOW_INSECURE_HTTP
+Set to
+.B 1
+or
+.B true
+to allow
+.I http://
+URLs in local development.
+.SH FILES
+.TP
+.I ~/.config/corvus/config.toml
+Profile URLs, TLS settings, and non-secret token metadata (directory mode
+.BR 0700 ).
+.TP
+.I ~/.config/corvus/credentials.toml
+Stored bearer tokens when not using
+.B \-\-keyring
+(enforced mode
+.BR 0600 ,
+symlinks rejected).
+.SH EXAMPLES
+Sign in via OIDC browser device flow:
+.PP
+.nf
+.RS
+corvus login --url https://secrets.example.com
+.RE
+.fi
+.PP
+Create a secret and copy a single field to the clipboard (auto-clears after 45s):
+.PP
+.nf
+.RS
+corvus secret create /prod/db --type kv -f host=db.internal --prompt-field password
+corvus get /prod/db --field password --copy
+.RE
+.fi
+.PP
+Duplicate a secret and edit it in
+.BR $EDITOR :
+.PP
+.nf
+.RS
+corvus secret duplicate /prod/db --name db-staging --to /staging
+corvus secret edit /staging/db-staging
+.RE
+.fi
+.PP
+Revoke your CLI token and sign out:
+.PP
+.nf
+.RS
+corvus logout
+.RE
+.fi
+.SH SEE ALSO
+.BR corvus-agent (8),
+.BR corvus-agent.toml (5)

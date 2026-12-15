@@ -71,6 +71,11 @@ install -d -m 0755 %{buildroot}%{_unitdir}
 install -m 0644 packaging/systemd/corvus-agent.service %{buildroot}%{_unitdir}/corvus-agent.service
 install -m 0644 packaging/systemd/corvus-agent.timer %{buildroot}%{_unitdir}/corvus-agent.timer
 
+install -d -m 0755 %{buildroot}%{_mandir}/man8
+install -d -m 0755 %{buildroot}%{_mandir}/man5
+install -m 0644 packaging/man/corvus-agent.8 %{buildroot}%{_mandir}/man8/corvus-agent.8
+install -m 0644 packaging/man/corvus-agent.toml.5 %{buildroot}%{_mandir}/man5/corvus-agent.toml.5
+
 %post
 %systemd_post corvus-agent.timer corvus-agent.service
 
@@ -95,6 +100,8 @@ install -m 0644 packaging/systemd/corvus-agent.timer %{buildroot}%{_unitdir}/cor
 %dir %attr(0700,root,root) %{_sharedstatedir}/corvus-agent
 %{_unitdir}/corvus-agent.service
 %{_unitdir}/corvus-agent.timer
+%{_mandir}/man8/corvus-agent.8*
+%{_mandir}/man5/corvus-agent.toml.5*
 
 %changelog
 * Mon Dec 14 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1

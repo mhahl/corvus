@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+{% from 'macros/icons.html' import icon %}
+{% block title %}Authorize CLI{% endblock %}
+
+{% block content %}
+<div class="w-full p-4 lg:p-8 flex justify-center">
+  <div class="w-full max-w-lg space-y-5">
+    <section class="card card-border bg-base-100 border-base-300 overflow-hidden shadow-sm">
+      <div class="sg-box-bar px-5 py-3.5 border-b border-base-300 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          {{ icon('terminal', 18) }}
+          <h1 class="sg-heading text-base font-semibold">Authorize CLI login</h1>
+        </div>
+        <span class="badge badge-ghost badge-xs font-mono">{{ ctx.subject_id }}</span>
+      </div>
+
+      <div class="p-5 space-y-4">
+        {% if completed_state == 'approved' %}
+        <div role="status" class="alert alert-soft alert-success text-xs">
+          <span>CLI login approved. You can return to your terminal and close this tab.</span>
+        </div>
+        <dl class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <dt class="text-base-content/70">Token name</dt>
+            <dd class="font-mono mt-0.5">{{ approved_pat_name }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Expires (UTC)</dt>
+            <dd class="font-mono tabular-nums mt-0.5">{{ approved_expires_at }}</dd>
+          </div>
+        </dl>
+        <div class="pt-2 flex justify-end">
+          <a href="{{ url_for('web.profile_view') }}#tokens" class="btn btn-sm">Manage API tokens</a>
+        </div>
+
+        {% elif completed_state == 'denied' %}
+        <div role="status" class="alert alert-soft alert-warning text-xs">
+          <span>CLI login request denied. No token was issued.</span>
+        </div>
+        <div class="pt-2 flex justify-end">
+          <a href="{{ url_for('web.index') }}" class="btn btn-sm">Back to vault</a>
+        </div>
+
+        {% elif pending_device %}
+        <p class="text-xs text-base-content/70">
+          Confirm the verification code shown in your terminal before approving a Personal Access Token for your account.
+        </p>
+
+        <div class="rounded-box border border-base-300 bg-base-200 p-4 text-center">
+          <div class="text-[11px] uppercase tracking-wider text-base-content/60">Verification code</div>
+          <div class="font-mono text-2xl font-bold tracking-widest mt-1">{{ pending_device.user_code }}</div>
+        </div>
+
+        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <dt class="text-base-content/70">Client host</dt>
+            <dd class="font-mono mt-0.5 truncate">{{ pending_device.client_name or 'corvus-cli' }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Requesting IP</dt>
+            <dd class="font-mono tabular-nums mt-0.5">{{ pending_device.requested_ip or 'unknown' }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Signed in as</dt>
+            <dd class="font-mono mt-0.5 truncate">{{ ctx.subject_id }}</dd>
+          </div>
+          <div>
+            <dt class="text-base-content/70">Code expires (UTC)</dt>
+            <dd class="font-mono tabular-nums mt-0.5">{{ pending_device.expires_at|utc_iso }}</dd>
+          </div>
+        </dl>
+
+        <form method="post" action="{{ url_for('web.device_verify_submit') }}" class="space-y-4 pt-2 border-t border-base-300">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="user_code" value="{{ pending_device.user_code }}" />
+          <fieldset class="fieldset">
+            <label for="device_ttl_days" class="label text-xs font-medium">Token lifetime (days)</label>
+            <input
+              id="device_ttl_days"
+              name="expires_days"
+              type="number"
+              min="1"
+              max="{{ max_ttl_days }}"
+              value="{{ default_ttl_days }}"
+              required
+              class="input input-sm input-bordered w-full font-mono tabular-nums"
+            />
+            <p class="text-[11px] text-base-content/60">Maximum allowed: {{ max_ttl_days }} days. Revocable anytime from Profile → API tokens.</p>
+          </fieldset>
+          <div class="flex items-center justify-end gap-2">
+            <button type="submit" name="decision" value="deny" class="btn btn-sm btn-ghost text-error">Deny</button>
+            <button type="submit" name="decision" value="approve" class="btn btn-sm btn-primary">
+              {{ icon('check', 16) }}
+              <span>Approve CLI login</span>
+            </button>
+          </div>
+        </form>
+
+        {% else %}
+        <p class="text-xs text-base-content/70">
+          Enter the code displayed by <code class="font-mono">corvus login</code> to authorize your terminal.
+        </p>
+        {% if lookup_error %}
+        <div role="alert" class="alert alert-soft alert-error text-xs">
+          <span>{{ lookup_error }}</span>
+        </div>
+        {% endif %}
+        <form method="get" action="{{ url_for('web.device_verify_view') }}" class="space-y-3">
+          <fieldset class="fieldset">
+            <label for="user_code_input" class="label text-xs font-medium">Verification code</label>
+            <input
+              id="user_code_input"
+              name="code"
+              type="text"
+              value="{{ submitted_code }}"
+              placeholder="XXXX-XXXX"
+              required
+              autocomplete="off"
+              class="input input-sm input-bordered w-full font-mono uppercase tracking-widest"
+            />
+          </fieldset>
+          <div class="flex justify-end">
+            <button type="submit" class="btn btn-sm btn-primary">Continue</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

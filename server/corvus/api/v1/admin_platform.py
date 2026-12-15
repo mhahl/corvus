@@ -22,7 +22,15 @@ from corvus.api.v1 import (
 from corvus.audit.logger import apply_audit_log_filters
 from corvus.auth.machine_token import create_machine_account, rotate_machine_account
 from corvus.auth.personal_token import create_personal_access_token
-from corvus.settings import get_runtime_settings
+from corvus.settings import (
+    DEFAULT_BANNER_BG,
+    DEFAULT_BANNER_FG,
+    get_runtime_settings,
+    is_valid_sign_out_url,
+    reset_runtime_platform_settings,
+    upsert_platform_settings,
+    validate_hex_color,
+)
 from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
 from corvus.db.models import AuditLog, MachineAccount, PersonalAccessToken
 from corvus.db.rls import rls_session
@@ -317,3 +325,112 @@ def apply_yaml_api():
                 ],
             }
         )
+
+
+def _serialize_platform_settings(runtime) -> dict[str, object]:
+    return {
+        "app_name": runtime.app_name,
+        "reveal_timeout_seconds": runtime.reveal_timeout_seconds,
+        "expiry_warning_days": runtime.expiry_warning_days,
+        "eso_audit_dedupe_seconds": runtime.eso_audit_dedupe_seconds,
+        "sign_out_url": runtime.sign_out_url,
+        "env_banner_text": runtime.env_banner_text,
+        "env_banner_bg": runtime.env_banner_bg,
+        "env_banner_fg": runtime.env_banner_fg,
+        "pat_max_ttl_days": runtime.pat_max_ttl_days,
+        "audit_retention_days": runtime.audit_retention_days,
+    }
+
+
+@api_v1_bp.route("/settings/platform", methods=["GET"])
+def get_platform_settings_api():
+    with rls_session(_sf(), api_ctx()) as session:
+        if not (
+            has_permission(session, None, "roles", "list")
+            or has_permission(session, None, "auditLogs", "list")
+            or has_permission(session, None, "roles", "update")
+        ):
+            raise PermissionDeniedError("Administrator or audit permission required")
+        runtime = get_runtime_settings(
+            current_app.extensions["corvus_engine"],
+            current_app.extensions["corvus_config"],
+        )
+        return jsonify({"settings": _serialize_platform_settings(runtime)})
+
+
+@api_v1_bp.route("/settings/platform", methods=["PUT", "PATCH"])
+def update_platform_settings_api():
+    ctx = api_ctx()
+    body = json_body(required=True)
+    updates: dict[str, str] = {}
+
+    if "app_name" in body:
+        val = str(body.get("app_name") or "").strip()
+        if not val or len(val) > 64:
+            raise CorvusError("'app_name' must be 1-64 characters", status_code=400)
+        updates["app_name"] = val
+
+    int_specs = {
+        "reveal_timeout_seconds": (5, 3600),
+        "expiry_warning_days": (1, 365),
+        "eso_audit_dedupe_seconds": (0, 86400),
+        "pat_max_ttl_days": (0, 3650),
+        "audit_retention_days": (1, 3650),
+    }
+    for key, (lo, hi) in int_specs.items():
+        if key in body:
+            try:
+                iv = int(body[key])
+            except (TypeError, ValueError) as exc:
+                raise CorvusError(f"'{key}' must be an integer between {lo} and {hi}", status_code=400) from exc
+            if iv < lo or iv > hi:
+                raise CorvusError(f"'{key}' must be between {lo} and {hi}", status_code=400)
+            updates[key] = str(iv)
+
+    if "sign_out_url" in body:
+        url_val = str(body.get("sign_out_url") or "").strip()
+        if not url_val or not is_valid_sign_out_url(url_val):
+            raise CorvusError("'sign_out_url' must start with '/' or 'https://'", status_code=400)
+        updates["sign_out_url"] = url_val
+
+    if "env_banner_text" in body:
+        txt = str(body.get("env_banner_text") or "").strip()
+        if len(txt) > 160:
+            raise CorvusError("'env_banner_text' must be 160 characters or fewer", status_code=400)
+        updates["env_banner_text"] = txt
+
+    if "env_banner_bg" in body:
+        updates["env_banner_bg"] = validate_hex_color(str(body.get("env_banner_bg") or ""), default=DEFAULT_BANNER_BG)
+    if "env_banner_fg" in body:
+        updates["env_banner_fg"] = validate_hex_color(str(body.get("env_banner_fg") or ""), default=DEFAULT_BANNER_FG)
+
+    if not updates:
+        raise CorvusError("No recognized setting fields provided", status_code=400)
+
+    with rls_session(_sf(), ctx) as session:
+        if ctx.subject_type != "user" or not has_permission(session, None, "roles", "update"):
+            raise PermissionDeniedError("Cluster administrator access is required")
+        upsert_platform_settings(session, updates, actor_id=ctx.subject_id)
+        api_audit("update_platform_settings", "platform_setting", details=updates)
+
+    runtime = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    )
+    return jsonify({"settings": _serialize_platform_settings(runtime)})
+
+
+@api_v1_bp.route("/settings/platform/reset", methods=["POST"])
+def reset_platform_settings_api():
+    ctx = api_ctx()
+    with rls_session(_sf(), ctx) as session:
+        if ctx.subject_type != "user" or not has_permission(session, None, "roles", "update"):
+            raise PermissionDeniedError("Cluster administrator access is required")
+        reset_runtime_platform_settings(session)
+        api_audit("reset_platform_settings", "platform_setting")
+
+    runtime = get_runtime_settings(
+        current_app.extensions["corvus_engine"],
+        current_app.extensions["corvus_config"],
+    )
+    return jsonify({"reset": True, "settings": _serialize_platform_settings(runtime)})
