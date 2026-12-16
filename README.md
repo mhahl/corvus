@@ -15,7 +15,7 @@
 [![PostgreSQL 16](https://img.shields.io/badge/postgresql-16%20RLS-1F2328?style=flat)](https://www.postgresql.org/)
 [![Packaging](https://img.shields.io/badge/packages-RPM%20%7C%20FreeBSD%20pkg%20%7C%20OCI-0969DA?style=flat)](https://github.com/mhahl/corvus/releases)
 [![Container Registry](https://img.shields.io/badge/ghcr.io-mhahl%2Fcorvus-1F2328?style=flat)](https://github.com/mhahl/corvus/pkgs/container/corvus)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2DA44E?style=flat)](cli/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2DA44E?style=flat)](LICENSE)
 
 [Features](#features) · [Components](#components) · [Architecture](#architecture) · [Quickstart](#quickstart) · [Documentation](#documentation)
 

@@ -51,6 +51,21 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
+      - name: Build and smoke-test amd64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          file: ./server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: corvus-smoke:ci
+          cache-from: type=gha
+
+      - name: Smoke-test container image
+        run: |
+          docker run --rm corvus-smoke:ci corvus-maintain --help >/dev/null
+          docker run --rm corvus-smoke:ci python3 -c "import boto3, corvus; print('OK')"
+
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:

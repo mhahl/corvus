@@ -68,13 +68,13 @@ flowchart TD
     Match -->|"Directory tree listing"| Ancestor["nodes_select_active also allows<br/>app.has_descendant_permission(ancestor_ltree)<br/>for ancestor traversal visibility"]
 ```
 
-### RLS Policy Summary Across All 12 Tables
+### RLS Policy Summary Across All 14 Tables
 
 | Table | `SELECT` Policy | `INSERT` / `UPDATE` / `DELETE` Policy |
 | --- | --- | --- |
 | `nodes` | Active nodes: `has_permission(ancestor_ltree, resource, get\|list\|read_secret_value)` or `has_descendant_permission(ancestor_ltree)` on directories. Deleted nodes: `subject_type <> 'machine_account'` and `delete\|restore\|purge`. | Active `INSERT`, `UPDATE`, and soft-delete (`nodes_soft_delete`): governed by `has_permission(ancestor_ltree, resource, create\|update\|delete)` for both users and `machine_account`s. Trash `restore` and permanent `purge` (`DELETE`): strictly blocked for `machine_account`. |
 | `secrets` | Active secrets: `get\|list\|read_secret_value`. Deleted secrets: `subject_type <> 'machine_account'` and `restore\|purge`. | `INSERT` (`create`) and `UPDATE` (`update`): governed by `has_permission()` on active parent node. Permanent `DELETE` (`purge`): strictly blocked for `machine_account`. |
-| `secret_versions` | Requires `secrets:read_secret_value` on active node (or `restore\|purge` for non-`machine_account` on deleted node). | `INSERT` requires `create\|update` on active node; `UPDATE` blocked by immutability trigger; `DELETE` (`purge`) strictly blocked for `machine_account`. |
+| `secret_versions` | Requires `secrets:read_secret_value` on active node (or `restore\|purge` for non-`machine_account` on deleted node). | `INSERT` requires `create\|update` on active node; `UPDATE` blocked by immutability trigger (`corvus_migrator` + `app.kek_rewrap = 'on'` for `wrapped_dek`/`key_version` only); `DELETE` (`purge`) strictly blocked for `machine_account`. |
 | `secret_types` | Readable by all authenticated principals. | Strictly blocked for `machine_account`. Requires `secretTypes:create\|update\|delete`; built-in types cannot be deleted. |
 | `roles` | Readable by all authenticated principals. | Strictly blocked for `machine_account`. Requires `roles:create\|update\|delete`; built-in roles cannot be updated or deleted. |
 | `role_bindings` | Cluster-wide (`scope_ltree IS NULL`) or directory-scoped (`roleBindings:get\|list` or `has_descendant_permission`). | Strictly blocked for `machine_account`. Requires `roleBindings:create\|update\|delete` at `scope_ltree`. |
@@ -82,6 +82,8 @@ flowchart TD
 | `personal_access_tokens` | Strictly self-only: `subject_type = 'user'` AND `user_subject_id = app.subject_id` (column-level grant omits `token_hash`). | Strictly self-only for `subject_type = 'user'`; `expires_at` is `NOT NULL`. |
 | `audit_logs` | Requires `auditLogs:list` or `auditLogs:view_audit`. | Direct `INSERT`/`UPDATE`/`DELETE` blocked for `corvus_app`; writes go through `app.write_audit_log(...)` and trigger `trg_audit_logs_protect` blocks mutations unless `app.audit_prune = 'on'`. |
 | `oidc_users`, `oidc_groups`, `oidc_group_memberships` | Visible to authenticated users sharing a group or holding `roles`/`roleBindings` permissions. | Managed exclusively via `app.sync_oidc_identity(...)`. |
+| `platform_settings` | Readable by all authenticated principals (non-sensitive runtime UI/policy overrides). | Strictly blocked for `machine_account`. Requires `subject_type = 'user'` AND `roles:update`. |
+| `cli_device_codes` | Zero direct table privileges for `corvus_app`; `FORCE ROW LEVEL SECURITY` enabled. | Managed exclusively via scoped `SECURITY DEFINER` helpers (`app.create_cli_device_code`, `app.lookup_cli_device_by_user_code`, `app.approve_cli_device_code`, `app.deny_cli_device_code`, `app.poll_cli_device_code`). |
 
 ### Triggers & Narrow `SECURITY DEFINER` Helpers
 

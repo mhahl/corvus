@@ -7,14 +7,19 @@ on:
       - "server/**"
       - "cli/src/**"
       - "cli/pyproject.toml"
+      - "agent/src/**"
+      - "agent/pyproject.toml"
       - "deploy/compose/init-db.sql"
       - ".github/workflows/server-ci.yml"
+    tags: ["v*", "server-v*"]
   pull_request:
     branches: [main]
     paths:
       - "server/**"
       - "cli/src/**"
       - "cli/pyproject.toml"
+      - "agent/src/**"
+      - "agent/pyproject.toml"
       - "deploy/compose/init-db.sql"
       - ".github/workflows/server-ci.yml"
   workflow_dispatch:
@@ -72,11 +77,15 @@ jobs:
         working-directory: server
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,s3]"
 
       - name: Lint server with ruff
         working-directory: server
-        run: ruff check corvus tests
+        run: ruff check corvus tests migrations
+
+      - name: Smoke-test corvus-maintain CLI
+        working-directory: server
+        run: corvus-maintain --help >/dev/null
 
       - name: Run unit and PostgreSQL RLS integration tests
         working-directory: server

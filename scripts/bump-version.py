@@ -10,17 +10,27 @@ import sys
 
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[a-zA-Z0-9.-]+)?$")
 
-TARGETS: list[tuple[str, str, str]] = [
-    ("server/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>"),
-    ("cli/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>"),
-    ("cli/src/corvus_cli/__init__.py", r'(?m)^(__version__\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>"),
-    ("agent/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>"),
-    ("agent/src/corvus_agent/__init__.py", r'(?m)^(__version__\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>"),
-    ("cli/packaging/rpm/corvus-cli.spec", r"(?m)^(Version:\s*%\{\?_version:%\{_version\}\}%\{!\?_version:)[^}]+(\})", r"\g<1>{ver}\g<2>"),
-    ("agent/packaging/rpm/corvus-agent.spec", r"(?m)^(Version:\s*%\{\?_version:%\{_version\}\}%\{!\?_version:)[^}]+(\})", r"\g<1>{ver}\g<2>"),
-    ("Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}"),
-    ("cli/Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}"),
-    ("agent/Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}"),
+TARGETS: list[tuple[str, str, str, int]] = [
+    ("server/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("server/package.json", r'(?m)^(\s*"version":\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("server/corvus/maintain/archive.py", r'(?m)^(\s*return\s+")[^"]+("\s*)$', r"\g<1>{ver}\g<2>", 1),
+    ("cli/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("cli/src/corvus_cli/__init__.py", r'(?m)^(__version__\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("agent/pyproject.toml", r'(?m)^(version\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("agent/src/corvus_agent/__init__.py", r'(?m)^(__version__\s*=\s*")[^"]+(")', r"\g<1>{ver}\g<2>", 1),
+    ("cli/packaging/rpm/corvus-cli.spec", r"(?m)^(Version:\s*%\{\?_version:%\{_version\}\}%\{!\?_version:)[^}]+(\})", r"\g<1>{ver}\g<2>", 1),
+    ("agent/packaging/rpm/corvus-agent.spec", r"(?m)^(Version:\s*%\{\?_version:%\{_version\}\}%\{!\?_version:)[^}]+(\})", r"\g<1>{ver}\g<2>", 1),
+    ("Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}", 1),
+    ("cli/Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}", 1),
+    ("agent/Makefile", r"(?m)^(VERSION\s*\?=\s*)\S+", r"\g<1>{ver}", 1),
+    ("cli/scripts/build-rpm.sh", r'(?m)^(VERSION="\$\{1:-)[^}]+(\}")', r"\g<1>{ver}\g<2>", 1),
+    ("cli/scripts/build-tarball.sh", r'(?m)^(VERSION="\$\{1:-)[^}]+(\}")', r"\g<1>{ver}\g<2>", 1),
+    ("agent/scripts/build-rpm.sh", r'(?m)^(VERSION="\$\{1:-)[^}]+(\}")', r"\g<1>{ver}\g<2>", 1),
+    ("agent/scripts/build-freebsd-pkg.sh", r'(?m)^(VERSION="\$\{1:-)[^}]+(\}")', r"\g<1>{ver}\g<2>", 1),
+    ("agent/scripts/build-tarball.sh", r'(?m)^(VERSION="\$\{1:-)[^}]+(\}")', r"\g<1>{ver}\g<2>", 1),
+    ("deploy/kustomize/overlays/prod/kustomization.yaml", r'(?m)^(\s*newTag:\s*)\S+', r"\g<1>{ver}", 1),
+    (".github/workflows/cli-ci.yml", r'(if \[ "\$\{GITHUB_REF_TYPE\}" != "tag" \]; then VERSION=")[^"]+("; fi)', r"\g<1>{ver}\g<2>", 2),
+    (".github/workflows/agent-ci.yml", r'(if \[ "\$\{GITHUB_REF_TYPE(?::-)?\}" != "tag" \]; then VERSION=")[^"]+("; fi)', r"\g<1>{ver}\g<2>", 3),
 ]
 
 
@@ -37,15 +47,18 @@ def main() -> int:
 
     root = Path(__file__).resolve().parent.parent
     changed = 0
-    for rel_path, pattern, replacement in TARGETS:
+    for rel_path, pattern, replacement, expected_count in TARGETS:
         path = root / rel_path
         if not path.is_file():
             print(f"ERROR: Missing target file {rel_path}", file=sys.stderr)
             return 1
         original = path.read_text(encoding="utf-8")
-        updated, count = re.subn(pattern, replacement.format(ver=ver), original, count=1)
-        if count != 1:
-            print(f"ERROR: Could not locate version pattern in {rel_path}", file=sys.stderr)
+        updated, count = re.subn(pattern, replacement.format(ver=ver), original, count=0)
+        if count != expected_count:
+            print(
+                f"ERROR: Expected {expected_count} version pattern(s) in {rel_path}, found {count}",
+                file=sys.stderr,
+            )
             return 1
         if updated != original:
             changed += 1
