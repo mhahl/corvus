@@ -1,0 +1,99 @@
+# Production CloudNativePG Continuous Backup (WAL Archiving + PITR) & Recovery Examples.
+# Tier 1 DR: achieves RPO < 5 minutes (continuous WAL streaming) and RTO < 15 minutes.
+# Pair with deploy/kustomize/dr/cronjob-backup.yaml (Tier 2 portable encrypted snapshots).
+---
+# 1. Production PostgreSQL 16 Cluster with Barman Object Store WAL Archiving
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: corvus
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.6
+  storage:
+    size: 20Gi
+  bootstrap:
+    initdb:
+      database: corvus
+      owner: corvus_migrator
+      secret:
+        name: postgres-migrator-basic-auth
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS ltree;
+        - CREATE EXTENSION IF NOT EXISTS pgcrypto;
+        - ALTER ROLE corvus_migrator WITH BYPASSRLS;
+        - |
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corvus_app') THEN
+              CREATE ROLE corvus_app LOGIN PASSWORD 'REPLACE_WITH_MANAGED_PASSWORD'
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            END IF;
+          END $$;
+        - GRANT CONNECT ON DATABASE corvus TO corvus_app;
+        - GRANT USAGE ON SCHEMA public TO corvus_app;
+  backup:
+    retentionPolicy: "30d"
+    barmanObjectStore:
+      destinationPath: "s3://corvus-pg-wal-backups/prod/"
+      # Optional for MinIO / Ceph RGW / R2:
+      # endpointURL: "https://minio.storage.svc.cluster.local:9000"
+      s3Credentials:
+        # Prefer IRSA (inheritFromIAMRole: true) on AWS EKS
+        inheritFromIAMRole: true
+        # Or static credentials Secret for MinIO/Ceph RGW:
+        # accessKeyId:
+        #   name: cnpg-s3-creds
+        #   key: ACCESS_KEY_ID
+        # secretAccessKey:
+        #   name: cnpg-s3-creds
+        #   key: ACCESS_SECRET_KEY
+      wal:
+        compression: gzip
+        encryption: AES256
+        maxParallel: 2
+      data:
+        compression: gzip
+        encryption: AES256
+        jobs: 2
+---
+# 2. Scheduled Daily Base Backup (required anchor points for WAL PITR)
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres-daily-backup
+  namespace: corvus
+spec:
+  schedule: "0 0 1 * * *"
+  backupOwnerReference: self
+  cluster:
+    name: postgres
+  method: barmanObjectStore
+---
+# 3. Point-in-Time Recovery (PITR) Cluster Bootstrap Template (use during DR)
+# After the recovered cluster becomes Ready, ALWAYS run: corvus-dr dr-check
+#
+# apiVersion: postgresql.cnpg.io/v1
+# kind: Cluster
+# metadata:
+#   name: postgres-dr
+#   namespace: corvus
+# spec:
+#   instances: 3
+#   imageName: ghcr.io/cloudnative-pg/postgresql:16.6
+#   storage:
+#     size: 20Gi
+#   bootstrap:
+#     recovery:
+#       source: corvus-origin
+#       # Omit recoveryTarget to recover to the latest available WAL transaction.
+#       recoveryTarget:
+#         targetTime: "2026-12-16 01:55:00.00000+00"
+#   externalClusters:
+#     - name: corvus-origin
+#       barmanObjectStore:
+#         destinationPath: "s3://corvus-pg-wal-backups/prod/"
+#         serverName: postgres
+#         s3Credentials:
+#           inheritFromIAMRole: true

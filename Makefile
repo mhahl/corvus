@@ -7,6 +7,7 @@ FEDORA_VERSION ?= $(shell awk -F= '/^ID=/{id=$$2} /^VERSION_ID=/{v=$$2} END{gsub
 	rpm-agent rpm-agent-el9 rpm-agent-el10 rpm-agent-fedora \
 	rpm-all test-cli test-agent \
 	dev-build dev-up dev-down dev-reload \
+	dr-backup dr-restore dr-drill \
 	bump-version clean
 
 help:
@@ -33,6 +34,11 @@ help:
 	@echo "    make dev-up             Start local stack (PostgreSQL, OIDC, Corvus, oauth2-proxy)"
 	@echo "    make dev-reload         Reload corvus-app container"
 	@echo "    make dev-down           Stop local stack"
+	@echo ""
+	@echo "  Backup & Disaster Recovery:"
+	@echo "    make dr-backup          Create encrypted snapshot of local stack into ./backups"
+	@echo "    make dr-restore BACKUP=<path>  Restore snapshot into local stack"
+	@echo "    make dr-drill BACKUP=<path>    Run isolated ephemeral PostgreSQL 16 DR drill"
 	@echo ""
 	@echo "  Release & Cleanup:"
 	@echo "    make bump-version VERSION=1.0.0   Bump all package/RPM/Makefile versions"
@@ -78,6 +84,17 @@ dev-reload:
 
 dev-down:
 	CONTAINER_RUNTIME="$(RUNTIME)" ./scripts/dev-stack.sh down
+
+dr-backup:
+	CONTAINER_RUNTIME="$(RUNTIME)" ./scripts/dr-backup.sh
+
+dr-restore:
+	@test -n "$(BACKUP)" || (echo "Usage: make dr-restore BACKUP=./backups/corvus-backup-*.corvus-backup.enc" && exit 1)
+	CONTAINER_RUNTIME="$(RUNTIME)" ./scripts/dr-restore.sh --backup "$(BACKUP)" --clean --confirm-overwrite
+
+dr-drill:
+	@test -n "$(BACKUP)" || (echo "Usage: make dr-drill BACKUP=./backups/corvus-backup-*.corvus-backup.enc" && exit 1)
+	CONTAINER_RUNTIME="$(RUNTIME)" ./scripts/dr-drill.sh --backup "$(BACKUP)"
 
 bump-version:
 	python3 scripts/bump-version.py "$(VERSION)"

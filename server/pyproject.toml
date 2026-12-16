@@ -22,7 +22,13 @@ dependencies = [
     "click>=8.1.7,<9.0",
 ]
 
+[project.scripts]
+corvus-dr = "corvus.dr.standalone:main"
+
 [project.optional-dependencies]
+s3 = [
+    "boto3>=1.35.0,<2.0",
+]
 dev = [
     "pytest>=8.3.0",
     "pytest-cov>=6.0.0",

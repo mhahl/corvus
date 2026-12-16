@@ -240,7 +240,28 @@ flask --app corvus:create_app audit-prune --older-than-days 90
 
 Sets `app.audit_prune = 'on'` inside the `corvus_migrator` transaction so `trg_audit_logs_protect` permits deleting rows older than the retention window.
 
-### 6. Backup & Recovery
+### 6. Backup, Restore & Full Disaster Recovery
 
-- **Separate DB backups from Master KEKs:** Store `pg_dump` backups and `CORVUS_MASTER_KEY` / `CORVUS_MASTER_KEYS_JSON` in independent, access-controlled locations so neither alone can expose plaintext secrets.
-- **Declarative config backup:** Export non-secret configuration CRDs regularly via `GET /api/v1/yaml?format=raw`.
+Corvus ships a dedicated `corvus-dr` CLI (also registered on `flask --app corvus:create_app`) for atomic encrypted snapshots, S3-compatible offsite storage, offline Master KEK + backup-key escrow (passphrase kits & M-of-N Shamir's Secret Sharing), granular secret extraction, IdP-down break-glass PATs, and live DR verification:
+
+```bash
+# Generate write-only X25519 backup keypair (mount ONLY the public key on backup CronJobs)
+corvus-dr generate-backup-keypair --private-out backup-priv.key --public-out backup-pub.key
+
+# Create an encrypted snapshot to local + offsite S3 (requires ZERO CORVUS_MASTER_KEY access!)
+corvus-dr backup -o /backups/ -o s3://corvus-backups-offsite/prod/ --keep-last 30 --retention-days 90
+
+# Verify archive integrity and 100% AES-256-GCM decryptability offline
+corvus-dr verify-backup -i s3://corvus-backups-offsite/prod/corvus-backup-*.corvus-backup.enc
+
+# Restore atomically with cross-version staged Alembic migration + full post-restore check
+corvus-dr restore -i <ARCHIVE_OR_S3_URI> --auto-migrate --clean --confirm-overwrite
+
+# Verify PostgreSQL 16 extensions, Alembic head, dual roles, FORCE RLS, triggers & KEK decryptability
+corvus-dr dr-check
+
+# Export unified Master KEK + backup private key into offline M-of-N Shamir custody cards
+corvus-dr export-recovery-kit --mode shamir --threshold 3 --shares 5 --backup-private-key-file backup-priv.key -o ./shamir-cards/
+```
+
+See the complete **[Backup, Restore & Disaster Recovery (DR) Manual](disaster-recovery.md)** for Kubernetes CronJob & CloudNativePG PITR manifests (`deploy/kustomize/dr/`), Docker/Podman Compose scripts (`scripts/dr-backup.sh`, `scripts/dr-restore.sh`, `scripts/dr-drill.sh`), S3 Object Lock hardening, and step-by-step recovery runbooks.

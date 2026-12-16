@@ -1,0 +1,77 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: corvus-backup
+  namespace: corvus
+  labels:
+    app.kubernetes.io/name: corvus-backup
+    app.kubernetes.io/part-of: corvus
+spec:
+  # Run nightly at 02:00 UTC (adjust to "0 * * * *" for hourly RPO)
+  schedule: "0 2 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: corvus-backup
+        app.kubernetes.io/part-of: corvus
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: corvus-backup
+            app.kubernetes.io/part-of: corvus
+        spec:
+          serviceAccountName: corvus-backup
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: ghcr.io/mhahl/corvus:latest
+              command:
+                - corvus-dr
+                - backup
+                - --keep-last
+                - "30"
+                - --retention-days
+                - "90"
+                - --json
+              # Security boundary: mounts ONLY corvus-migrator-secrets and corvus-backup-secrets.
+              # NEVER mounts corvus-app-secrets, CORVUS_MASTER_KEY, or CORVUS_BACKUP_PRIVATE_KEY.
+              # With CORVUS_BACKUP_RECIPIENT_KEY (X25519 public key), this CronJob is strictly write-only.
+              envFrom:
+                - secretRef:
+                    name: corvus-migrator-secrets
+                - secretRef:
+                    name: corvus-backup-secrets
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 2Gi

@@ -38,11 +38,12 @@ COPY --from=assets /build/corvus/static/js/alpine-csp.min.js ./corvus/static/js/
 COPY --from=assets /build/corvus/static/js/yaml-editor.min.js ./corvus/static/js/yaml-editor.min.js
 
 RUN if [ "$INSTALL_DEV" = "true" ]; then \
-        pip install --no-cache-dir ".[dev]"; \
+        pip install --no-cache-dir ".[dev,s3]"; \
     else \
-        pip install --no-cache-dir "."; \
+        pip install --no-cache-dir ".[s3]"; \
     fi \
     && chmod 0755 /usr/local/bin/corvus-entrypoint.sh \
+    && chmod -R a+rX /app/alembic.ini /app/migrations /app/seeds \
     && chown -R 10001:10001 /app
 
 USER 10001:10001

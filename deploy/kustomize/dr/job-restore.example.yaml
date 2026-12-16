@@ -1,0 +1,81 @@
+# Example one-shot Kubernetes Job for Disaster Recovery restore + verification.
+#
+# BEFORE APPLYING:
+# 1. Scale Corvus Deployment to 0 replicas: kubectl -n corvus scale deploy/corvus --replicas=0
+# 2. Reconstruct Master KEKs + Backup Private Key offline via: corvus-dr recover-keys
+# 3. Populate corvus-app-secrets (with recovered CORVUS_MASTER_KEYS_JSON),
+#    corvus-migrator-secrets, and a temporary Secret 'corvus-restore-key' containing
+#    CORVUS_BACKUP_PRIVATE_KEY (or CORVUS_BACKUP_PASSPHRASE).
+# 4. Set BACKUP_INPUT_URI below to the exact S3 object key to restore.
+# 5. Delete this Job and the temporary 'corvus-restore-key' Secret immediately after DR completes!
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: corvus-dr-restore
+  namespace: corvus
+  labels:
+    app.kubernetes.io/name: corvus-dr-restore
+    app.kubernetes.io/part-of: corvus
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: corvus-backup
+        app.kubernetes.io/part-of: corvus
+    spec:
+      serviceAccountName: corvus-backup
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: restore
+          image: ghcr.io/mhahl/corvus:latest
+          env:
+            - name: BACKUP_INPUT_URI
+              value: "s3://corvus-backups-primary/prod/corvus-backup-YYYYMMDDTHHMMSSZ.corvus-backup.enc"
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              corvus-dr restore \
+                --input "$BACKUP_INPUT_URI" \
+                --auto-migrate \
+                --clean \
+                --confirm-overwrite
+              corvus-dr dr-check
+          envFrom:
+            - secretRef:
+                name: corvus-migrator-secrets
+            - secretRef:
+                name: corvus-app-secrets
+            - secretRef:
+                name: corvus-backup-secrets
+            - secretRef:
+                name: corvus-restore-key
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 4Gi
