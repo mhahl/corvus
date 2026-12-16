@@ -8,7 +8,7 @@ resources:
 images:
   - name: ghcr.io/mhahl/corvus
     # Pin to an immutable release tag (updated automatically by scripts/bump-version.py) or digest in production.
-    newTag: 0.1.0
+    newTag: 1.0.0
 patches:
   - target:
       kind: Deployment

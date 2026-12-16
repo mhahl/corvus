@@ -1,7 +1,7 @@
 %global srcname corvus-agent
 
 Name:           corvus-agent
-Version:        %{?_version:%{_version}}%{!?_version:0.1.0}
+Version:        %{?_version:%{_version}}%{!?_version:1.0.0}
 Release:        1%{?dist}
 Summary:        Security-hardened host credential rotation agent for Corvus
 
@@ -104,5 +104,8 @@ install -m 0644 packaging/man/corvus-agent.toml.5 %{buildroot}%{_mandir}/man5/co
 %{_mandir}/man5/corvus-agent.toml.5*
 
 %changelog
+* Thu Dec 17 2026 Corvus Maintainers <security@corvus.local> - 1.0.0-1
+- Corvus 1.0.0 stable release
+
 * Mon Dec 14 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1
 - Initial release of corvus-agent for RHEL 9/10 and Fedora

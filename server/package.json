@@ -1,6 +1,6 @@
 {
   "name": "corvus-frontend-assets",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "build:css": "tailwindcss -i ./frontend/css/input.css -o ./corvus/static/css/app.css --minify",

@@ -4,6 +4,8 @@ All notable changes to Corvus are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 ### Added
 - **Corvus Server (`server/`):**
   - PostgreSQL 16 `FORCE ROW LEVEL SECURITY` vault with `ltree` hierarchical directory inheritance and dual DB roles (`corvus_app` / `corvus_migrator`).

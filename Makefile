@@ -1,4 +1,4 @@
-VERSION        ?= 0.1.0
+VERSION        ?= 1.0.0
 RUNTIME        ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 FEDORA_VERSION ?= $(shell awk -F= '/^ID=/{id=$$2} /^VERSION_ID=/{v=$$2} END{gsub(/"/,"",id); gsub(/"/,"",v); print (id=="fedora" && v!="") ? v : "latest"}' /etc/os-release 2>/dev/null || echo latest)
 

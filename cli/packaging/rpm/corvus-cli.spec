@@ -1,7 +1,7 @@
 %global srcname corvus-cli
 
 Name:           corvus-cli
-Version:        %{?_version:%{_version}}%{!?_version:0.1.0}
+Version:        %{?_version:%{_version}}%{!?_version:1.0.0}
 Release:        1%{?dist}
 Summary:        Command-line interface for managing Corvus secrets, RBAC, and platform settings
 
@@ -78,5 +78,8 @@ install -m 0644 packaging/man/corvus-cli.1 %{buildroot}%{_mandir}/man1/corvus-cl
 %{_mandir}/man1/corvus-cli.1*
 
 %changelog
+* Thu Dec 17 2026 Corvus Maintainers <security@corvus.local> - 1.0.0-1
+- Corvus 1.0.0 stable release
+
 * Wed Dec 16 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1
 - Initial release of corvus-cli for RHEL 10 and Fedora

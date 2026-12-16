@@ -2,7 +2,7 @@
 set -eu
 
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-1.0.0}"
 OUT_DIR="${2:-${ROOT_DIR}/dist/freebsd}"
 STAGEDIR="$(mktemp -d)"
 
