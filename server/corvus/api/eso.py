@@ -79,7 +79,10 @@ def eso_webhook():
         return (
             jsonify(
                 {
-                    "error": "Bulk 'prefix' and 'selector' queries are not supported on the ESO webhook; query a single secret via 'path' or 'id'"
+                    "error": (
+                        "Bulk 'prefix' and 'selector' queries are not supported on the ESO webhook; "
+                        "query a single secret via 'path' or 'id'"
+                    )
                 }
             ),
             400,

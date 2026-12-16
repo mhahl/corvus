@@ -352,15 +352,35 @@ def _build_schemas() -> dict[str, Any]:
             "type": "object",
             "properties": {
                 "data": {"type": "object", "additionalProperties": True},
-                "value": {"type": ["string", "number", "boolean", "null"], "description": "Single property value when ?property=<key> is set."},
+                "value": {
+                    "type": ["string", "number", "boolean", "null"],
+                    "description": "Single property value when ?property=<key> is set.",
+                },
                 "preserve_blank_secrets": {"type": "boolean", "default": False},
-                "skip_unchanged": {"type": "boolean", "default": False, "description": "When true and caller holds secrets:read_secret_value, return 200 unchanged=true without creating a duplicate version if payload, labels, and expiry match."},
-                "if_not_exists": {"type": "boolean", "default": False, "description": "Skip overwriting when the secret (or targeted property) already exists."},
+                "skip_unchanged": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "When true and caller holds secrets:read_secret_value, return 200 unchanged=true "
+                        "without creating a duplicate version if payload, labels, and expiry match."
+                    ),
+                },
+                "if_not_exists": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Skip overwriting when the secret (or targeted property) already exists.",
+                },
                 "labels": label_map,
                 "expires_at": dt_or_null,
                 "clear_expiry": {"type": "boolean", "default": False},
                 "change_note": {"type": "string"},
-                "secret_type": {"type": "string", "description": "SecretType name (e.g. kv, text, account, certificate, ssh-key). Returns 409 if explicitly provided and mismatched with an existing secret's type."},
+                "secret_type": {
+                    "type": "string",
+                    "description": (
+                        "SecretType name (e.g. kv, text, account, certificate, ssh-key). "
+                        "Returns 409 if explicitly provided and mismatched with an existing secret's type."
+                    ),
+                },
                 "create_parents": {"type": "boolean", "default": True, "description": "Used when upserting via ?create=true."},
             },
             "additionalProperties": True,
@@ -479,7 +499,8 @@ def build_openapi_spec() -> dict[str, Any]:
                 "audit logs, declarative YAML, and External Secrets Operator (ExternalSecret + PushSecret) integration. "
                 "Personal Access Tokens (corvus_pat_...) support full read/write operations per RBAC; "
                 "MachineAccount tokens (corvus_ma_...) support RBAC-governed vault reads, writes, merges, and soft-deletes "
-                "(e.g. eso-reader, eso-readwrite, eso-writer, corvus-agent) while Trash, purge, PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS."
+                "(e.g. eso-reader, eso-readwrite, eso-writer, corvus-agent) while Trash, purge, "
+                "PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS."
             ),
         },
         "tags": [
@@ -487,7 +508,13 @@ def build_openapi_spec() -> dict[str, Any]:
             {"name": "Identity", "description": "Caller identity and effective RBAC binding introspection."},
             {"name": "Vault", "description": "Hierarchical vault tree and unified search."},
             {"name": "Directories", "description": "Directory listing, creation, traversal, rename/move, and soft-delete."},
-            {"name": "Secrets", "description": "Secret metadata, audited decryption, rotation, ESO PushSecret upserts, labels, expiry, and YAML."},
+            {
+                "name": "Secrets",
+                "description": (
+                    "Secret metadata, audited decryption, rotation, ESO PushSecret upserts, "
+                    "labels, expiry, and YAML."
+                ),
+            },
             {"name": "Versions", "description": "Immutable secret version history, inspection, diffing, and restore."},
             {"name": "Trash", "description": "Soft-deleted item listing, restoration, and permanent purge."},
             {"name": "SecretTypes", "description": "AAP-style structured schemas and built-in flexible key-value (kv) type management."},
@@ -497,7 +524,13 @@ def build_openapi_spec() -> dict[str, Any]:
             {"name": "PersonalTokens", "description": "Self-only Personal Access Token management."},
             {"name": "Audit", "description": "Immutable security audit log querying and CSV export."},
             {"name": "YAML", "description": "Multi-document declarative CRD configuration export and apply."},
-            {"name": "ESO", "description": "External Secrets Operator webhook provider (pull via /api/v1/eso/webhook; push/delete via /api/v1/secrets/by-path)."},
+            {
+                "name": "ESO",
+                "description": (
+                    "External Secrets Operator webhook provider (pull via /api/v1/eso/webhook; "
+                    "push/delete via /api/v1/secrets/by-path)."
+                ),
+            },
         ],
         "components": {
             "securitySchemes": {
@@ -621,14 +654,22 @@ def build_openapi_spec() -> dict[str, Any]:
                     response_schema=_schema_ref("SecretMetadata"),
                 ),
                 "put": _op(
-                    "Update or upsert (?create=true) secret values by path (supports ESO PushSecret format=raw, property merge, skip_unchanged, if_not_exists)",
+                    (
+                        "Update or upsert (?create=true) secret values by path "
+                        "(supports ESO PushSecret format=raw, property merge, skip_unchanged, if_not_exists)"
+                    ),
                     "Secrets",
                     params=[
                         path_query,
                         {"name": "create", "in": "query", "schema": {"type": "boolean", "default": False}},
                         {"name": "secret_type", "in": "query", "schema": {"type": "string"}, "example": "kv"},
                         {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["envelope", "raw"], "default": "envelope"}},
-                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Single field/key to merge into the secret payload."},
+                        {
+                            "name": "property",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "Single field/key to merge into the secret payload.",
+                        },
                         {"name": "skip_unchanged", "in": "query", "schema": {"type": "boolean", "default": False}},
                         {"name": "if_not_exists", "in": "query", "schema": {"type": "boolean", "default": False}},
                         {"name": "create_parents", "in": "query", "schema": {"type": "boolean", "default": True}},
@@ -639,7 +680,12 @@ def build_openapi_spec() -> dict[str, Any]:
                         "text/plain": {"schema": {"type": "string"}},
                     },
                     include_conflict=True,
-                    extra_responses={"201": {"description": "Created via ?create=true upsert", "content": _json_content({"type": "object"})}},
+                    extra_responses={
+                        "201": {
+                            "description": "Created via ?create=true upsert",
+                            "content": _json_content({"type": "object"}),
+                        }
+                    },
                 ),
                 "post": _op(
                     "Upsert secret values by path (alias for PUT with create=true default; supports ESO PushSecret)",
@@ -674,7 +720,12 @@ def build_openapi_spec() -> dict[str, Any]:
                     "Secrets",
                     params=[
                         path_query,
-                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Optional single key/field to remove instead of deleting the whole secret."},
+                        {
+                            "name": "property",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "Optional single key/field to remove instead of deleting the whole secret.",
+                        },
                         {"name": "ignore_not_found", "in": "query", "schema": {"type": "boolean", "default": False}},
                     ],
                 ),
@@ -692,12 +743,32 @@ def build_openapi_spec() -> dict[str, Any]:
                 )
             },
             "/api/v1/secrets/by-path/metadata": {
-                "put": _op("Update KV metadata labels in-place by path", "Secrets", params=[path_query], body=_schema_ref("UpdateLabelsRequest")),
-                "patch": _op("Update KV metadata labels in-place by path", "Secrets", params=[path_query], body=_schema_ref("UpdateLabelsRequest")),
+                "put": _op(
+                    "Update KV metadata labels in-place by path",
+                    "Secrets",
+                    params=[path_query],
+                    body=_schema_ref("UpdateLabelsRequest"),
+                ),
+                "patch": _op(
+                    "Update KV metadata labels in-place by path",
+                    "Secrets",
+                    params=[path_query],
+                    body=_schema_ref("UpdateLabelsRequest"),
+                ),
             },
             "/api/v1/secrets/by-path/expiry": {
-                "put": _op("Update or clear expiry in-place by path", "Secrets", params=[path_query], body=_schema_ref("UpdateExpiryRequest")),
-                "patch": _op("Update or clear expiry in-place by path", "Secrets", params=[path_query], body=_schema_ref("UpdateExpiryRequest")),
+                "put": _op(
+                    "Update or clear expiry in-place by path",
+                    "Secrets",
+                    params=[path_query],
+                    body=_schema_ref("UpdateExpiryRequest"),
+                ),
+                "patch": _op(
+                    "Update or clear expiry in-place by path",
+                    "Secrets",
+                    params=[path_query],
+                    body=_schema_ref("UpdateExpiryRequest"),
+                ),
             },
             "/api/v1/secrets/{id}": {
                 "get": _op(
@@ -706,8 +777,19 @@ def build_openapi_spec() -> dict[str, Any]:
                     params=[id_param],
                     response_schema=_schema_ref("SecretMetadata"),
                 ),
-                "put": _op("Rotate/update secret values (creates new immutable version)", "Secrets", params=[id_param], body=_schema_ref("UpdateSecretRequest")),
-                "patch": _op("Rename or move secret by UUID", "Secrets", params=[id_param], body=_schema_ref("RenameMoveRequest"), include_conflict=True),
+                "put": _op(
+                    "Rotate/update secret values (creates new immutable version)",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("UpdateSecretRequest"),
+                ),
+                "patch": _op(
+                    "Rename or move secret by UUID",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("RenameMoveRequest"),
+                    include_conflict=True,
+                ),
                 "delete": _op("Soft-delete secret by UUID", "Secrets", params=[id_param]),
             },
             "/api/v1/secrets/{id}/value": {
@@ -723,12 +805,32 @@ def build_openapi_spec() -> dict[str, Any]:
                 )
             },
             "/api/v1/secrets/{id}/metadata": {
-                "put": _op("Update KV metadata labels in-place by UUID", "Secrets", params=[id_param], body=_schema_ref("UpdateLabelsRequest")),
-                "patch": _op("Update KV metadata labels in-place by UUID", "Secrets", params=[id_param], body=_schema_ref("UpdateLabelsRequest")),
+                "put": _op(
+                    "Update KV metadata labels in-place by UUID",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("UpdateLabelsRequest"),
+                ),
+                "patch": _op(
+                    "Update KV metadata labels in-place by UUID",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("UpdateLabelsRequest"),
+                ),
             },
             "/api/v1/secrets/{id}/expiry": {
-                "put": _op("Update or clear expiry in-place by UUID", "Secrets", params=[id_param], body=_schema_ref("UpdateExpiryRequest")),
-                "patch": _op("Update or clear expiry in-place by UUID", "Secrets", params=[id_param], body=_schema_ref("UpdateExpiryRequest")),
+                "put": _op(
+                    "Update or clear expiry in-place by UUID",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("UpdateExpiryRequest"),
+                ),
+                "patch": _op(
+                    "Update or clear expiry in-place by UUID",
+                    "Secrets",
+                    params=[id_param],
+                    body=_schema_ref("UpdateExpiryRequest"),
+                ),
             },
             "/api/v1/secrets/{id}/yaml": {
                 "get": _op(
@@ -775,7 +877,13 @@ def build_openapi_spec() -> dict[str, Any]:
                 "get": _op(
                     "List expiring or expired secrets",
                     "Secrets",
-                    params=[{"name": "window", "in": "query", "schema": {"type": "string", "enum": ["all", "expired", "7", "30", "90"], "default": "all"}}],
+                    params=[
+                        {
+                            "name": "window",
+                            "in": "query",
+                            "schema": {"type": "string", "enum": ["all", "expired", "7", "30", "90"], "default": "all"},
+                        }
+                    ],
                 )
             },
             "/api/v1/trash": {
@@ -790,7 +898,13 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/v1/secret-types": {
                 "get": _op("List secret types", "SecretTypes"),
-                "post": _op("Create custom secret type", "SecretTypes", body=_schema_ref("CreateSecretTypeRequest"), status="201", include_conflict=True),
+                "post": _op(
+                    "Create custom secret type",
+                    "SecretTypes",
+                    body=_schema_ref("CreateSecretTypeRequest"),
+                    status="201",
+                    include_conflict=True,
+                ),
             },
             "/api/v1/secret-types/{id_or_name}": {
                 "get": _op(
@@ -806,7 +920,12 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/v1/roles": {
                 "get": _op("List roles", "RBAC"),
-                "post": _op("Create or update role (anti-escalation enforced)", "RBAC", body=_schema_ref("CreateRoleRequest"), status="201"),
+                "post": _op(
+                    "Create or update role (anti-escalation enforced)",
+                    "RBAC",
+                    body=_schema_ref("CreateRoleRequest"),
+                    status="201",
+                ),
             },
             "/api/v1/roles/{id}": {
                 "get": _op("Get role by UUID", "RBAC", params=[id_param], response_schema=_schema_ref("Role")),
@@ -815,7 +934,13 @@ def build_openapi_spec() -> dict[str, Any]:
             },
             "/api/v1/role-bindings": {
                 "get": _op("List role bindings", "RBAC"),
-                "post": _op("Create or update role binding (anti-escalation enforced)", "RBAC", body=_schema_ref("CreateRoleBindingRequest"), status="201", include_conflict=True),
+                "post": _op(
+                    "Create or update role binding (anti-escalation enforced)",
+                    "RBAC",
+                    body=_schema_ref("CreateRoleBindingRequest"),
+                    status="201",
+                    include_conflict=True,
+                ),
             },
             "/api/v1/role-bindings/{id}": {
                 "get": _op("Get role binding by UUID", "RBAC", params=[id_param], response_schema=_schema_ref("RoleBinding")),
@@ -825,10 +950,21 @@ def build_openapi_spec() -> dict[str, Any]:
             "/api/v1/groups": {"get": _op("List synced identity groups and members", "Groups")},
             "/api/v1/machine-accounts": {
                 "get": _op("List machine accounts", "MachineAccounts"),
-                "post": _op("Create machine account and mint one-time token", "MachineAccounts", body=_schema_ref("CreateMachineAccountRequest"), status="201", include_conflict=True),
+                "post": _op(
+                    "Create machine account and mint one-time token",
+                    "MachineAccounts",
+                    body=_schema_ref("CreateMachineAccountRequest"),
+                    status="201",
+                    include_conflict=True,
+                ),
             },
             "/api/v1/machine-accounts/{id}": {
-                "get": _op("Get machine account by UUID", "MachineAccounts", params=[id_param], response_schema=_schema_ref("MachineAccount")),
+                "get": _op(
+                    "Get machine account by UUID",
+                    "MachineAccounts",
+                    params=[id_param],
+                    response_schema=_schema_ref("MachineAccount"),
+                ),
                 "patch": _op(
                     "Update machine account description or enabled flag",
                     "MachineAccounts",
@@ -852,7 +988,13 @@ def build_openapi_spec() -> dict[str, Any]:
                     "PersonalTokens",
                     params=[{"name": "include_revoked", "in": "query", "schema": {"type": "boolean", "default": False}}],
                 ),
-                "post": _op("Mint a new personal access token (user identities only)", "PersonalTokens", body=_schema_ref("CreatePatRequest"), status="201", include_conflict=True),
+                "post": _op(
+                    "Mint a new personal access token (user identities only)",
+                    "PersonalTokens",
+                    body=_schema_ref("CreatePatRequest"),
+                    status="201",
+                    include_conflict=True,
+                ),
             },
             "/api/v1/tokens/{id}": {
                 "delete": _op("Revoke personal access token", "PersonalTokens", params=[id_param])
@@ -866,8 +1008,18 @@ def build_openapi_spec() -> dict[str, Any]:
                         {"name": "actor", "in": "query", "schema": {"type": "string"}},
                         {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["allow", "deny"]}},
                         {"name": "path", "in": "query", "schema": {"type": "string"}},
-                        {"name": "date_from", "in": "query", "schema": {"type": "string"}, "description": "YYYY-MM-DD or ISO-8601 UTC timestamp"},
-                        {"name": "date_to", "in": "query", "schema": {"type": "string"}, "description": "YYYY-MM-DD or ISO-8601 UTC timestamp"},
+                        {
+                            "name": "date_from",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "YYYY-MM-DD or ISO-8601 UTC timestamp",
+                        },
+                        {
+                            "name": "date_to",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "YYYY-MM-DD or ISO-8601 UTC timestamp",
+                        },
                         {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["json", "csv"], "default": "json"}},
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1, "minimum": 1}},
                         {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 50, "minimum": 1, "maximum": 500}},
@@ -965,11 +1117,11 @@ def build_openapi_spec() -> dict[str, Any]:
                     status="201",
                 ),
             },
-            "/api/v1/secrets/{node_id}/duplicate": {
+            "/api/v1/secrets/{id}/duplicate": {
                 "post": _op(
                     "Duplicate a secret by UUID",
                     "Secrets",
-                    params=[{"name": "node_id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}],
+                    params=[{"name": "id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}],
                     body={
                         "type": "object",
                         "required": ["name"],
@@ -1001,7 +1153,12 @@ def build_openapi_spec() -> dict[str, Any]:
                         {"name": "path", "in": "query", "schema": {"type": "string"}, "example": "/prod/db"},
                         {"name": "id", "in": "query", "schema": {"type": "string", "format": "uuid"}},
                         {"name": "version", "in": "query", "schema": {"type": "integer", "minimum": 1}},
-                        {"name": "property", "in": "query", "schema": {"type": "string"}, "description": "Optional field/key name; returns 404 if missing from decrypted data."},
+                        {
+                            "name": "property",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "Optional field/key name; returns 404 if missing from decrypted data.",
+                        },
                     ],
                     response_schema=_schema_ref("EsoWebhookResponse"),
                 ),

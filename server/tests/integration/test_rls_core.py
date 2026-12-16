@@ -8,9 +8,9 @@ from sqlalchemy.exc import ProgrammingError
 
 from corvus.auth.machine_token import generate_machine_token
 from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
-from corvus.db.models import AuditLog, MachineAccount, Node, Role, RoleBinding, SecretType, SecretVersion
+from corvus.db.models import AuditLog, MachineAccount, Node, SecretType, SecretVersion
 from corvus.db.rls import RLSContext, rls_session
-from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
+from corvus.rbac.service import create_or_update_role_binding
 from corvus.secrets.service import (
     PermissionDeniedError,
     build_accessible_tree,
@@ -197,7 +197,7 @@ def test_eso_webhook_auth_planes_and_web_security(pg_app):
         apps_dir = create_directory(session, name="apps", parent_id=None, created_by=ADMIN_CTX.subject_id)
         other_dir = create_directory(session, name="private", parent_id=None, created_by=ADMIN_CTX.subject_id)
         text_type = session.scalar(select(SecretType).where(SecretType.name == "text"))
-        s1 = create_secret(
+        create_secret(
             session, crypto, name="jwt-key", parent_id=apps_dir.id, secret_type_id=text_type.id,
             raw_payload={"content": "jwt-super-secret"}, created_by=ADMIN_CTX.subject_id,
         )

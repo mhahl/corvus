@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import posixpath
 import shutil
 import stat
 import subprocess
@@ -31,6 +32,30 @@ class ProfileConfig:
     pat_name: str | None = None
     subject_id: str | None = None
     expires_at: str | None = None
+    cwd: str = "/"
+    prev_cwd: str = "/"
+
+
+def normalize_vault_path(raw: str | None, *, cwd: str = "/") -> str:
+    """Resolve and normalize a vault path relative to cwd (clamped at '/')."""
+    base = (cwd or "/").strip()
+    if not base.startswith("/"):
+        base = "/" + base
+    base = posixpath.normpath(base)
+    if base.startswith("//"):
+        base = "/" + base.lstrip("/")
+
+    cleaned = (raw or "").strip()
+    if not cleaned or cleaned == ".":
+        return base
+    if cleaned.startswith("/"):
+        joined = cleaned
+    else:
+        joined = posixpath.join(base, cleaned)
+    norm = posixpath.normpath(joined)
+    if norm.startswith("//"):
+        norm = "/" + norm.lstrip("/")
+    return norm if norm.startswith("/") else "/" + norm
 
 
 def get_config_dir() -> Path:
@@ -240,6 +265,8 @@ class ConfigStore:
                 pat_name=str(c.get("pat_name") or "") or None,
                 subject_id=str(c.get("subject_id") or "") or None,
                 expires_at=str(c.get("expires_at") or "") or None,
+                cwd=normalize_vault_path(str(c.get("cwd") or "/")),
+                prev_cwd=normalize_vault_path(str(c.get("prev_cwd") or "/")),
             )
         return active, result
 
@@ -275,6 +302,9 @@ class ConfigStore:
         else:
             verify_tls = prof.verify_tls
 
+        env_cwd = os.environ.get("CORVUS_PWD", "").strip()
+        cwd = normalize_vault_path(env_cwd) if env_cwd else prof.cwd
+
         return ProfileConfig(
             name=chosen,
             url=url,
@@ -287,6 +317,8 @@ class ConfigStore:
             pat_name=prof.pat_name,
             subject_id=prof.subject_id,
             expires_at=prof.expires_at,
+            cwd=cwd,
+            prev_cwd=prof.prev_cwd,
         )
 
     def save_profile(self, prof: ProfileConfig, *, set_active: bool = True) -> None:
@@ -305,6 +337,8 @@ class ConfigStore:
             "pat_name": prof.pat_name or "",
             "subject_id": prof.subject_id or "",
             "expires_at": prof.expires_at or "",
+            "cwd": normalize_vault_path(prof.cwd),
+            "prev_cwd": normalize_vault_path(prof.prev_cwd),
         }
         active = prof.name if set_active else str(raw_cfg.get("active_profile") or prof.name)
         _atomic_write_text(self.config_file, _dump_toml({"active_profile": active}, cfg_profiles), mode=0o644)
@@ -328,6 +362,21 @@ class ConfigStore:
             raise ConfigError(f"Profile '{profile_name}' does not exist")
         _atomic_write_text(self.config_file, _dump_toml({"active_profile": profile_name}, cfg_profiles), mode=0o644)
 
+    def update_cwd(self, profile_name: str, new_cwd: str) -> tuple[str, str]:
+        """Persist a new working directory for profile_name, updating prev_cwd."""
+        raw_cfg = self._read_config_raw()
+        cfg_profiles: dict[str, dict[str, Any]] = dict(raw_cfg.get("profiles") or {})
+        prof_cfg = dict(cfg_profiles.get(profile_name) or {})
+        old_cwd = normalize_vault_path(str(prof_cfg.get("cwd") or "/"))
+        clean_new = normalize_vault_path(new_cwd)
+        if clean_new != old_cwd:
+            prof_cfg["prev_cwd"] = old_cwd
+        prof_cfg["cwd"] = clean_new
+        cfg_profiles[profile_name] = prof_cfg
+        active = str(raw_cfg.get("active_profile") or profile_name or "default")
+        _atomic_write_text(self.config_file, _dump_toml({"active_profile": active}, cfg_profiles), mode=0o644)
+        return old_cwd, clean_new
+
     def clear_profile_credentials(self, profile_name: str) -> None:
         raw_cfg = self._read_config_raw()
         raw_creds = self._read_credentials_raw()
@@ -342,6 +391,8 @@ class ConfigStore:
             prof_cfg["pat_name"] = ""
             prof_cfg["subject_id"] = ""
             prof_cfg["expires_at"] = ""
+            prof_cfg["cwd"] = "/"
+            prof_cfg["prev_cwd"] = "/"
             active = str(raw_cfg.get("active_profile") or "default")
             _atomic_write_text(self.config_file, _dump_toml({"active_profile": active}, cfg_profiles), mode=0o644)
 

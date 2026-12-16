@@ -74,13 +74,15 @@ Install the RPM on Fedora or RHEL 10 (with EPEL 10 enabled for `python3-click`):
 ```bash
 sudo dnf install -y ./corvus-cli-*.noarch.rpm
 
-# Authenticate via browser OIDC device flow
+# Authenticate via browser OIDC device flow (or Web UI -> Copy login command)
 corvus login --url https://secrets.example.com
 
-# Browse, create, read, and copy secrets
-corvus tree
-corvus secret create /prod/db --type kv -f host=db.internal --prompt-field password
-corvus get /prod/db --field password --copy
+# Navigate directories and manage secrets
+corvus mkdir prod
+corvus cd prod
+corvus create db --type kv -f host=db.internal --prompt-field password
+corvus ls
+corvus get db --field password --copy
 ```
 
 See `man corvus` or [cli/README.md](cli/README.md) for full CLI documentation.
@@ -135,4 +137,4 @@ flask --app corvus:create_app audit-prune --older-than-days 90
 
 ## License
 
-Released under the [MIT License](cli/LICENSE).
+Released under the [MIT License](LICENSE).

@@ -153,10 +153,21 @@ def create_directory_api():
                 raise CorvusError("Directory path cannot be '/'", status_code=400)
             if create_parents:
                 node, created = ensure_directory_hierarchy(session, clean, created_by=api_ctx().subject_id)
-                api_audit("create", "directories", resource_id=str(node.id), resource_path=node.full_path, details={"create_parents": True, "created": created})
+                api_audit(
+                    "create",
+                    "directories",
+                    resource_id=str(node.id),
+                    resource_path=node.full_path,
+                    details={"create_parents": True, "created": created},
+                )
                 return jsonify({"created": created, "directory": serialize_directory(node)}), (201 if created else 200)
             parent_path, leaf_name = clean.rsplit("/", 1)
-            parent_id = resolve_parent_dir(session, parent_path_raw=parent_path or "/", create_parents=False, created_by=api_ctx().subject_id)
+            parent_id = resolve_parent_dir(
+                session,
+                parent_path_raw=parent_path or "/",
+                create_parents=False,
+                created_by=api_ctx().subject_id,
+            )
             node = create_directory(session, name=leaf_name, parent_id=parent_id, created_by=api_ctx().subject_id)
         else:
             if not name_raw:

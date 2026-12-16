@@ -46,9 +46,9 @@ All directory and secret names must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`. 
 
 Sensitive fields (`secret: true`) remain masked by default. Clicking **Reveal** triggers an audited `POST /nodes/<id>/reveal/<field_id>` request (`reveal_secret` audit event) and displays the plaintext value with an automatic re-masking countdown (`CORVUS_REVEAL_TIMEOUT_SECONDS`, default `60` seconds).
 
-### Rename & Move
+### Rename, Move & Duplicate
 
-Use **Actions → Rename / move** on any directory or secret to rename it or move it to another parent directory (or root `/`). PostgreSQL triggers automatically update `full_path` and `ancestor_ltree` across all descendants.
+Use **Actions → Rename / move** on any directory or secret to rename it or move it to another parent directory (or root `/`). PostgreSQL triggers automatically update `full_path` and `ancestor_ltree` across all descendants. Use **Actions → Duplicate** on any secret to copy its decrypted fields, `SecretType`, labels, and expiry into a new secret in the same or another directory.
 
 ---
 
@@ -112,7 +112,10 @@ Filter `/expiring` by `all`, `expired`, `7`, `30`, or `90` days. Expired secrets
 
 ## Profile, Groups, Settings & Admin Screens
 
-- **Profile (`/profile`):** Shows your OIDC identity, synced groups, effective RBAC bindings (`app.get_my_effective_bindings()`), your 10 most recent audit events, and **Personal Access Tokens** (mint `corvus_pat_...` tokens with mandatory `1`–`365` day expiry, default `90` days, and revoke active tokens).
+- **Profile (`/profile`):** Shows your OIDC identity, synced groups, effective RBAC bindings (`app.get_my_effective_bindings()`), your 10 most recent audit events, **Personal Access Tokens**, and a **Copy login command** button.
+- **Copy login command (`/cli-login`):** OpenShift-style CLI login page accessible from **Profile**, the bottom-left user menu dropdown, and `Ctrl+K` Quick Search. Renders a non-minting **Display token** gate (default 1-day TTL with 1/7/30-day presets, capped by `pat_max_ttl_days`) and generates ready-to-paste `corvus login` commands alongside the zero-clipboard OIDC device-flow command.
+- **CLI Device Approval (`/device`):** Browser approval screen for `corvus login` OIDC device flow, displaying the verification code, client host, source IP, and selectable token lifetime before issuing a one-time encrypted PAT.
+- **Settings (`/settings`):** Theme and workspace preferences for all users; admins (`roles:update`) can also configure application branding (`app_name`), reveal auto-hide timeout, expiry warning window, ESO audit deduplication window, PAT max TTL cap, audit retention days, sign-out URL, and the global environment classification banner.
 - **Groups (`/groups`):** Lists OIDC groups and synced members visible to you.
 - **RBAC (`/rbac`):** Create/edit/delete custom `ClusterRole`s, `Role`s, `ClusterRoleBinding`s, and `RoleBinding`s (subject to anti-escalation).
 - **Machine accounts (`/machine-accounts`):** Create read-only `MachineAccount`s (`corvus_ma_...`), copy the one-time token, enable/disable accounts, rotate tokens, or delete accounts. Also includes the inline ESO setup helper.

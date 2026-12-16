@@ -35,6 +35,11 @@ dev = [
     "build>=1.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mhahl/corvus"
+Repository = "https://github.com/mhahl/corvus"
+Issues = "https://github.com/mhahl/corvus/issues"
+
 [project.scripts]
 corvus = "corvus_cli.main:cli"
 corvus-cli = "corvus_cli.main:cli"

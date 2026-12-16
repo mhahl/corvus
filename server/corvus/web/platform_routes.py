@@ -474,7 +474,8 @@ def _render_machine_accounts_page(
         for ma in accounts
     }
     ma_all_yaml = _join_yaml_docs([account_yamls[str(ma.id)] for ma in accounts]) or (
-        "apiVersion: corvus.io/v1alpha1\nkind: MachineAccount\nmetadata:\n  name: eso-cluster\nspec:\n  description: External Secrets Operator\n  enabled: true\n"
+        "apiVersion: corvus.io/v1alpha1\nkind: MachineAccount\nmetadata:\n"
+        "  name: eso-cluster\nspec:\n  description: External Secrets Operator\n  enabled: true\n"
     )
 
     return render_template(

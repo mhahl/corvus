@@ -349,7 +349,7 @@ def _register_cli(app: Flask, cfg: CorvusConfig) -> None:
         help="User subject ID (e.g. dev@corvus.local) whose PATs and cached OIDC groups should be revoked.",
     )
     def revoke_user_cmd(subject: str) -> None:
-        """Revoke all active Personal Access Tokens and purge cached OIDC group memberships for an offboarded user (runs under corvus_migrator)."""
+        """Revoke active PATs and purge cached OIDC group memberships for an offboarded user (runs under corvus_migrator)."""
         clean_subject = subject.strip()
         if not clean_subject:
             raise click.BadParameter("--subject must be non-empty")

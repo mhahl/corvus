@@ -78,5 +78,5 @@ install -m 0644 packaging/man/corvus-cli.1 %{buildroot}%{_mandir}/man1/corvus-cl
 %{_mandir}/man1/corvus-cli.1*
 
 %changelog
-* Tue Dec 16 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1
+* Wed Dec 16 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1
 - Initial release of corvus-cli for RHEL 10 and Fedora

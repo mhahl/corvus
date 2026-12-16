@@ -1,4 +1,4 @@
-"""Secret CRUD, reveal/copy, secure $EDITOR edit, versions, diff, metadata, expiry, and YAML commands."""
+"""Secret CRUD, reveal/copy, secure $EDITOR edit, versions, diff, metadata, expiry, YAML, and POSIX shortcuts."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any
 
 import click
 
+from corvus_cli.client import CorvusCLIError, is_uuid
 from corvus_cli.commands import (
     CLIContext,
     load_structured_file,
@@ -21,6 +22,7 @@ from corvus_cli.commands import (
     parse_key_value_pairs,
     pass_ctx,
     read_text_source,
+    split_parent_and_name,
 )
 from corvus_cli.output import copy_to_clipboard, emit_structured, print_table
 
@@ -81,10 +83,11 @@ def _do_secret_get(
     copy_clip: bool,
     clear_after: int,
 ) -> None:
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
 
     if field_name:
-        data = ctx.call(lambda: client.get_secret_value(target, version=version, field=field_name))
+        data = ctx.call(lambda: client.get_secret_value(resolved, version=version, field=field_name))
         val = data.get("value")
         val_str = "" if val is None else str(val)
         if copy_clip:
@@ -103,7 +106,7 @@ def _do_secret_get(
         return
 
     if reveal or copy_clip or version is not None:
-        data = ctx.call(lambda: client.get_secret_value(target, version=version))
+        data = ctx.call(lambda: client.get_secret_value(resolved, version=version))
         payload = data.get("data") or {}
         if copy_clip:
             serialized = json.dumps(payload, indent=2)
@@ -127,7 +130,7 @@ def _do_secret_get(
         return
 
     # Default safe mode: metadata only (never decrypts values)
-    meta = ctx.call(lambda: client.get_secret(target))
+    meta = ctx.call(lambda: client.get_secret(resolved))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(meta, output_format=ctx.output_format)
         return
@@ -158,6 +161,166 @@ def _do_secret_get(
         click.echo("Hint: pass --reveal or --field <name> to read secret values.")
 
 
+def _do_secret_create(
+    ctx: CLIContext,
+    *,
+    path: str,
+    secret_type: str,
+    fields: tuple[str, ...],
+    files: tuple[str, ...],
+    stdin_fields: tuple[str, ...],
+    prompt_fields: tuple[str, ...],
+    json_file: str | None,
+    labels: tuple[str, ...],
+    expires: str | None,
+    change_note: str | None,
+    create_parents: bool,
+) -> None:
+    resolved_path = ctx.resolve_target(path)
+    payload = _collect_secret_payload(
+        fields=fields,
+        files=files,
+        stdin_fields=stdin_fields,
+        prompt_fields=prompt_fields,
+        json_file=json_file,
+    )
+    if not payload:
+        raise click.ClickException("Provide at least one field via --field, --file, --stdin-field, --prompt-field, or --json-file")
+
+    body: dict[str, Any] = {
+        "path": resolved_path,
+        "secret_type": secret_type,
+        "data": payload,
+        "create_parents": create_parents,
+    }
+    if labels:
+        body["labels"] = parse_key_value_pairs(labels, flag_name="--label")
+    if expires:
+        body["expires_at"] = expires
+    if change_note:
+        body["change_note"] = change_note
+
+    client = ctx.get_client()
+    data = ctx.call(lambda: client.create_secret(body))
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(data, output_format=ctx.output_format)
+        return
+    sec = data.get("secret") or {}
+    if not ctx.quiet:
+        click.echo(f"Created secret {sec.get('path')} (v{sec.get('current_version', 1)}, {sec.get('id')}).")
+
+
+def _do_secret_set(
+    ctx: CLIContext,
+    *,
+    target: str,
+    secret_type: str | None,
+    fields: tuple[str, ...],
+    files: tuple[str, ...],
+    stdin_fields: tuple[str, ...],
+    prompt_fields: tuple[str, ...],
+    json_file: str | None,
+    labels: tuple[str, ...],
+    expires: str | None,
+    clear_expiry: bool,
+    change_note: str | None,
+    create: bool,
+    create_parents: bool,
+    preserve_blank: bool,
+    skip_unchanged: bool,
+) -> None:
+    resolved = ctx.resolve_target(target)
+    payload = _collect_secret_payload(
+        fields=fields,
+        files=files,
+        stdin_fields=stdin_fields,
+        prompt_fields=prompt_fields,
+        json_file=json_file,
+    )
+    if not payload:
+        raise click.ClickException("Provide at least one field via --field, --file, --stdin-field, --prompt-field, or --json-file")
+
+    body: dict[str, Any] = {
+        "data": payload,
+        "preserve_blank_secrets": preserve_blank,
+    }
+    if secret_type:
+        body["secret_type"] = secret_type
+    if labels:
+        body["labels"] = parse_key_value_pairs(labels, flag_name="--label")
+    if clear_expiry:
+        body["clear_expiry"] = True
+    elif expires is not None:
+        body["expires_at"] = expires
+    if change_note:
+        body["change_note"] = change_note
+
+    client = ctx.get_client()
+    data = ctx.call(
+        lambda: client.put_secret(
+            resolved,
+            body,
+            create=create,
+            create_parents=create_parents,
+            skip_unchanged=skip_unchanged,
+        )
+    )
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(data, output_format=ctx.output_format)
+        return
+    sec = data.get("secret") or {}
+    if not ctx.quiet:
+        if data.get("unchanged"):
+            click.echo(f"Secret {sec.get('path')} is already up to date (v{sec.get('current_version', 1)}).")
+        elif data.get("created"):
+            click.echo(f"Created secret {sec.get('path')} (v{sec.get('current_version', 1)}).")
+        else:
+            click.echo(f"Updated secret {sec.get('path')} to v{sec.get('current_version', 1)}.")
+
+
+def _do_secret_edit(ctx: CLIContext, *, target: str, dry_run: bool, change_note: str | None) -> None:
+    resolved = ctx.resolve_target(target)
+    client = ctx.get_client()
+    original_yaml = ctx.call(lambda: client.get_secret_yaml(resolved, unredact=True))
+
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    editor_cmd = shlex.split(editor)
+    tmp_dir = tempfile.mkdtemp(prefix="corvus-edit-")
+    os.chmod(tmp_dir, 0o700)
+    tmp_file = Path(tmp_dir) / "secret.yaml"
+    try:
+        fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(original_yaml)
+        proc = subprocess.run([*editor_cmd, str(tmp_file)], check=False)
+        if proc.returncode != 0:
+            raise click.ClickException(f"Editor exited with status {proc.returncode}; aborted without saving.")
+        edited_yaml = tmp_file.read_text(encoding="utf-8")
+    finally:
+        try:
+            tmp_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    if edited_yaml == original_yaml:
+        if not ctx.quiet:
+            click.echo("No changes made.")
+        return
+
+    res = ctx.call(lambda: client.apply_secret_yaml(resolved, edited_yaml, dry_run=dry_run, change_note=change_note))
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(res, output_format=ctx.output_format)
+        return
+    if not ctx.quiet:
+        if dry_run:
+            click.echo(f"Dry run OK for {res.get('path')} (has_changes={res.get('has_changes')}).")
+        elif res.get("has_changes"):
+            click.echo(f"Saved changes to {res.get('path')} (version v{res.get('new_version')}).")
+        else:
+            click.echo(f"No effective changes detected for {res.get('path')}.")
+
+
 @click.group("secret")
 def secret_group() -> None:
     """Create, read, update, duplicate, edit, and manage secrets."""
@@ -179,10 +342,13 @@ def secret_list(
     offset: int,
 ) -> None:
     """List accessible secrets."""
+    resolved_prefix = ctx.resolve_target(prefix) if prefix else None
+    if resolved_prefix == "/":
+        resolved_prefix = None
     client = ctx.get_client()
     data = ctx.call(
         lambda: client.list_secrets(
-            prefix=prefix,
+            prefix=resolved_prefix,
             secret_type=secret_type,
             selector=selector,
             limit=limit,
@@ -226,7 +392,7 @@ def secret_get(
 
 @secret_group.command("create")
 @click.argument("path")
-@click.option("--type", "secret_type", default="kv", show_default=True, help="SecretType name (e.g. kv, text, login).")
+@click.option("--type", "secret_type", default="kv", show_default=True, help="SecretType name (e.g. kv, text, account).")
 @click.option("-f", "--field", "fields", multiple=True, help="Field value in KEY=VALUE form (repeatable).")
 @click.option("--file", "files", multiple=True, help="Read field value from file in KEY=PATH form (repeatable).")
 @click.option("--stdin-field", "stdin_fields", multiple=True, help="Read a field value from stdin.")
@@ -251,105 +417,21 @@ def secret_create(
     change_note: str | None,
     create_parents: bool,
 ) -> None:
-    """Create a new secret at PATH."""
-    payload = _collect_secret_payload(
+    """Create a new secret at PATH (relative to current directory or absolute)."""
+    _do_secret_create(
+        ctx,
+        path=path,
+        secret_type=secret_type,
         fields=fields,
         files=files,
         stdin_fields=stdin_fields,
         prompt_fields=prompt_fields,
         json_file=json_file,
+        labels=labels,
+        expires=expires,
+        change_note=change_note,
+        create_parents=create_parents,
     )
-    if not payload:
-        raise click.ClickException("Provide at least one field via --field, --file, --stdin-field, --prompt-field, or --json-file")
-
-    body: dict[str, Any] = {
-        "path": path,
-        "secret_type": secret_type,
-        "data": payload,
-        "create_parents": create_parents,
-    }
-    if labels:
-        body["labels"] = parse_key_value_pairs(labels, flag_name="--label")
-    if expires:
-        body["expires_at"] = expires
-    if change_note:
-        body["change_note"] = change_note
-
-    client = ctx.get_client()
-    data = ctx.call(lambda: client.create_secret(body))
-    if ctx.output_format in {"json", "yaml", "raw"}:
-        emit_structured(data, output_format=ctx.output_format)
-        return
-    sec = data.get("secret") or {}
-    if not ctx.quiet:
-        click.echo(f"Created secret {sec.get('path')} (v{sec.get('current_version', 1)}, {sec.get('id')}).")
-
-
-def _do_secret_set(
-    ctx: CLIContext,
-    *,
-    target: str,
-    secret_type: str | None,
-    fields: tuple[str, ...],
-    files: tuple[str, ...],
-    stdin_fields: tuple[str, ...],
-    prompt_fields: tuple[str, ...],
-    json_file: str | None,
-    labels: tuple[str, ...],
-    expires: str | None,
-    clear_expiry: bool,
-    change_note: str | None,
-    create: bool,
-    create_parents: bool,
-    preserve_blank: bool,
-    skip_unchanged: bool,
-) -> None:
-    payload = _collect_secret_payload(
-        fields=fields,
-        files=files,
-        stdin_fields=stdin_fields,
-        prompt_fields=prompt_fields,
-        json_file=json_file,
-    )
-    if not payload:
-        raise click.ClickException("Provide at least one field via --field, --file, --stdin-field, --prompt-field, or --json-file")
-
-    body: dict[str, Any] = {
-        "data": payload,
-        "preserve_blank_secrets": preserve_blank,
-    }
-    if secret_type:
-        body["secret_type"] = secret_type
-    if labels:
-        body["labels"] = parse_key_value_pairs(labels, flag_name="--label")
-    if clear_expiry:
-        body["clear_expiry"] = True
-    elif expires is not None:
-        body["expires_at"] = expires
-    if change_note:
-        body["change_note"] = change_note
-
-    client = ctx.get_client()
-    data = ctx.call(
-        lambda: client.put_secret(
-            target,
-            body,
-            create=create,
-            create_parents=create_parents,
-            skip_unchanged=skip_unchanged,
-        )
-    )
-    if ctx.output_format in {"json", "yaml", "raw"}:
-        emit_structured(data, output_format=ctx.output_format)
-        return
-    sec = data.get("secret") or {}
-    if not ctx.quiet:
-        if data.get("unchanged"):
-            click.echo(f"Secret {sec.get('path')} is already up to date (v{sec.get('current_version', 1)}).")
-        elif data.get("created"):
-            click.echo(f"Created secret {sec.get('path')} (v{sec.get('current_version', 1)}).")
-        else:
-            click.echo(f"Updated secret {sec.get('path')} to v{sec.get('current_version', 1)}.")
 
 
 @secret_group.command("set")
@@ -415,45 +497,7 @@ def secret_set(
 @pass_ctx
 def secret_edit(ctx: CLIContext, target: str, dry_run: bool, change_note: str | None) -> None:
     """Edit a secret interactively in $EDITOR using a 0600 temporary YAML file."""
-    client = ctx.get_client()
-    original_yaml = ctx.call(lambda: client.get_secret_yaml(target, unredact=True))
-
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    editor_cmd = shlex.split(editor)
-    tmp_dir = tempfile.mkdtemp(prefix="corvus-edit-")
-    os.chmod(tmp_dir, 0o700)
-    tmp_file = Path(tmp_dir) / "secret.yaml"
-    try:
-        fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(original_yaml)
-        proc = subprocess.run([*editor_cmd, str(tmp_file)], check=False)
-        if proc.returncode != 0:
-            raise click.ClickException(f"Editor exited with status {proc.returncode}; aborted without saving.")
-        edited_yaml = tmp_file.read_text(encoding="utf-8")
-    finally:
-        try:
-            tmp_file.unlink(missing_ok=True)
-        except OSError:
-            pass
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    if edited_yaml == original_yaml:
-        if not ctx.quiet:
-            click.echo("No changes made.")
-        return
-
-    res = ctx.call(lambda: client.apply_secret_yaml(target, edited_yaml, dry_run=dry_run, change_note=change_note))
-    if ctx.output_format in {"json", "yaml", "raw"}:
-        emit_structured(res, output_format=ctx.output_format)
-        return
-    if not ctx.quiet:
-        if dry_run:
-            click.echo(f"Dry run OK for {res.get('path')} (has_changes={res.get('has_changes')}).")
-        elif res.get("has_changes"):
-            click.echo(f"Saved changes to {res.get('path')} (version v{res.get('new_version')}).")
-        else:
-            click.echo(f"No effective changes detected for {res.get('path')}.")
+    _do_secret_edit(ctx, target=target, dry_run=dry_run, change_note=change_note)
 
 
 @secret_group.command("move")
@@ -472,20 +516,25 @@ def secret_move(
     create_parents: bool,
 ) -> None:
     """Rename or move a secret."""
+    resolved_target = ctx.resolve_target(target)
     body: dict[str, Any] = {}
     if new_name is not None:
         body["name"] = new_name
     if move_to_root:
         body["move_to_root"] = True
     elif parent_path is not None:
-        body["parent_path"] = parent_path
-        if create_parents:
-            body["create_parents"] = True
+        resolved_parent = ctx.resolve_target(parent_path)
+        if resolved_parent == "/":
+            body["move_to_root"] = True
+        else:
+            body["parent_path"] = resolved_parent
+            if create_parents:
+                body["create_parents"] = True
     if not body:
         raise click.ClickException("Specify at least one of --to, --name, or --root")
 
     client = ctx.get_client()
-    data = ctx.call(lambda: client.patch_secret(target, body))
+    data = ctx.call(lambda: client.patch_secret(resolved_target, body))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -512,18 +561,23 @@ def secret_duplicate(
     change_note: str | None,
 ) -> None:
     """Duplicate a secret (values, type, labels, and expiry) to a new name or directory."""
+    resolved_target = ctx.resolve_target(target)
     body: dict[str, Any] = {"name": new_name}
     if move_to_root:
         body["move_to_root"] = True
     elif dest_parent_path is not None:
-        body["destination_parent_path"] = dest_parent_path
-        if create_parents:
-            body["create_parents"] = True
+        resolved_dest = ctx.resolve_target(dest_parent_path)
+        if resolved_dest == "/":
+            body["move_to_root"] = True
+        else:
+            body["destination_parent_path"] = resolved_dest
+            if create_parents:
+                body["create_parents"] = True
     if change_note:
         body["change_note"] = change_note
 
     client = ctx.get_client()
-    data = ctx.call(lambda: client.duplicate_secret(target, body))
+    data = ctx.call(lambda: client.duplicate_secret(resolved_target, body))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -538,10 +592,11 @@ def secret_duplicate(
 @pass_ctx
 def secret_delete(ctx: CLIContext, target: str, yes: bool) -> None:
     """Soft-delete a secret into Trash."""
+    resolved = ctx.resolve_target(target)
     if not yes:
-        click.confirm(f"Move secret '{target}' to Trash?", abort=True)
+        click.confirm(f"Move secret '{resolved}' to Trash?", abort=True)
     client = ctx.get_client()
-    data = ctx.call(lambda: client.delete_secret(target))
+    data = ctx.call(lambda: client.delete_secret(resolved))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -566,17 +621,18 @@ def secret_metadata(
     if not set_pairs and not unset_keys and not replace:
         raise click.ClickException("Specify --set, --unset, or --replace")
 
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
     if replace:
         labels = parse_key_value_pairs(set_pairs, flag_name="--set")
     else:
-        meta = ctx.call(lambda: client.get_secret(target))
+        meta = ctx.call(lambda: client.get_secret(resolved))
         labels = dict(meta.get("labels") or {})
         labels.update(parse_key_value_pairs(set_pairs, flag_name="--set"))
         for key in unset_keys:
             labels.pop(key.strip(), None)
 
-    data = ctx.call(lambda: client.update_secret_metadata(target, {"labels": labels}, merge=False))
+    data = ctx.call(lambda: client.update_secret_metadata(resolved, {"labels": labels}, merge=False))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -593,9 +649,10 @@ def secret_expiry(ctx: CLIContext, target: str, expires_at: str | None, clear_ex
     """Set or clear a secret's expiration timestamp."""
     if bool(expires_at) == clear_exp:
         raise click.ClickException("Specify either --set <ISO8601> or --clear")
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
     body = {"expires_at": None if clear_exp else expires_at}
-    data = ctx.call(lambda: client.update_secret_expiry(target, body))
+    data = ctx.call(lambda: client.update_secret_expiry(resolved, body))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -611,8 +668,9 @@ def secret_expiry(ctx: CLIContext, target: str, expires_at: str | None, clear_ex
 @pass_ctx
 def secret_versions(ctx: CLIContext, target: str) -> None:
     """List version history for a secret."""
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
-    data = ctx.call(lambda: client.list_secret_versions(target))
+    data = ctx.call(lambda: client.list_secret_versions(resolved))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -637,8 +695,9 @@ def secret_versions(ctx: CLIContext, target: str) -> None:
 @pass_ctx
 def secret_diff(ctx: CLIContext, target: str, version: int, target_version: int | None, reveal: bool) -> None:
     """Compare two versions of a secret."""
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
-    data = ctx.call(lambda: client.diff_secret_versions(target, version, target_version=target_version, reveal=reveal))
+    data = ctx.call(lambda: client.diff_secret_versions(resolved, version, target_version=target_version, reveal=reveal))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -664,8 +723,9 @@ def secret_diff(ctx: CLIContext, target: str, version: int, target_version: int 
 @pass_ctx
 def secret_restore(ctx: CLIContext, target: str, version: int, change_note: str | None) -> None:
     """Restore an older version of a secret as a new latest version."""
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
-    data = ctx.call(lambda: client.restore_secret_version(target, version, change_note=change_note))
+    data = ctx.call(lambda: client.restore_secret_version(resolved, version, change_note=change_note))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)
         return
@@ -685,8 +745,9 @@ def secret_yaml_group() -> None:
 @pass_ctx
 def secret_yaml_get(ctx: CLIContext, target: str, unredact: bool) -> None:
     """Export a secret as YAML (redacted by default)."""
+    resolved = ctx.resolve_target(target)
     client = ctx.get_client()
-    text = ctx.call(lambda: client.get_secret_yaml(target, unredact=unredact))
+    text = ctx.call(lambda: client.get_secret_yaml(resolved, unredact=unredact))
     click.echo(text, nl=False)
 
 
@@ -698,9 +759,10 @@ def secret_yaml_get(ctx: CLIContext, target: str, unredact: bool) -> None:
 @pass_ctx
 def secret_yaml_apply(ctx: CLIContext, target: str, file_path: str, dry_run: bool, change_note: str | None) -> None:
     """Apply a single-secret YAML document to TARGET."""
+    resolved = ctx.resolve_target(target)
     yaml_text = read_text_source(file_path)
     client = ctx.get_client()
-    res = ctx.call(lambda: client.apply_secret_yaml(target, yaml_text, dry_run=dry_run, change_note=change_note))
+    res = ctx.call(lambda: client.apply_secret_yaml(resolved, yaml_text, dry_run=dry_run, change_note=change_note))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(res, output_format=ctx.output_format)
         return
@@ -709,26 +771,7 @@ def secret_yaml_apply(ctx: CLIContext, target: str, file_path: str, dry_run: boo
         click.echo(f"{mode} for {res.get('path')} (has_changes={res.get('has_changes')}, version=v{res.get('new_version')}).")
 
 
-# --- Top-level ergonomic shortcuts ---
-
-
-@click.command("ls")
-@click.argument("prefix", required=False, default=None)
-@click.option("--type", "secret_type", default=None, help="Filter by secret type name.")
-@click.option("--selector", default=None, help="Filter by label selector (e.g. env=prod).")
-@click.option("--limit", type=int, default=100, show_default=True, help="Maximum secrets to return.")
-@pass_ctx
-def ls_shortcut(
-    ctx: CLIContext,
-    prefix: str | None,
-    secret_type: str | None,
-    selector: str | None,
-    limit: int,
-) -> None:
-    """Shortcut for 'corvus secret list'."""
-    client = ctx.get_client()
-    data = ctx.call(lambda: client.list_secrets(prefix=prefix, secret_type=secret_type, selector=selector, limit=limit))
-    _emit_secret_list(ctx, data)
+# --- Top-level ergonomic POSIX / secret shortcuts ---
 
 
 @click.command("get")
@@ -750,7 +793,7 @@ def get_shortcut(
     copy_clip: bool,
     clear_after: int,
 ) -> None:
-    """Shortcut for 'corvus secret get'."""
+    """Read a secret (masked by default; pass --reveal, --field, or --copy)."""
     _do_secret_get(
         ctx,
         target=target,
@@ -798,7 +841,7 @@ def set_shortcut(
     preserve_blank: bool,
     skip_unchanged: bool,
 ) -> None:
-    """Shortcut for 'corvus secret set'."""
+    """Update (or upsert with --create) a secret."""
     _do_secret_set(
         ctx,
         target=target,
@@ -817,3 +860,178 @@ def set_shortcut(
         preserve_blank=preserve_blank,
         skip_unchanged=skip_unchanged,
     )
+
+
+@click.command("create")
+@click.argument("path")
+@click.option("--type", "secret_type", default="kv", show_default=True, help="SecretType name (e.g. kv, text, account).")
+@click.option("-f", "--field", "fields", multiple=True, help="Field value in KEY=VALUE form (repeatable).")
+@click.option("--file", "files", multiple=True, help="Read field value from file in KEY=PATH form (repeatable).")
+@click.option("--stdin-field", "stdin_fields", multiple=True, help="Read a field value from stdin.")
+@click.option("--prompt-field", "prompt_fields", multiple=True, help="Prompt securely for a field value (hidden input).")
+@click.option("--json-file", default=None, help="Load data object from a JSON or YAML file (or '-').")
+@click.option("--label", "labels", multiple=True, help="Metadata label in KEY=VALUE form (repeatable).")
+@click.option("--expires", default=None, help="Expiry timestamp (ISO-8601, e.g. 2027-01-01T00:00:00Z).")
+@click.option("--note", "change_note", default=None, help="Change note recorded on version 1.")
+@click.option("--create-parents/--no-create-parents", default=True, show_default=True, help="Create missing parent directories.")
+@pass_ctx
+def create_shortcut(
+    ctx: CLIContext,
+    path: str,
+    secret_type: str,
+    fields: tuple[str, ...],
+    files: tuple[str, ...],
+    stdin_fields: tuple[str, ...],
+    prompt_fields: tuple[str, ...],
+    json_file: str | None,
+    labels: tuple[str, ...],
+    expires: str | None,
+    change_note: str | None,
+    create_parents: bool,
+) -> None:
+    """Create a new secret (relative to current directory or absolute)."""
+    _do_secret_create(
+        ctx,
+        path=path,
+        secret_type=secret_type,
+        fields=fields,
+        files=files,
+        stdin_fields=stdin_fields,
+        prompt_fields=prompt_fields,
+        json_file=json_file,
+        labels=labels,
+        expires=expires,
+        change_note=change_note,
+        create_parents=create_parents,
+    )
+
+
+@click.command("edit")
+@click.argument("target")
+@click.option("--dry-run", is_flag=True, help="Validate changes without saving to the server.")
+@click.option("--note", "change_note", default=None, help="Change note recorded on save.")
+@pass_ctx
+def edit_shortcut(ctx: CLIContext, target: str, dry_run: bool, change_note: str | None) -> None:
+    """Edit a secret interactively in $EDITOR using a 0600 temp file."""
+    _do_secret_edit(ctx, target=target, dry_run=dry_run, change_note=change_note)
+
+
+@click.command("cp")
+@click.argument("source")
+@click.argument("destination")
+@click.option("--create-parents", is_flag=True, help="Create missing destination parent directories.")
+@click.option("--note", "change_note", default=None, help="Change note for the duplicated secret.")
+@pass_ctx
+def cp_shortcut(ctx: CLIContext, source: str, destination: str, create_parents: bool, change_note: str | None) -> None:
+    """Duplicate a secret to a new name or directory."""
+    resolved_src = ctx.resolve_target(source)
+    raw_dest = destination.strip()
+    resolved_dest = ctx.resolve_target(raw_dest)
+    client = ctx.get_client()
+
+    if raw_dest.endswith("/") or resolved_dest == "/" or raw_dest in {".", ".."}:
+        if is_uuid(resolved_src):
+            src_meta = ctx.call(lambda: client.get_secret(resolved_src))
+            leaf = str(src_meta.get("name") or str(src_meta.get("path") or "").rsplit("/", 1)[-1])
+        else:
+            _, leaf = split_parent_and_name(resolved_src)
+        dest_parent = resolved_dest
+        new_name = leaf
+    else:
+        dest_parent, new_name = split_parent_and_name(resolved_dest)
+
+    body: dict[str, Any] = {"name": new_name}
+    if dest_parent == "/":
+        body["move_to_root"] = True
+    else:
+        body["destination_parent_path"] = dest_parent
+        if create_parents:
+            body["create_parents"] = True
+    if change_note:
+        body["change_note"] = change_note
+
+    data = ctx.call(lambda: client.duplicate_secret(resolved_src, body))
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(data, output_format=ctx.output_format)
+        return
+    sec = data.get("secret") or {}
+    if not ctx.quiet:
+        click.echo(f"Copied to {sec.get('path')} ({sec.get('id')}).")
+
+
+@click.command("mv")
+@click.argument("source")
+@click.argument("destination")
+@click.option("--create-parents", is_flag=True, help="Create missing destination parent directories.")
+@pass_ctx
+def mv_shortcut(ctx: CLIContext, source: str, destination: str, create_parents: bool) -> None:
+    """Move or rename a secret or directory."""
+    resolved_src = ctx.resolve_target(source)
+    raw_dest = destination.strip()
+    resolved_dest = ctx.resolve_target(raw_dest)
+    client = ctx.get_client()
+
+    body: dict[str, Any] = {}
+    if raw_dest.endswith("/") or resolved_dest == "/" or raw_dest in {".", ".."}:
+        if resolved_dest == "/":
+            body["move_to_root"] = True
+        else:
+            body["parent_path"] = resolved_dest
+            if create_parents:
+                body["create_parents"] = True
+    else:
+        dest_parent, new_name = split_parent_and_name(resolved_dest)
+        body["name"] = new_name
+        if dest_parent == "/":
+            body["move_to_root"] = True
+        else:
+            body["parent_path"] = dest_parent
+            if create_parents:
+                body["create_parents"] = True
+
+    try:
+        data = client.patch_secret(resolved_src, body)
+        moved_path = (data.get("secret") or {}).get("path")
+    except CorvusCLIError as exc:
+        if exc.status_code == 404:
+            data = ctx.call(lambda: client.update_directory(resolved_src, body))
+            moved_path = (data.get("directory") or {}).get("path")
+        else:
+            raise click.ClickException(str(exc)) from exc
+
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(data, output_format=ctx.output_format)
+        return
+    if not ctx.quiet:
+        click.echo(f"Moved to {moved_path}.")
+
+
+@click.command("rm")
+@click.argument("target")
+@click.option("-r", "--recursive", is_flag=True, help="Soft-delete a directory and its descendants.")
+@click.option("-y", "--yes", is_flag=True, help="Skip confirmation prompt.")
+@pass_ctx
+def rm_shortcut(ctx: CLIContext, target: str, recursive: bool, yes: bool) -> None:
+    """Soft-delete a secret (or directory with -r) into Trash."""
+    resolved = ctx.resolve_target(target)
+    if not yes:
+        kind = "directory" if recursive else "item"
+        click.confirm(f"Move {kind} '{resolved}' to Trash?", abort=True)
+
+    client = ctx.get_client()
+    if recursive:
+        data = ctx.call(lambda: client.delete_directory(resolved, recursive=True))
+    else:
+        try:
+            data = client.delete_secret(resolved)
+        except CorvusCLIError as exc:
+            if exc.status_code == 404:
+                data = ctx.call(lambda: client.delete_directory(resolved, recursive=False))
+            else:
+                raise click.ClickException(str(exc)) from exc
+
+    if ctx.output_format in {"json", "yaml", "raw"}:
+        emit_structured(data, output_format=ctx.output_format)
+        return
+    if not ctx.quiet:
+        click.echo(f"Moved {data.get('path')} to Trash.")

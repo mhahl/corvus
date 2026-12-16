@@ -72,7 +72,7 @@ def test_device_flow_approve_replay_and_deny(pg_app):
         },
     )
     assert r_approve.status_code == 200
-    assert "Device authorized" in r_approve.get_data(as_text=True)
+    assert "CLI login approved" in r_approve.get_data(as_text=True)
 
     # 4. Poll returns real PAT once
     r_tok = client.post("/api/v1/auth/device/token", json={"device_code": device_code})
@@ -159,44 +159,55 @@ def test_corvus_cli_end_to_end_against_live_server(pg_app, tmp_path):
         assert r_who.exit_code == 0, r_who.output
         assert json.loads(r_who.output)["subject_id"] == "admin@corvus.local"
 
-        # create dir + create secret + masked get + field reveal + duplicate
-        assert runner.invoke(cli, ["dir", "create", "/cli-e2e"], env=env).exit_code == 0
+        # mkdir + cd + pwd + ls + relative create/get/cp + cd .. / cd -
+        assert runner.invoke(cli, ["mkdir", "cli-e2e"], env=env).exit_code == 0
+        r_cd = runner.invoke(cli, ["cd", "cli-e2e"], env=env)
+        assert r_cd.exit_code == 0, r_cd.output
+        assert runner.invoke(cli, ["pwd"], env=env).output.strip() == "/cli-e2e"
+
         r_create = runner.invoke(
             cli,
-            ["secret", "create", "/cli-e2e/app", "--type", "kv", "-f", "api_key=super-secret-42", "--label", "env=staging"],
+            ["create", "app", "--type", "kv", "-f", "api_key=super-secret-42", "--label", "env=staging"],
             env=env,
         )
         assert r_create.exit_code == 0, r_create.output
 
-        r_masked = runner.invoke(cli, ["get", "/cli-e2e/app"], env=env)
+        r_ls = runner.invoke(cli, ["ls"], env=env)
+        assert r_ls.exit_code == 0, r_ls.output
+        assert "app" in r_ls.output
+
+        r_masked = runner.invoke(cli, ["get", "app"], env=env)
         assert r_masked.exit_code == 0, r_masked.output
         assert "super-secret-42" not in r_masked.output
 
-        r_field = runner.invoke(cli, ["get", "/cli-e2e/app", "--field", "api_key", "--raw"], env=env)
+        r_field = runner.invoke(cli, ["get", "app", "--field", "api_key", "--raw"], env=env)
         assert r_field.exit_code == 0, r_field.output
         assert r_field.output == "super-secret-42"
 
-        r_dup = runner.invoke(cli, ["secret", "duplicate", "/cli-e2e/app", "--name", "app-copy"], env=env)
+        r_dup = runner.invoke(cli, ["cp", "app", "app-copy"], env=env)
         assert r_dup.exit_code == 0, r_dup.output
-        r_dup_val = runner.invoke(cli, ["get", "/cli-e2e/app-copy", "--field", "api_key", "--raw"], env=env)
+        r_dup_val = runner.invoke(cli, ["get", "app-copy", "--field", "api_key", "--raw"], env=env)
         assert r_dup_val.exit_code == 0, r_dup_val.output
         assert r_dup_val.output == "super-secret-42"
 
-        # platform settings API parity
+        assert runner.invoke(cli, ["cd", ".."], env=env).output.strip() == "/"
+        assert runner.invoke(cli, ["cd", "-"], env=env).output.strip() == "/cli-e2e"
+
+        # platform settings API parity under 'corvus adm'
         r_set = runner.invoke(
             cli,
-            ["settings", "set", "--app-name", "CLI Vault", "--env-banner-text", "STAGING"],
+            ["adm", "settings", "set", "--app-name", "CLI Vault", "--env-banner-text", "STAGING"],
             env=env,
         )
         assert r_set.exit_code == 0, r_set.output
 
-        r_get_s = runner.invoke(cli, ["-o", "json", "settings", "get"], env=env)
+        r_get_s = runner.invoke(cli, ["-o", "json", "adm", "settings", "get"], env=env)
         assert r_get_s.exit_code == 0, r_get_s.output
         settings_payload = json.loads(r_get_s.output)["settings"]
         assert settings_payload["app_name"] == "CLI Vault"
         assert settings_payload["env_banner_text"] == "STAGING"
 
-        assert runner.invoke(cli, ["settings", "reset", "-y"], env=env).exit_code == 0
+        assert runner.invoke(cli, ["adm", "settings", "reset", "-y"], env=env).exit_code == 0
 
         # logout revokes the PAT on the server and clears local credentials
         r_out = runner.invoke(cli, ["logout"], env=env)

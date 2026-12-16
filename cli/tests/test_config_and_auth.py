@@ -13,7 +13,7 @@ import unittest
 
 from click.testing import CliRunner
 
-from corvus_cli.config import ConfigError, ConfigStore, ProfileConfig, validate_server_url
+from corvus_cli.config import ConfigError, ConfigStore, ProfileConfig, normalize_vault_path, validate_server_url
 from corvus_cli.main import cli
 
 
@@ -115,6 +115,29 @@ class TestConfigAndAuth(unittest.TestCase):
             validate_server_url("http://127.0.0.1:8088/", allow_insecure_http=True),
             "http://127.0.0.1:8088",
         )
+
+    def test_normalize_vault_path_and_cwd_state(self) -> None:
+        self.assertEqual(normalize_vault_path(None, cwd="/prod"), "/prod")
+        self.assertEqual(normalize_vault_path(".", cwd="/prod/db"), "/prod/db")
+        self.assertEqual(normalize_vault_path("..", cwd="/prod/db"), "/prod")
+        self.assertEqual(normalize_vault_path("..", cwd="/"), "/")
+        self.assertEqual(normalize_vault_path("../staging/api", cwd="/prod/db"), "/prod/staging/api")
+        self.assertEqual(normalize_vault_path("/abs/path/", cwd="/prod"), "/abs/path")
+
+        with tempfile.TemporaryDirectory() as td:
+            store = ConfigStore(Path(td) / "corvus")
+            store.save_profile(ProfileConfig(name="default", url="https://vault.example.com", token="tok"))
+            store.update_cwd("default", "/prod")
+            store.update_cwd("default", "/prod/payments")
+            prof = store.load_profile("default")
+            self.assertEqual(prof.cwd, "/prod/payments")
+            self.assertEqual(prof.prev_cwd, "/prod")
+
+            # Logout clears credentials and resets cwd/prev_cwd back to '/'
+            store.clear_profile_credentials("default")
+            prof_cleared = store.load_profile("default")
+            self.assertEqual(prof_cleared.cwd, "/")
+            self.assertEqual(prof_cleared.prev_cwd, "/")
 
     def test_credentials_permissions_and_symlink_protection(self) -> None:
         with tempfile.TemporaryDirectory() as td:

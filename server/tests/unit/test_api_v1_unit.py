@@ -178,7 +178,12 @@ def test_openapi_route_and_method_parity():
     spec_paths = build_openapi_spec()["paths"]
 
     def _normalize_rule(rule: str) -> str:
-        return re.sub(r"<(?:[a-z_]+:)?([a-zA-Z0-9_]+)>", lambda m: "{id}" if m.group(1) in {"node_id", "role_id", "binding_id", "ma_id", "pat_id", "type_id"} else f"{{{m.group(1)}}}", rule)
+        id_params = {"node_id", "role_id", "binding_id", "ma_id", "pat_id", "type_id"}
+        return re.sub(
+            r"<(?:[a-z_]+:)?([a-zA-Z0-9_]+)>",
+            lambda m: "{id}" if m.group(1) in id_params else f"{{{m.group(1)}}}",
+            rule,
+        )
 
     flask_routes: dict[str, set[str]] = {}
     for rule in app.url_map.iter_rules():

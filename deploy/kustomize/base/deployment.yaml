@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: corvus
-          image: ghcr.io/sigaint-au/corvus:latest
+          image: ghcr.io/mhahl/corvus:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

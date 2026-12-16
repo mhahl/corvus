@@ -126,7 +126,8 @@ def assert_no_binding_escalation(
         sample = ", ".join(missing[:6])
         suffix = f" (+{len(missing) - 6} more)" if len(missing) > 6 else ""
         raise PermissionDeniedError(
-            f"Privilege escalation blocked: cannot bind role '{role.name}' granting permissions you do not hold ({sample}{suffix}) without 'roleBindings:bind'"
+            f"Privilege escalation blocked: cannot bind role '{role.name}' granting permissions "
+            f"you do not hold ({sample}{suffix}) without 'roleBindings:bind'"
         )
 
 

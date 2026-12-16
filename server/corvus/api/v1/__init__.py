@@ -377,7 +377,10 @@ def authenticate_api_v1_request():
             return (
                 jsonify(
                     {
-                        "error": "Machine accounts cannot perform this mutation; use a Personal Access Token (corvus_pat_...) or a permitted vault write endpoint",
+                        "error": (
+                            "Machine accounts cannot perform this mutation; use a Personal Access Token "
+                            "(corvus_pat_...) or a permitted vault write endpoint"
+                        ),
                         "status": 403,
                     }
                 ),

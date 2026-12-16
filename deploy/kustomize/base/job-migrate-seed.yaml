@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrate-seed
-          image: ghcr.io/sigaint-au/corvus:latest
+          image: ghcr.io/mhahl/corvus:latest
           command:
             - sh
             - -c

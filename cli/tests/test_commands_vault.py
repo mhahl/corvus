@@ -43,7 +43,25 @@ class _VaultMockHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/v1/tree":
             self._send_json(
                 200,
-                {"items": [{"name": "prod", "node_type": "directory", "children": [{"name": "db", "node_type": "secret"}]}]},
+                {
+                    "items": [
+                        {
+                            "id": DIR_UUID,
+                            "name": "prod",
+                            "path": "/prod",
+                            "node_type": "directory",
+                            "children": [
+                                {
+                                    "id": SECRET_UUID,
+                                    "name": "db",
+                                    "path": "/prod/db",
+                                    "node_type": "secret",
+                                    "current_version": 2,
+                                }
+                            ],
+                        }
+                    ]
+                },
             )
             return
         if parsed.path == "/api/v1/search":
@@ -135,7 +153,29 @@ class _VaultMockHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"directories": [{"id": DIR_UUID, "path": "/prod", "created_at": "2026-01-01"}]})
             return
         if parsed.path == "/api/v1/directories/by-path":
-            self._send_json(200, {"id": DIR_UUID, "path": "/prod", "children": []})
+            if "path=/missing" in parsed.query:
+                self._send_json(404, {"error": "Directory not found"})
+                return
+            self._send_json(
+                200,
+                {
+                    "id": DIR_UUID,
+                    "path": "/prod",
+                    "children": [
+                        {"id": DIR_UUID, "name": "sub", "path": "/prod/sub", "node_type": "directory"},
+                        {
+                            "id": SECRET_UUID,
+                            "name": "db",
+                            "path": "/prod/db",
+                            "node_type": "secret",
+                            "secret_type": "kv",
+                            "current_version": 2,
+                            "expiry_status": "none",
+                            "labels": {"env": "prod"},
+                        },
+                    ],
+                },
+            )
             return
         if parsed.path == "/api/v1/trash":
             self._send_json(200, {"items": [{"id": SECRET_UUID, "node_type": "secret", "path": "/prod/old", "deleted_by": "alice"}]})
@@ -248,6 +288,55 @@ class TestVaultCommands(unittest.TestCase):
         r_reveal = self._invoke("-o", "json", "get", "/prod/db", "--reveal")
         self.assertEqual(r_reveal.exit_code, 0, msg=r_reveal.output)
         self.assertEqual(json.loads(r_reveal.output)["data"]["password"], "top-secret")
+
+    def test_navigation_cd_pwd_ls_and_relative_secret_commands(self) -> None:
+        self.assertEqual(self._invoke("pwd").output.strip(), "/")
+        r_root_ls = self._invoke("ls")
+        self.assertEqual(r_root_ls.exit_code, 0, msg=r_root_ls.output)
+        self.assertIn("prod/", r_root_ls.output)
+
+        # cd to missing dir fails when verified
+        r_bad = self._invoke("cd", "/missing")
+        self.assertNotEqual(r_bad.exit_code, 0)
+
+        # cd into prod, inspect pwd, ls, relative get, cp, mv, rm, mkdir
+        r_cd = self._invoke("cd", "prod")
+        self.assertEqual(r_cd.exit_code, 0, msg=r_cd.output)
+        self.assertEqual(self._invoke("pwd").output.strip(), "/prod")
+
+        r_ls = self._invoke("ls")
+        self.assertEqual(r_ls.exit_code, 0, msg=r_ls.output)
+        self.assertIn("sub/", r_ls.output)
+        self.assertIn("db", r_ls.output)
+
+        r_ls_long = self._invoke("ls", "-l")
+        self.assertEqual(r_ls_long.exit_code, 0, msg=r_ls_long.output)
+        self.assertIn("env=prod", r_ls_long.output)
+
+        r_ls_rec = self._invoke("ls", "-R")
+        self.assertEqual(r_ls_rec.exit_code, 0, msg=r_ls_rec.output)
+        self.assertIn("/prod/db", r_ls_rec.output)
+
+        # Relative get, create, cp, mv, rm, mkdir while inside /prod
+        r_rel_get = self._invoke("get", "db", "--field", "password", "--raw")
+        self.assertEqual(r_rel_get.exit_code, 0, msg=r_rel_get.output)
+        self.assertEqual(r_rel_get.output, "top-secret")
+
+        for cmd in [
+            ("create", "new", "-f", "password=abc"),
+            ("cp", "db", "db-copy"),
+            ("mv", "db", "../staging/db"),
+            ("rm", "db", "-y"),
+            ("mkdir", "sub"),
+            ("tree",),
+        ]:
+            res = self._invoke(*cmd)
+            self.assertEqual(res.exit_code, 0, msg=f"Relative command {cmd} failed: {res.output}")
+
+        # cd .. returns to / and cd - switches back to /prod
+        self.assertEqual(self._invoke("cd", "..").output.strip(), "/")
+        self.assertEqual(self._invoke("pwd").output.strip(), "/")
+        self.assertEqual(self._invoke("cd", "-").output.strip(), "/prod")
 
     def test_vault_browsing_secrets_dirs_and_trash(self) -> None:
         for cmd in [

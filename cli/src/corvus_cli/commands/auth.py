@@ -283,6 +283,7 @@ def config_show(ctx: CLIContext, profile_name: str | None) -> None:
     data = {
         "profile": prof.name,
         "url": prof.url,
+        "cwd": prof.cwd,
         "authenticated": bool(prof.token),
         "ca_file": prof.ca_file,
         "verify_tls": prof.verify_tls,

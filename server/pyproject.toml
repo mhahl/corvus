@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "corvus"
 version = "0.1.0"
 description = "Security-first secrets management platform with PostgreSQL RLS, envelope encryption, Kubernetes-style RBAC, and ESO webhook support."
+license = {text = "MIT"}
 requires-python = ">=3.12"
 dependencies = [
     "Flask>=3.1.0,<4.0",
@@ -25,7 +26,13 @@ dependencies = [
 dev = [
     "pytest>=8.3.0",
     "pytest-cov>=6.0.0",
+    "ruff>=0.4.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/mhahl/corvus"
+Repository = "https://github.com/mhahl/corvus"
+Issues = "https://github.com/mhahl/corvus/issues"
 
 [tool.setuptools.packages.find]
 include = ["corvus*"]
@@ -37,3 +44,10 @@ corvus = ["templates/*.html", "templates/**/*.html", "static/css/*", "static/js/
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]

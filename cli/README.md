@@ -61,51 +61,57 @@ corvus logout
 ## Common Commands
 
 ```bash
-# Browse and search
+# Navigate vault directories (stateful per profile; override with CORVUS_PWD)
+corvus pwd
+corvus mkdir prod/payments
+corvus cd prod/payments
+corvus ls              # Lists directories and secrets
+corvus ls -l           # Extended view with labels and UUIDs
+corvus ls -R           # Recursive secret listing
+corvus cd ..           # Parent directory
+corvus cd -            # Previous directory
 corvus tree
-corvus ls /prod
 corvus search postgres
 corvus expiring --window 30
 
-# Read secrets (masked by default; never decrypts unless requested)
-corvus get /prod/db-creds
-corvus get /prod/db-creds --reveal
-corvus get /prod/db-creds --field password --raw
-corvus get /prod/db-creds --field password --copy --clear-after 45
+# Manage secrets using relative or absolute paths
+corvus create app-api --type kv -f api_key=abc -f endpoint=https://api.internal
+corvus get app-api                         # Metadata only (never decrypts)
+corvus get app-api --reveal                # Decrypt all fields
+corvus get app-api --field api_key --raw   # Raw single field
+corvus get app-api --field api_key --copy  # Copy to clipboard (auto-clears in 45s)
+corvus set app-api -f api_key=rotated --note "Q1 rotation"
+corvus edit app-api                        # Secure 0600 $EDITOR YAML edit
+corvus cp app-api ../staging/app-api       # Duplicate secret
+corvus mv app-api app-api-v2               # Move or rename secret/directory
+corvus rm app-api-v2                       # Soft-delete to Trash
 
-# Create, update, edit, and duplicate secrets
-corvus secret create /prod/app-api --type kv -f api_key=abc -f endpoint=https://api.internal
-corvus set /prod/app-api -f api_key=rotated-value --note "Q1 rotation"
-corvus secret edit /prod/app-api
-corvus secret duplicate /prod/app-api --name app-api-staging --to /staging
-
-# Versions, labels, expiry, and single-secret YAML
-corvus secret versions /prod/app-api
-corvus secret diff /prod/app-api 1 --against 2
-corvus secret restore /prod/app-api 1
-corvus secret metadata /prod/app-api --set env=prod --set owner=platform
-corvus secret expiry /prod/app-api --set 2027-01-01T00:00:00Z
-
-# Directories and Trash
-corvus dir create /prod/payments
-corvus dir move /prod/payments --name billing
+# Versions, labels, expiry, single-secret YAML, and Trash
+corvus secret versions app-api
+corvus secret diff app-api 1 --against 2
+corvus secret restore app-api 1
+corvus secret metadata app-api --set env=prod --set owner=platform
+corvus secret expiry app-api --set 2027-01-01T00:00:00Z
 corvus trash list
 corvus trash restore <node-uuid>
 
-# RBAC, Machine Accounts, Tokens, Secret Types, Audit, YAML, and Settings
-corvus group list
-corvus role list
-corvus binding list
-corvus ma list
-corvus ma create --name eso-prod --expires-days 90
+# Account & Personal Access Tokens
+corvus whoami
 corvus token list
-corvus secret-type list
-corvus audit list --action reveal_secret
-corvus audit export --format csv --out audit.csv
-corvus yaml export --out corvus-config.yaml
-corvus yaml apply -f corvus-config.yaml --dry-run
-corvus settings get
-corvus settings set --app-name "Secret Server" --env-banner-text "PRE-PROD"
+
+# Administration (RBAC, Machine Accounts, Secret Types, Audit, YAML, Settings)
+corvus adm group list
+corvus adm role list
+corvus adm binding list
+corvus adm ma list
+corvus adm ma create --name eso-prod --expires-days 90
+corvus adm secret-type list
+corvus adm audit list --action reveal_secret
+corvus adm audit export --format csv --out audit.csv
+corvus adm yaml export --out corvus-config.yaml
+corvus adm yaml apply -f corvus-config.yaml --dry-run
+corvus adm settings get
+corvus adm settings set --app-name "Secret Server" --env-banner-text "PRE-PROD"
 ```
 
 ## Output Formats and Profiles
@@ -128,6 +134,13 @@ Global flags work before any subcommand:
 ## Building RPMs Locally
 
 ```bash
-cd cli
-./scripts/build-rpm.sh 0.1.0
+# Native host rpmbuild
+make -C cli rpm
+
+# Clean container builds (with dnf install + smoke tests)
+make -C cli rpm-fedora
+make -C cli rpm-el10
+
+# Install the built RPM locally
+make -C cli install-rpm
 ```

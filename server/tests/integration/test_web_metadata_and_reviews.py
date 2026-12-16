@@ -3,24 +3,17 @@ from __future__ import annotations
 import re
 
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy import select
 
 from corvus.auth.machine_token import generate_machine_token
-from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
-from corvus.db.models import AuditLog, MachineAccount, Node, Role, RoleBinding, SecretType, SecretVersion
+from corvus.db.models import AuditLog, MachineAccount, Node, Role, RoleBinding, SecretType
 from corvus.db.rls import RLSContext, rls_session
-from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
+from corvus.rbac.service import create_or_update_role_binding
 from corvus.secrets.service import (
     PermissionDeniedError,
-    build_accessible_tree,
     create_directory,
     create_secret,
     decrypt_secret_version,
-    record_node_access,
-    rename_or_move_node,
-    restore_node,
-    soft_delete_node,
     update_secret_value,
 )
 
@@ -50,7 +43,7 @@ def test_review_fixes_and_new_features(pg_app):
     """Verify boolean unchecking, version notes & diff, global RLS search, audit pagination,
     Fairway YAML inline HTMX feedback, RBAC/SecretType GUI edits, and Empty Trash."""
     import json
-    from corvus.db.models import Node, Role, RoleBinding, SecretType
+    from corvus.db.models import Node, SecretType
 
     sf = pg_app.extensions["corvus_session_factory"]
     crypto = pg_app.extensions["corvus_crypto"]

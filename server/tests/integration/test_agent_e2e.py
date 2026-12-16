@@ -7,7 +7,6 @@ import sys
 import tempfile
 import threading
 
-import pytest
 from sqlalchemy import select
 from werkzeug.serving import make_server
 

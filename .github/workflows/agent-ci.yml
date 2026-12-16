@@ -76,7 +76,9 @@ jobs:
             image: almalinux:9
           - label: el10
             image: almalinux:10
-          - label: fedora
+          - label: fc44
+            image: fedora:44
+          - label: fedora-latest
             image: fedora:latest
     container:
       image: ${{ matrix.image }}
@@ -101,7 +103,7 @@ jobs:
 
       - name: Install built RPM and smoke-test
         run: |
-          dnf install -y dist/rpm-${{ matrix.label }}/corvus-agent-*.noarch.rpm
+          dnf install -y --setopt=tsflags= dist/rpm-${{ matrix.label }}/corvus-agent-*.noarch.rpm
           stat -c '%a' /etc/corvus/config.toml | grep -qx '600'
           test -f /usr/lib/systemd/system/corvus-agent.service
           test -f /usr/lib/systemd/system/corvus-agent.timer
@@ -164,12 +166,12 @@ jobs:
         with:
           path: release-artifacts
 
-      - name: Generate SHA256SUMS
+      - name: Generate SHA256SUMS-agent
         working-directory: .
         run: |
           mkdir -p dist-all
           find release-artifacts -type f -exec mv -v {} dist-all/ \;
-          (cd dist-all && sha256sum * > SHA256SUMS)
+          (cd dist-all && sha256sum * > SHA256SUMS-agent)
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

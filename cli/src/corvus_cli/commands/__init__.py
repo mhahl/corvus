@@ -11,8 +11,8 @@ from typing import Any, Callable, TypeVar
 import click
 import yaml
 
-from corvus_cli.client import CorvusAPIClient, CorvusCLIError
-from corvus_cli.config import ConfigError, ConfigStore, ProfileConfig
+from corvus_cli.client import CorvusAPIClient, CorvusCLIError, is_uuid
+from corvus_cli.config import ConfigError, ConfigStore, ProfileConfig, normalize_vault_path
 
 T = TypeVar("T")
 
@@ -60,6 +60,27 @@ class CLIContext:
             return fn()
         except (CorvusCLIError, ConfigError) as exc:
             raise click.ClickException(str(exc)) from exc
+
+    def get_cwd(self) -> str:
+        return self.resolve_profile().cwd
+
+    def resolve_target(self, raw: str | None, *, default_to_cwd: bool = False) -> str:
+        cleaned = (raw or "").strip()
+        if not cleaned:
+            if default_to_cwd:
+                return self.get_cwd()
+            raise click.ClickException("A secret or directory path is required")
+        if is_uuid(cleaned):
+            return cleaned
+        return normalize_vault_path(cleaned, cwd=self.get_cwd())
+
+
+def split_parent_and_name(vault_path: str) -> tuple[str, str]:
+    clean = normalize_vault_path(vault_path)
+    if clean == "/":
+        raise click.ClickException("Path cannot be '/'")
+    parent, leaf = clean.rsplit("/", 1)
+    return (parent or "/"), leaf
 
 
 pass_ctx = click.make_pass_decorator(CLIContext, ensure=True)

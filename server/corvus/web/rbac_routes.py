@@ -317,7 +317,13 @@ def update_role_route(role_id: uuid.UUID):
             flash(f"Role '{role.name}' updated.", "success")
             return _htmx_redirect(url_for("web.rbac_view") + "#roles")
     except CorvusError as exc:
-        _audit("update", "roles", resource_id=str(role_id), status="deny" if exc.status_code == 403 else "error", details={"error": exc.message})
+        _audit(
+            "update",
+            "roles",
+            resource_id=str(role_id),
+            status="deny" if exc.status_code == 403 else "error",
+            details={"error": exc.message},
+        )
         return _htmx_or_flash_error(exc.message, url_for("web.rbac_view") + "#roles", status_code=exc.status_code)
 
 
@@ -395,7 +401,13 @@ def update_binding_route(binding_id: uuid.UUID):
     except (CorvusError, ValueError) as exc:
         msg = exc.message if isinstance(exc, CorvusError) else str(exc)
         status_code = exc.status_code if isinstance(exc, CorvusError) else 400
-        _audit("update", "roleBindings", resource_id=str(binding_id), status="deny" if status_code == 403 else "error", details={"error": msg})
+        _audit(
+            "update",
+            "roleBindings",
+            resource_id=str(binding_id),
+            status="deny" if status_code == 403 else "error",
+            details={"error": msg},
+        )
         return _htmx_or_flash_error(msg, url_for("web.rbac_view"), status_code=status_code)
 
 

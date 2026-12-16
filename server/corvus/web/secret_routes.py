@@ -572,7 +572,13 @@ def preload_secret_edit_form(node_id: uuid.UUID):
                 fields_grid_mode=True,
             )
     except CorvusError as exc:
-        _audit("reveal_secret", "secrets", resource_id=str(node_id), status="deny", details={"purpose": "edit_preload", "reason": exc.message})
+        _audit(
+            "reveal_secret",
+            "secrets",
+            resource_id=str(node_id),
+            status="deny",
+            details={"purpose": "edit_preload", "reason": exc.message},
+        )
         return _htmx_form_error(exc.message, status_code=exc.status_code)
 
 

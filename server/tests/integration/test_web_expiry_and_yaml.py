@@ -2,26 +2,16 @@ from __future__ import annotations
 
 import re
 
-import pytest
 from sqlalchemy import select, text
-from sqlalchemy.exc import ProgrammingError
 
 from corvus.auth.machine_token import generate_machine_token
-from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
-from corvus.db.models import AuditLog, MachineAccount, Node, Role, RoleBinding, SecretType, SecretVersion
+from corvus.db.models import AuditLog, MachineAccount, SecretType
 from corvus.db.rls import RLSContext, rls_session
-from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
+from corvus.rbac.service import create_or_update_role_binding
 from corvus.secrets.service import (
-    PermissionDeniedError,
-    build_accessible_tree,
     create_directory,
     create_secret,
     decrypt_secret_version,
-    record_node_access,
-    rename_or_move_node,
-    restore_node,
-    soft_delete_node,
-    update_secret_value,
 )
 
 ADMIN_CTX = RLSContext(subject_type="user", subject_id="admin@corvus.local", groups=("admins",))
@@ -398,7 +388,14 @@ def test_secret_yaml_editor_unredact_dry_run_apply_and_rls(pg_app):
 
     deny_apply = client.post(
         f"/secrets/{sec_id}/yaml/apply",
-        data={"_csrf_token": csrf_meta, "mode": "apply", "yaml_text": "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary\nspec:\n  secretType: account\n  data:\n    username: hacked\n    password: hacked\n"},
+        data={
+            "_csrf_token": csrf_meta,
+            "mode": "apply",
+            "yaml_text": (
+                "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary\n"
+                "spec:\n  secretType: account\n  data:\n    username: hacked\n    password: hacked\n"
+            ),
+        },
         headers={**meta_headers, "X-CSRFToken": csrf_meta, "HX-Request": "true"},
     )
     assert deny_apply.status_code == 403
@@ -526,7 +523,10 @@ def test_secret_yaml_editor_unredact_dry_run_apply_and_rls(pg_app):
         data={
             "_csrf_token": csrf_admin,
             "mode": "dry_run",
-            "yaml_text": "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary-renamed\nspec:\n  secretType: text\n  data:\n    value: hi\n",
+            "yaml_text": (
+                "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary-renamed\n"
+                "spec:\n  secretType: text\n  data:\n    value: hi\n"
+            ),
         },
         headers={**admin_headers, "X-CSRFToken": csrf_admin, "HX-Request": "true"},
     )
@@ -537,7 +537,10 @@ def test_secret_yaml_editor_unredact_dry_run_apply_and_rls(pg_app):
         data={
             "_csrf_token": csrf_admin,
             "mode": "dry_run",
-            "yaml_text": "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary-renamed\n  path: /other-dir/db-primary-renamed\nspec:\n  secretType: account\n",
+            "yaml_text": (
+                "apiVersion: corvus.io/v1alpha1\nkind: Secret\nmetadata:\n  name: db-primary-renamed\n"
+                "  path: /other-dir/db-primary-renamed\nspec:\n  secretType: account\n"
+            ),
         },
         headers={**admin_headers, "X-CSRFToken": csrf_admin, "HX-Request": "true"},
     )

@@ -6,7 +6,7 @@ Corvus exposes a versioned JSON/YAML REST API under `/api/v1/*` and serves its l
 
 ## Authentication & Authorization
 
-All `/api/v1/*` endpoints (except `GET /api/v1/openapi.json`) require an `Authorization: Bearer <token>` header. Browser session cookies and `oauth2-proxy` headers are **never** accepted on `/api/v1/*`.
+All `/api/v1/*` endpoints (except `GET /api/v1/openapi.json` and the CLI device-flow endpoints `POST /api/v1/auth/device` and `POST /api/v1/auth/device/token`) require an `Authorization: Bearer <token>` header. Browser session cookies and `oauth2-proxy` headers are **never** accepted on `/api/v1/*`.
 
 | Token Type | Format | HTTP Methods Allowed | Identity & RBAC |
 | --- | --- | --- | --- |
@@ -38,8 +38,10 @@ Common status codes: `400` (validation/parameter error), `401` (missing, invalid
 
 | Method | Path | Description | Key Params / Body |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/openapi.json` | OpenAPI 3.1.0 schema (unauthenticated) | — |
-| `GET` | `/api/v1/whoami` | Caller principal, groups, auth method, and effective RBAC bindings | — |
+| `GET` | `/api/v1/openapi.json` | OpenAPI 3.1.0 schema (unauthenticated) | - |
+| `POST` | `/api/v1/auth/device` | Start CLI browser OIDC device authorization flow (unauthenticated) | `{"client_name": "corvus-cli@host"}` |
+| `POST` | `/api/v1/auth/device/token` | Poll once for approved CLI device PAT (unauthenticated, one-time pickup) | `{"device_code": "..."}` |
+| `GET` | `/api/v1/whoami` | Caller principal, groups, auth method, PAT metadata (`pat_id`, `pat_name`, `pat_expires_at`), and effective RBAC bindings | - |
 | `GET` | `/api/v1/tree` | Nested accessible vault directory & secret tree | — |
 | `GET` | `/api/v1/search` | Search secrets, `key=value` labels, directories, roles, and groups | `?q=<query>&limit=20` |
 | `GET` | `/api/v1/expiring` | List expiring or expired secrets | `?window=all\|expired\|7\|30\|90` |
@@ -72,7 +74,9 @@ Common status codes: `400` (validation/parameter error), `401` (missing, invalid
 | `GET` | `/api/v1/secrets/by-path/value` | Audited decrypt by path | `?path=/prod/db&version=2&field=password` |
 | `PUT` / `PATCH` | `/api/v1/secrets/by-path/metadata` | Replace KV labels in-place (no version bump) | `?path=/prod/db`, `{"labels": {"env": "prod"}}` |
 | `PUT` / `PATCH` | `/api/v1/secrets/by-path/expiry` | Set or clear (`null`) `expires_at` in-place | `?path=/prod/db`, `{"expires_at": "2027-01-01T00:00:00Z"}` |
-| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/secrets/{id}` | Get metadata, rotate value, rename/move, or soft-delete by UUID | — |
+| `POST` | `/api/v1/secrets/by-path/duplicate` | Duplicate secret (values, type, labels, expiry) by path | `?path=/prod/db`, `{"name": "db-copy", "destination_parent_path": "/staging"}` |
+| `GET` / `PUT` / `PATCH` / `DELETE` | `/api/v1/secrets/{id}` | Get metadata, rotate value, rename/move, or soft-delete by UUID | - |
+| `POST` | `/api/v1/secrets/{id}/duplicate` | Duplicate secret by UUID | `{"name": "db-copy", "destination_parent_path": "/staging"}` |
 | `GET` | `/api/v1/secrets/{id}/value` | Audited decrypt by UUID | `?version=<int>&field=<id>` |
 | `PUT` / `PATCH` | `/api/v1/secrets/{id}/metadata` | Replace KV labels in-place by UUID | `{"labels": {...}}` |
 | `PUT` / `PATCH` | `/api/v1/secrets/{id}/expiry` | Set or clear `expires_at` in-place by UUID | `{"expires_at": null}` |
@@ -112,6 +116,8 @@ Common status codes: `400` (validation/parameter error), `401` (missing, invalid
 | `GET` | `/api/v1/audit` | Query filtered/paginated audit logs or export CSV | `?action=&actor=&status=&path=&date_from=&date_to=&format=json\|csv&page=1&per_page=50` |
 | `GET` | `/api/v1/yaml` | Export accessible configuration CRDs (never secret values) | `?format=json\|raw` (or `Accept: application/yaml`) |
 | `POST` | `/api/v1/yaml` | Dry-run or apply multi-document `corvus.io/v1alpha1` YAML | `?dry_run=true`, JSON `{"yaml": "...", "dry_run": false}` or raw YAML body |
+| `GET` / `PUT` / `PATCH` | `/api/v1/settings/platform` | Read or update runtime platform settings (branding, timeouts, banner, PAT TTL cap, audit retention) | `{"app_name": "Secret Server", "env_banner_text": "PRE-PROD"}` |
+| `POST` | `/api/v1/settings/platform/reset` | Reset runtime platform settings to environment defaults | - |
 | `GET` / `POST` | `/api/v1/eso/webhook` | ESO single-secret webhook (`MachineAccount` token only) | See [ESO Integration Guide](eso.md) |
 
 ---

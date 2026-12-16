@@ -383,7 +383,8 @@ def apply_secret_yaml(
                 if f.secret and str_val == SECRET_REDACTED_SENTINEL:
                     if prev_payload is None:
                         raise CorvusError(
-                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for '{fid}' without secrets:read_secret_value permission; provide an explicit value."
+                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for '{fid}' "
+                            "without secrets:read_secret_value permission; provide an explicit value."
                         )
                     merged_payload[fid] = prev_payload.get(fid, "")
                     preserved_secret_fields.append(fid)
@@ -406,7 +407,8 @@ def apply_secret_yaml(
                 if str_val == SECRET_REDACTED_SENTINEL:
                     if prev_payload is None:
                         raise CorvusError(
-                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for '{k}' without secrets:read_secret_value permission; provide an explicit value."
+                            f"Cannot preserve '{SECRET_REDACTED_SENTINEL}' for '{k}' "
+                            "without secrets:read_secret_value permission; provide an explicit value."
                         )
                     if k not in prev_payload:
                         raise CorvusError(

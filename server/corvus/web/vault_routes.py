@@ -277,7 +277,13 @@ def delete_node_route(node_id: uuid.UUID):
             flash(f"Moved {len(affected)} item(s) to Trash.", "success")
             return _htmx_redirect(url_for("web.node_detail", node_id=parent_redirect) if parent_redirect else url_for("web.index"))
     except CorvusError as exc:
-        _audit("delete", "nodes", resource_id=str(node_id), status="deny" if exc.status_code == 403 else "error", details={"error": exc.message})
+        _audit(
+            "delete",
+            "nodes",
+            resource_id=str(node_id),
+            status="deny" if exc.status_code == 403 else "error",
+            details={"error": exc.message},
+        )
         return _htmx_or_flash_error(exc.message, url_for("web.node_detail", node_id=node_id), status_code=exc.status_code)
 
 
@@ -348,27 +354,97 @@ def global_search_api():
                     )
 
         all_pages = [
-            {"title": "Secrets", "subtitle": "Browse vault directories and encrypted secrets", "url": url_for("web.index"), "keywords": "vault tree folders"},
-            {"title": "Expiring secrets", "subtitle": "Rotation deadlines and expired secrets", "url": url_for("web.expiring_view"), "keywords": "expiry certificates ttl"},
+            {
+                "title": "Secrets",
+                "subtitle": "Browse vault directories and encrypted secrets",
+                "url": url_for("web.index"),
+                "keywords": "vault tree folders",
+            },
+            {
+                "title": "Expiring secrets",
+                "subtitle": "Rotation deadlines and expired secrets",
+                "url": url_for("web.expiring_view"),
+                "keywords": "expiry certificates ttl",
+            },
         ]
         if nav_perms["can_view_trash"]:
-            all_pages.append({"title": "Trash", "subtitle": "Restore or purge soft-deleted items", "url": url_for("web.trash_view"), "keywords": "deleted purge restore"})
-        all_pages.append({"title": "Groups", "subtitle": "Synced OIDC identity groups and directory access", "url": url_for("web.groups_view"), "keywords": "oidc members"})
-        if nav_perms["can_view_rbac"]:
-            all_pages.append({"title": "Roles & permissions", "subtitle": "Manage roles and access bindings", "url": url_for("web.rbac_view"), "keywords": "rbac clusterrole rolebinding"})
-        if nav_perms["can_view_machine_accounts"]:
-            all_pages.append({"title": "Machine accounts", "subtitle": "Read-only service and ESO identities", "url": url_for("web.machine_accounts_view"), "keywords": "eso service tokens"})
+            all_pages.append(
+                {
+                    "title": "Trash",
+                    "subtitle": "Restore or purge soft-deleted items",
+                    "url": url_for("web.trash_view"),
+                    "keywords": "deleted purge restore",
+                }
+            )
         all_pages.append(
-            {"title": "Secret types", "subtitle": "Built-in and custom secret schemas", "url": url_for("web.secret_types_view"), "keywords": "schemas fields templates"}
+            {
+                "title": "Groups",
+                "subtitle": "Synced OIDC identity groups and directory access",
+                "url": url_for("web.groups_view"),
+                "keywords": "oidc members",
+            }
+        )
+        if nav_perms["can_view_rbac"]:
+            all_pages.append(
+                {
+                    "title": "Roles & permissions",
+                    "subtitle": "Manage roles and access bindings",
+                    "url": url_for("web.rbac_view"),
+                    "keywords": "rbac clusterrole rolebinding",
+                }
+            )
+        if nav_perms["can_view_machine_accounts"]:
+            all_pages.append(
+                {
+                    "title": "Machine accounts",
+                    "subtitle": "Read-only service and ESO identities",
+                    "url": url_for("web.machine_accounts_view"),
+                    "keywords": "eso service tokens",
+                }
+            )
+        all_pages.append(
+            {
+                "title": "Secret types",
+                "subtitle": "Built-in and custom secret schemas",
+                "url": url_for("web.secret_types_view"),
+                "keywords": "schemas fields templates",
+            }
         )
         if nav_perms["can_view_audit"]:
-            all_pages.append({"title": "Audit logs", "subtitle": "Immutable record of access and changes", "url": url_for("web.audit_view"), "keywords": "events security csv"})
+            all_pages.append(
+                {
+                    "title": "Audit logs",
+                    "subtitle": "Immutable record of access and changes",
+                    "url": url_for("web.audit_view"),
+                    "keywords": "events security csv",
+                }
+            )
         all_pages.extend(
             [
-                {"title": "Profile", "subtitle": "Account details and effective access", "url": url_for("web.profile_view"), "keywords": "user whoami"},
-                {"title": "Copy login command", "subtitle": "Generate a ready-to-paste corvus CLI login command", "url": url_for("web.cli_login_view"), "keywords": "cli login token oc command terminal"},
-                {"title": "API tokens", "subtitle": "Manage personal access tokens (/api/v1)", "url": url_for("web.profile_view") + "#tokens", "keywords": "pat bearer cli"},
-                {"title": "Settings", "subtitle": "Theme, workspace preferences, and platform status", "url": url_for("web.settings_view"), "keywords": "dark light theme kek"},
+                {
+                    "title": "Profile",
+                    "subtitle": "Account details and effective access",
+                    "url": url_for("web.profile_view"),
+                    "keywords": "user whoami",
+                },
+                {
+                    "title": "Copy login command",
+                    "subtitle": "Generate a ready-to-paste corvus CLI login command",
+                    "url": url_for("web.cli_login_view"),
+                    "keywords": "cli login token oc command terminal",
+                },
+                {
+                    "title": "API tokens",
+                    "subtitle": "Manage personal access tokens (/api/v1)",
+                    "url": url_for("web.profile_view") + "#tokens",
+                    "keywords": "pat bearer cli",
+                },
+                {
+                    "title": "Settings",
+                    "subtitle": "Theme, workspace preferences, and platform status",
+                    "url": url_for("web.settings_view"),
+                    "keywords": "dark light theme kek",
+                },
             ]
         )
 

@@ -77,7 +77,13 @@ def test_aap_custom_secret_schema_validation():
         "inputs": {
             "fields": [
                 {"id": "api_key", "label": "API Key", "type": "string", "secret": True},
-                {"id": "region", "label": "Region", "type": "string", "choices": ["ap-southeast-2", "us-east-1"], "default": "ap-southeast-2"},
+                {
+                    "id": "region",
+                    "label": "Region",
+                    "type": "string",
+                    "choices": ["ap-southeast-2", "us-east-1"],
+                    "default": "ap-southeast-2",
+                },
                 {"id": "port", "label": "Port", "type": "integer", "default": 5432},
                 {"id": "tls", "label": "TLS", "type": "boolean", "default": True},
             ],

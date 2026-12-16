@@ -3,26 +3,16 @@ from __future__ import annotations
 import json
 import re
 
-import pytest
-from sqlalchemy import select, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy import select
 
 from corvus.auth.machine_token import generate_machine_token
-from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
-from corvus.db.models import AuditLog, MachineAccount, Node, Role, RoleBinding, SecretType, SecretVersion
+from corvus.db.models import AuditLog, MachineAccount, Node, SecretType, SecretVersion
 from corvus.db.rls import RLSContext, rls_session
 from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
 from corvus.secrets.service import (
-    PermissionDeniedError,
-    build_accessible_tree,
     create_directory,
     create_secret,
     decrypt_secret_version,
-    record_node_access,
-    rename_or_move_node,
-    restore_node,
-    soft_delete_node,
-    update_secret_value,
 )
 
 ADMIN_CTX = RLSContext(subject_type="user", subject_id="admin@corvus.local", groups=("admins",))
@@ -441,7 +431,15 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
 
     # 5. Audit action filter completeness + /api/search quick pages, machine_accounts & secret_types
     audit_html = client.get("/audit", headers=admin_headers).get_data(as_text=True)
-    for expected_action in ["update_metadata", "revoke", "revoke_user_access", "api_write_denied", "restore_version", "diff_secret_versions", "export_audit"]:
+    for expected_action in [
+        "update_metadata",
+        "revoke",
+        "revoke_user_access",
+        "api_write_denied",
+        "restore_version",
+        "diff_secret_versions",
+        "export_audit",
+    ]:
         assert f'value="{expected_action}"' in audit_html
 
     admin_empty_search = client.get("/api/search?q=", headers=admin_headers).get_json()

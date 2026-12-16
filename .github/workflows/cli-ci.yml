@@ -74,7 +74,9 @@ jobs:
         include:
           - label: el10
             image: almalinux:10
-          - label: fedora
+          - label: fc44
+            image: fedora:44
+          - label: fedora-latest
             image: fedora:latest
     container:
       image: ${{ matrix.image }}
@@ -97,7 +99,7 @@ jobs:
 
       - name: Install built RPM and smoke-test
         run: |
-          dnf install -y dist/rpm-${{ matrix.label }}/corvus-cli-*.noarch.rpm
+          dnf install -y --setopt=tsflags= dist/rpm-${{ matrix.label }}/corvus-cli-*.noarch.rpm
           corvus --version
           corvus-cli --version
           corvus --help
@@ -125,12 +127,12 @@ jobs:
         with:
           path: release-artifacts
 
-      - name: Generate SHA256SUMS
+      - name: Generate SHA256SUMS-cli
         working-directory: .
         run: |
           mkdir -p dist-all
           find release-artifacts -type f -exec mv -v {} dist-all/ \;
-          (cd dist-all && sha256sum * > SHA256SUMS)
+          (cd dist-all && sha256sum * > SHA256SUMS-cli)
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

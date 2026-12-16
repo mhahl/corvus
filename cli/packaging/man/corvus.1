@@ -1,6 +1,6 @@
 .TH CORVUS 1 "December 2026" "corvus-cli" "User Commands"
 .SH NAME
-corvus, corvus-cli \- command-line interface for the Corvus secrets platform
+corvus, corvus-cli \- command-line interface for navigating vaults and managing Corvus secrets
 .SH SYNOPSIS
 .B corvus
 .RI [ global-options ]
@@ -16,20 +16,19 @@ corvus, corvus-cli \- command-line interface for the Corvus secrets platform
 (also installed as
 .BR corvus-cli )
 is the command-line client for Corvus.
-It exposes the full feature set of the Corvus Web UI, including secrets, directories,
-version history and diffs, metadata labels, expiration tracking, Trash, RBAC roles and
-bindings, machine accounts, personal access tokens, secret types, audit logs,
-declarative YAML, and runtime platform settings.
+Top-level commands focus on POSIX-style vault navigation
+.RB ( pwd ", " cd ", " ls ", " tree ", " search )
+and secret management
+.RB ( get ", " set ", " create ", " edit ", " cp ", " mv ", " rm ", " mkdir ", " secret ", " dir ", " trash ).
+Administrative and platform operations live under
+.BR "corvus adm" .
 .PP
-Human users authenticate interactively via the Corvus OIDC browser device flow
-.RB ( "corvus login" ),
-which works behind
-.B oauth2-proxy
-without requiring upstream IdP changes.
-Automation and CI workflows can authenticate using Personal Access Tokens or
-MachineAccount tokens via
-.B \-\-token\-stdin
-or environment variables.
+All secret and directory path arguments accept relative paths (resolved against the active
+working directory set by
+.BR "corvus cd" ),
+absolute vault paths starting with
+.BR / ,
+or resource UUIDs.
 .SH GLOBAL OPTIONS
 Global options are placed before the subcommand:
 .TP
@@ -66,37 +65,44 @@ Suppress informational status messages.
 .B \-\-version
 Print CLI version and exit.
 .SH COMMANDS
-.SS Authentication and Profiles
+.SS Navigation
 .TP
-.B login \fR[\fB\-\-url\fR \fIurl\fR] [\fB\-\-profile\fR \fIname\fR] [\fB\-\-keyring\fR] [\fB\-\-token\-stdin\fR]
-Sign in via OIDC browser device flow (default) or a direct bearer token.
-Device flow issues a scoped Personal Access Token (default 30-day lifetime, adjustable
-in the browser up to server policy).
+.B pwd
+Print the current vault working directory for the active profile (default:
+.BR / ).
 .TP
-.B logout \fR[\fB\-\-profile\fR \fIname\fR] [\fB\-\-local\-only\fR]
-Revoke the CLI Personal Access Token on the Corvus server and remove local credentials.
+.B cd \fR[\fIpath\fR] [\fB\-\-no\-verify\fR]
+Change the current vault working directory. Supports relative paths,
+.BR .. ,
+.BR ../dir ,
+.B \-
+(previous directory), and
+.B /
+(root). Verifies the directory exists on the server unless
+.B \-\-no\-verify
+is passed.
 .TP
-.B whoami
-Display the authenticated subject, OIDC groups, auth method, and effective RBAC bindings.
+.B ls \fR[\fIpath\fR] [\fB\-l\fR] [\fB\-R\fR] [\fB\-\-type\fR \fIname\fR] [\fB\-\-selector\fR \fIexpr\fR] [\fB\-\-dirs\-only\fR|\fB\-\-secrets\-only\fR]
+List directories and secrets in the current or given path. Pass
+.B \-l
+for labels and UUIDs, or
+.B \-R
+to list descendant secrets recursively.
 .TP
-.B config \fIshow|list\-profiles|use\-profile|set\fR
-Inspect or update saved CLI profiles and connection settings.
+.B tree \fR[\fIpath\fR]
+Display the accessible directory and secret hierarchy rooted at
+.I path
+(or current directory).
 .TP
-.B completion \fIbash|zsh|fish\fR
-Print shell completion script for the specified shell.
-.SS Vault Shortcuts
+.B search \fIquery\fR
+Search accessible secrets and directories.
 .TP
-.B tree
-Display the accessible directory and secret hierarchy.
-.TP
-.B ls \fR[\fIprefix\fR] [\fB\-\-type\fR \fIname\fR] [\fB\-\-selector\fR \fIexpr\fR]
-List accessible secrets (shortcut for
-.BR "corvus secret list" ).
+.B expiring \fR[\fB\-\-window\fR \fIall|expired|7|30|90\fR]
+List expired or soon-to-expire secrets.
+.SS Secrets and Vault
 .TP
 .B get \fItarget\fR \fR[\fB\-\-reveal\fR] [\fB\-\-field\fR \fIname\fR] [\fB\-\-raw\fR] [\fB\-\-copy\fR] [\fB\-\-clear\-after\fR \fIsec\fR]
-Read secret metadata by path or UUID (shortcut for
-.BR "corvus secret get" ).
-Values are never decrypted unless
+Read secret metadata by relative path, absolute path, or UUID. Values are never decrypted unless
 .BR \-\-reveal ,
 .BR \-\-field ,
 or
@@ -104,56 +110,87 @@ or
 is specified.
 .TP
 .B set \fItarget\fR \fB\-f\fR \fIkey=val\fR ...
-Update or upsert secret values (shortcut for
-.BR "corvus secret set" ).
+Update (or upsert with
+.BR \-\-create )
+secret values.
 .TP
-.B search \fIquery\fR
-Search accessible secrets and directories.
+.B create \fIpath\fR \fR[\fB\-\-type\fR \fIkv\fR] \fB\-f\fR \fIkey=val\fR ...
+Create a new secret.
 .TP
-.B expiring \fR[\fB\-\-window\fR \fIall|expired|7|30|90\fR]
-List expired or soon-to-expire secrets.
-.SS Vault Subcommands
+.B edit \fItarget\fR \fR[\fB\-\-dry\-run\fR] [\fB\-\-note\fR \fItext\fR]
+Edit a secret interactively in
+.B $EDITOR
+using an unlinked
+.B 0600
+temporary YAML file.
+.TP
+.B cp \fIsource\fR \fIdestination\fR
+Duplicate a secret to a new name or directory.
+.TP
+.B mv \fIsource\fR \fIdestination\fR
+Move or rename a secret or directory.
+.TP
+.B rm \fItarget\fR \fR[\fB\-r\fR] [\fB\-y\fR]
+Soft-delete a secret (or directory with
+.BR \-r )
+into Trash.
+.TP
+.B mkdir \fIpath\fR \fR[\fB\-p\fR]
+Create a vault directory.
 .TP
 .B secret \fIlist|get|create|set|edit|move|duplicate|delete|metadata|expiry|versions|diff|restore|yaml\fR
-Full secret lifecycle management, including secure
-.B $EDITOR
-editing using an unlinked
-.B 0600
-temporary file.
+Full secret lifecycle management, including version history, diffs, restores, labels, expiry, and single-secret YAML.
 .TP
 .B dir \fIlist|get|create|move|delete\fR
-Create, browse, move, rename, and soft-delete directories.
+Directory management subcommands.
 .TP
 .B trash \fIlist|restore|purge|empty\fR
 Inspect, restore, or permanently purge soft-deleted items.
-.SS Access, Identity, and Platform Subcommands
+.SS Account and CLI
 .TP
-.B group list
+.B login \fR[\fB\-\-url\fR \fIurl\fR] [\fB\-\-profile\fR \fIname\fR] [\fB\-\-keyring\fR] [\fB\-\-token\fR \fItok\fR|\fB\-\-token\-stdin\fR]
+Sign in via OIDC browser device flow (default) or a direct bearer token.
+.TP
+.B logout \fR[\fB\-\-profile\fR \fIname\fR] [\fB\-\-local\-only\fR]
+Revoke the CLI Personal Access Token on the server, clear local credentials, and reset working directory to
+.BR / .
+.TP
+.B whoami
+Display the authenticated subject, OIDC groups, auth method, and effective RBAC bindings.
+.TP
+.B token \fIlist|create|revoke\fR
+Manage your Personal Access Tokens.
+.TP
+.B config \fIshow|list\-profiles|use\-profile|set\fR
+Inspect or update saved CLI profiles and connection settings.
+.TP
+.B completion \fIbash|zsh|fish\fR
+Print shell completion script for bash, zsh, or fish.
+.SS Administration (corvus adm)
+.TP
+.B adm group list
 List synced OIDC groups and memberships.
 .TP
-.B role \fIlist|get|create|update|delete\fR
+.B adm role \fIlist|get|create|update|delete\fR
 Manage RBAC roles.
 .TP
-.B binding \fIlist|get|create|update|delete\fR
+.B adm binding \fIlist|get|create|update|delete\fR
 Manage RBAC role bindings.
 .TP
-.B machine\-account \fR(alias: \fBma\fR) \fIlist|get|create|update|enable|disable|rotate|delete\fR
+.B adm machine\-account \fR(alias: \fBadm ma\fR) \fIlist|get|create|update|enable|disable|rotate|delete\fR
 Manage workload MachineAccounts for ESO and
 .BR corvus-agent (8).
 .TP
-.B token \fIlist|create|revoke\fR
-Manage Personal Access Tokens.
-.TP
-.B secret\-type \fR(alias: \fBst\fR) \fIlist|get|create|update|delete\fR
+.B adm secret\-type \fR(alias: \fBadm st\fR) \fIlist|get|create|update|delete\fR
 Manage SecretType schemas.
 .TP
-.B audit \fIlist|export\fR
+.B adm audit \fIlist|export\fR
 Query and export audit logs in JSON or CSV format.
 .TP
-.B yaml \fIexport|apply\fR
+.B adm yaml \fIexport|apply\fR
 Export or apply multi-document declarative Corvus YAML manifests.
 .TP
-.B settings \fIget|set|reset\fR
+.B adm settings \fIget|set|reset\fR
 Inspect, update, or reset runtime platform settings.
 .SH ENVIRONMENT
 .TP
@@ -165,6 +202,10 @@ Bearer token override (bypasses stored profile credentials).
 .TP
 .B CORVUS_PROFILE
 Active profile name override.
+.TP
+.B CORVUS_PWD
+Override the current vault working directory without modifying
+.IR config.toml .
 .TP
 .B CORVUS_CA_FILE
 Custom PEM CA bundle path override.
@@ -191,7 +232,7 @@ URLs in local development.
 .SH FILES
 .TP
 .I ~/.config/corvus/config.toml
-Profile URLs, TLS settings, and non-secret token metadata (directory mode
+Profile URLs, TLS settings, working directory state, and non-secret token metadata (directory mode
 .BR 0700 ).
 .TP
 .I ~/.config/corvus/credentials.toml
@@ -201,38 +242,32 @@ Stored bearer tokens when not using
 .BR 0600 ,
 symlinks rejected).
 .SH EXAMPLES
-Sign in via OIDC browser device flow:
+Navigate directories and manage secrets with relative paths:
 .PP
 .nf
 .RS
 corvus login --url https://secrets.example.com
-.RE
-.fi
-.PP
-Create a secret and copy a single field to the clipboard (auto-clears after 45s):
-.PP
-.nf
-.RS
-corvus secret create /prod/db --type kv -f host=db.internal --prompt-field password
-corvus get /prod/db --field password --copy
-.RE
-.fi
-.PP
-Duplicate a secret and edit it in
-.BR $EDITOR :
-.PP
-.nf
-.RS
-corvus secret duplicate /prod/db --name db-staging --to /staging
-corvus secret edit /staging/db-staging
-.RE
-.fi
-.PP
-Revoke your CLI token and sign out:
-.PP
-.nf
-.RS
+corvus mkdir prod/payments
+corvus cd prod/payments
+corvus pwd
+corvus create db --type kv -f host=db.internal --prompt-field password
+corvus ls
+corvus get db --field password --copy
+corvus cp db db-staging
+corvus cd ..
+corvus cd -
 corvus logout
+.RE
+.fi
+.PP
+Run administrative operations under
+.BR "corvus adm" :
+.PP
+.nf
+.RS
+corvus adm role list
+corvus adm ma create --name eso-prod --expires-days 90
+corvus adm settings get
 .RE
 .fi
 .SH SEE ALSO
