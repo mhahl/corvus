@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Automated zero-impact Corvus Disaster Recovery Drill.
 # Spins up an isolated ephemeral PostgreSQL 16 container, restores the target backup archive
-# with --auto-migrate, runs full 'corvus-dr dr-check' (RLS + schema + 100% decryptability),
+# with --auto-migrate, runs full 'corvus-maintain dr-check' (RLS + schema + 100% decryptability),
 # measures RTO, and tears everything down cleanly without touching any live stack.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ Usage: scripts/dr-drill.sh --backup <PATH_OR_S3_URI> [--image IMAGE] [--json]
 
 Performs a complete isolated DR drill in an ephemeral PostgreSQL 16 container:
   1. Provision fresh PostgreSQL 16 with ltree, pgcrypto, corvus_migrator, corvus_app
-  2. Restore backup archive via 'corvus-dr restore --auto-migrate'
+  2. Restore backup archive via 'corvus-maintain restore --auto-migrate'
   3. Verify extensions, Alembic head, FORCE RLS on all 14 tables, triggers,
      token_hash privilege isolation, and 100% AES-256-GCM decryptability
   4. Report PASS/FAIL + measured RTO and destroy all ephemeral containers/networks
@@ -46,8 +46,8 @@ if [[ -z "$BACKUP_INPUT" ]]; then
     exit 1
 fi
 
-NET_NAME="corvus-dr-drill-net-$$"
-PG_NAME="corvus-dr-drill-pg-$$"
+NET_NAME="corvus-maintain-drill-net-$$"
+PG_NAME="corvus-maintain-drill-pg-$$"
 
 cleanup() {
     "$RUNTIME" rm -f "$PG_NAME" >/dev/null 2>&1 || true
@@ -137,7 +137,7 @@ fi
     "${ENV_ARGS[@]}" \
     "${MOUNT_ARGS[@]}" \
     "$IMAGE" \
-    corvus-dr restore "${RESTORE_FLAGS[@]}"
+    corvus-maintain restore "${RESTORE_FLAGS[@]}"
 
 END_TS="$(date +%s)"
 ELAPSED="$((END_TS - START_TS))"

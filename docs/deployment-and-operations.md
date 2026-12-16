@@ -159,7 +159,7 @@ Kustomize manifests live under `deploy/kustomize/`:
 - **`deploy/kustomize/base/`:**
   - `namespace.yaml` (`corvus`), `serviceaccount.yaml`, `configmap.yaml`, `service.yaml` (ClusterIP `:8080`)
   - `deployment.yaml` (non-root `10001:10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `RuntimeDefault` seccomp, `/healthz` readiness/liveness probes, `/tmp` `emptyDir`)
-  - `job-migrate-seed.yaml` (`corvus-migrate-seed` Job mounting both `corvus-app-secrets` and `corvus-migrator-secrets`)
+  - `job-migrate-seed.yaml` (`corvus-migrate-seed` Job running `corvus-maintain migrate && corvus-maintain seed` — mounts only `corvus-config` and `corvus-migrator-secrets`, never `corvus-app-secrets`)
   - `networkpolicy.yaml` (`corvus-restrict-ingress` allowing `:8080` ingress **only** from pods labeled `app.kubernetes.io/name: oauth2-proxy` in namespaces labeled `corvus.io/oauth2-proxy: "true"`, plus the `external-secrets` namespace; egress limited to DNS `:53` and PostgreSQL `:5432`)
   - `secret.example.yaml` (reference template — replace with ExternalSecrets / SealedSecrets / SOPS)
 - **`deploy/kustomize/overlays/dev/`:** Single replica (`CORVUS_ENV=development`, `CORVUS_CSRF_COOKIE_SECURE=false`), in-cluster PostgreSQL 16 StatefulSet, and dev secrets.
@@ -177,44 +177,47 @@ kubectl apply -k deploy/kustomize/overlays/dev
 
 ---
 
-## Day-2 Operations & CLI Runbooks
+## Day-2 Operations & `corvus-maintain` CLI Runbooks
 
-All maintenance commands run under `corvus_migrator` (`CORVUS_MIGRATOR_DATABASE_URL` required).
+All server maintenance, KEK lifecycle, and Disaster Recovery commands run via **`corvus-maintain`** under `corvus_migrator` (`CORVUS_MIGRATOR_DATABASE_URL` required; each command loads only the env vars it needs, and every command is also aliased on `flask --app corvus:create_app`).
 
 ### 1. Bootstrap Migrations & Built-in Seeds
 
 ```bash
-flask --app corvus:create_app migrate
-flask --app corvus:create_app seed
+corvus-maintain migrate
+corvus-maintain seed
 ```
 
 `seed` is idempotent: it applies `seeds/01-cluster-roles.yaml`, `seeds/02-secret-types.yaml`, and upserts the `bootstrap-cluster-admins` `ClusterRoleBinding` from `CORVUS_BOOTSTRAP_ADMIN_GROUP` / `CORVUS_BOOTSTRAP_ADMIN_USER`.
 
 ### 2. Zero-Downtime Master KEK Rotation
 
-1. **Generate a new 32-byte base64 key:**
+1. **Generate a new 32-byte base64 key and safely merge it with your current keys:**
    ```bash
-   python3 -c "import os, base64; print(base64.b64encode(os.urandom(32)).decode())"
+   corvus-maintain generate-kek --merge-env --output-format env
+   # Or render a Kubernetes Secret patch:
+   corvus-maintain generate-kek --merge-env --output-format k8s-secret -o ./dual-kek-secret.yaml
    ```
-2. **Keep old and new keys in `CORVUS_MASTER_KEYS_JSON` and set `CORVUS_ACTIVE_KEY_VERSION`:**
+2. **Deploy dual-KEK config (`CORVUS_MASTER_KEYS_JSON` + `CORVUS_ACTIVE_KEY_VERSION=2`) and roll all Corvus pods** so every runtime pod can decrypt `v1` and encrypt new writes under `v2`.
+3. **Inspect live KEK distribution & fingerprints** (via CLI or read-only Web UI **Settings → Platform & security**):
    ```bash
-   CORVUS_MASTER_KEYS_JSON='{"1":"<OLD_BASE64_KEY>","2":"<NEW_BASE64_KEY>"}'
-   CORVUS_ACTIVE_KEY_VERSION=2
+   corvus-maintain kek-status
    ```
-3. **Roll the Corvus Deployment** so all runtime pods can decrypt `v1` and encrypt new writes under `v2`.
-4. **Re-wrap all existing `SecretVersion` DEKs** (runs under `corvus_migrator`; ciphertext payloads remain untouched):
+4. **Preview and re-wrap all existing `SecretVersion` DEKs** in idempotent batched `corvus_migrator` transactions (ciphertext payloads remain untouched; verifies AES-256-GCM decryptability and writes a `rotate_keys` audit event automatically):
    ```bash
-   flask --app corvus:create_app rotate-keys
+   corvus-maintain rotate-keys --dry-run
+   corvus-maintain rotate-keys               # Interactive confirmation prompt
+   # For non-interactive Kubernetes Jobs (see deploy/kustomize/dr/job-rotate-keys.example.yaml):
+   corvus-maintain rotate-keys --yes --batch-size 500
    ```
-   Output: `Re-wrapped <N> secret version DEK(s) to key version v2.`
-5. **Verify in Web UI Settings (`/settings`)** that 100% of versions report `v2` before removing `v1` from `CORVUS_MASTER_KEYS_JSON` in a subsequent rollout.
+5. **Update offline DR recovery kit** (`corvus-maintain export-recovery-kit --mode shamir`) and verify via `corvus-maintain kek-status --fail-on-pending` and Web UI **Settings → Platform & security** that `kek-v1` reports `0` versions (`Ready to retire`) before removing `v1` from runtime `CORVUS_MASTER_KEYS_JSON` in a subsequent rollout (keep `v1` in offline DR escrow until old backups referencing it expire).
 
 ### 3. User Offboarding (`revoke-user`)
 
 1. Remove or disable the user in your upstream OIDC Identity Provider so they can no longer obtain `oauth2-proxy` sessions.
 2. Immediately revoke all of the user's Personal Access Tokens and purge their cached `oidc_group_memberships`:
    ```bash
-   flask --app corvus:create_app revoke-user --subject dev@corvus.local
+   corvus-maintain revoke-user --subject dev@corvus.local
    ```
    This writes a `revoke_user_access` system event to `audit_logs`.
 
@@ -223,11 +226,11 @@ flask --app corvus:create_app seed
 Report expired and soon-to-expire secrets (metadata only, never secret values):
 
 ```bash
-# Human-readable report (defaults to CORVUS_EXPIRY_WARNING_DAYS)
-flask --app corvus:create_app check-expiring --days 30
+# Human-readable report (defaults to platform setting / CORVUS_EXPIRY_WARNING_DAYS)
+corvus-maintain check-expiring --days 30
 
 # Machine-readable JSON for alerting; exits with code 2 if any active secret is expired
-flask --app corvus:create_app check-expiring --days 30 --json --fail-on-expired
+corvus-maintain check-expiring --days 30 --json --fail-on-expired
 ```
 
 Use `--expired-only` to report only already-expired secrets. Suitable for a scheduled Kubernetes `CronJob`.
@@ -235,33 +238,33 @@ Use `--expired-only` to report only already-expired secrets. Suitable for a sche
 ### 5. Audit Log Retention & Pruning (`audit-prune`)
 
 ```bash
-flask --app corvus:create_app audit-prune --older-than-days 90
+corvus-maintain audit-prune --older-than-days 90
 ```
 
 Sets `app.audit_prune = 'on'` inside the `corvus_migrator` transaction so `trg_audit_logs_protect` permits deleting rows older than the retention window.
 
 ### 6. Backup, Restore & Full Disaster Recovery
 
-Corvus ships a dedicated `corvus-dr` CLI (also registered on `flask --app corvus:create_app`) for atomic encrypted snapshots, S3-compatible offsite storage, offline Master KEK + backup-key escrow (passphrase kits & M-of-N Shamir's Secret Sharing), granular secret extraction, IdP-down break-glass PATs, and live DR verification:
+`corvus-maintain` includes atomic encrypted snapshots, S3-compatible offsite storage, offline Master KEK + backup-key escrow (passphrase kits & M-of-N Shamir's Secret Sharing), granular secret extraction, IdP-down break-glass PATs, and live DR verification:
 
 ```bash
 # Generate write-only X25519 backup keypair (mount ONLY the public key on backup CronJobs)
-corvus-dr generate-backup-keypair --private-out backup-priv.key --public-out backup-pub.key
+corvus-maintain generate-backup-keypair --private-out backup-priv.key --public-out backup-pub.key
 
 # Create an encrypted snapshot to local + offsite S3 (requires ZERO CORVUS_MASTER_KEY access!)
-corvus-dr backup -o /backups/ -o s3://corvus-backups-offsite/prod/ --keep-last 30 --retention-days 90
+corvus-maintain backup -o /backups/ -o s3://corvus-backups-offsite/prod/ --keep-last 30 --retention-days 90
 
 # Verify archive integrity and 100% AES-256-GCM decryptability offline
-corvus-dr verify-backup -i s3://corvus-backups-offsite/prod/corvus-backup-*.corvus-backup.enc
+corvus-maintain verify-backup -i s3://corvus-backups-offsite/prod/corvus-backup-*.corvus-backup.enc
 
 # Restore atomically with cross-version staged Alembic migration + full post-restore check
-corvus-dr restore -i <ARCHIVE_OR_S3_URI> --auto-migrate --clean --confirm-overwrite
+corvus-maintain restore -i <ARCHIVE_OR_S3_URI> --auto-migrate --clean --confirm-overwrite
 
 # Verify PostgreSQL 16 extensions, Alembic head, dual roles, FORCE RLS, triggers & KEK decryptability
-corvus-dr dr-check
+corvus-maintain dr-check
 
 # Export unified Master KEK + backup private key into offline M-of-N Shamir custody cards
-corvus-dr export-recovery-kit --mode shamir --threshold 3 --shares 5 --backup-private-key-file backup-priv.key -o ./shamir-cards/
+corvus-maintain export-recovery-kit --mode shamir --threshold 3 --shares 5 --backup-private-key-file backup-priv.key -o ./shamir-cards/
 ```
 
 See the complete **[Backup, Restore & Disaster Recovery (DR) Manual](disaster-recovery.md)** for Kubernetes CronJob & CloudNativePG PITR manifests (`deploy/kustomize/dr/`), Docker/Podman Compose scripts (`scripts/dr-backup.sh`, `scripts/dr-restore.sh`, `scripts/dr-drill.sh`), S3 Object Lock hardening, and step-by-step recovery runbooks.

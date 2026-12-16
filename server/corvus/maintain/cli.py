@@ -14,24 +14,24 @@ import click
 from flask import Flask
 
 from corvus.config import CorvusConfig
-from corvus.dr.archive import (
+from corvus.maintain.archive import (
     BackupArchiveError,
     create_backup,
     restore_backup,
 )
-from corvus.dr.breakglass import (
+from corvus.maintain.breakglass import (
     BREAKGLASS_DEFAULT_TTL_HOURS,
     BreakGlassError,
     mint_breakglass_pat,
 )
-from corvus.dr.crypto_utils import (
+from corvus.maintain.crypto_utils import (
     BackupCryptoError,
     generate_backup_keypair,
     write_secret_file,
 )
-from corvus.dr.extract import extract_secrets_from_archive
-from corvus.dr.metrics import MetricSample, write_prometheus_metrics
-from corvus.dr.recovery_kit import (
+from corvus.maintain.extract import extract_secrets_from_archive
+from corvus.maintain.metrics import MetricSample, write_prometheus_metrics
+from corvus.maintain.recovery_kit import (
     RecoveryKitError,
     RecoveryPayload,
     combine_keys_shamir,
@@ -41,7 +41,7 @@ from corvus.dr.recovery_kit import (
     split_keys_shamir,
     write_shamir_cards,
 )
-from corvus.dr.storage import (
+from corvus.maintain.storage import (
     StorageConfig,
     StorageError,
     default_backup_filename,
@@ -52,7 +52,8 @@ from corvus.dr.storage import (
     resolve_output_uri,
     upload_backup,
 )
-from corvus.dr.verify import run_dr_check, verify_backup_archive
+from corvus.maintain.ops_cli import build_ops_commands
+from corvus.maintain.verify import run_dr_check, verify_backup_archive
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -148,7 +149,7 @@ def _s3_options(fn: Any) -> Any:
 
 
 def build_dr_commands(cfg: CorvusConfig | None = None) -> list[click.Command]:
-    """Build all Corvus DR Click commands (shared between standalone corvus-dr and flask CLI)."""
+    """Build all Corvus DR Click commands (shared between standalone corvus-maintain and flask CLI)."""
 
     @click.command("generate-backup-keypair")
     @click.option("--private-out", default=None, help="Write X25519 private key to a 0600 file.")
@@ -1067,7 +1068,22 @@ def build_dr_commands(cfg: CorvusConfig | None = None) -> list[click.Command]:
     ]
 
 
-def register_dr_cli(app: Flask, cfg: CorvusConfig) -> None:
-    """Attach all Corvus DR commands to the Flask CLI."""
-    for cmd in build_dr_commands(cfg):
+def build_maintain_commands(cfg: CorvusConfig | None = None) -> list[click.Command]:
+    """Build all 19 flat Corvus maintenance, KEK, and DR Click commands."""
+    ops_cmds = build_ops_commands(
+        cfg=cfg,
+        get_migrator_url=_get_migrator_url,
+        load_optional_master_keys=_load_optional_master_keys,
+    )
+    return ops_cmds + build_dr_commands(cfg)
+
+
+def register_maintain_cli(app: Flask, cfg: CorvusConfig) -> None:
+    """Attach all Corvus maintenance, KEK, and DR commands to the Flask CLI."""
+    for cmd in build_maintain_commands(cfg):
         app.cli.add_command(cmd)
+
+
+def register_dr_cli(app: Flask, cfg: CorvusConfig) -> None:
+    """Backward-compatible alias for register_maintain_cli."""
+    register_maintain_cli(app, cfg)

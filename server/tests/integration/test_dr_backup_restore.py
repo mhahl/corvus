@@ -20,7 +20,7 @@ from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.engine import create_migrator_engine
 from corvus.db.models import Role, RoleBinding, SecretType
 from corvus.db.rls import RLSContext, rls_session
-from corvus.dr.archive import (
+from corvus.maintain.archive import (
     BackupArchiveError,
     create_backup,
     decrypt_file_chunked,
@@ -28,11 +28,11 @@ from corvus.dr.archive import (
     restore_backup,
     run_alembic_upgrade,
 )
-from corvus.dr.breakglass import BreakGlassError, mint_breakglass_pat
-from corvus.dr.crypto_utils import generate_backup_keypair
-from corvus.dr.extract import extract_secrets_from_archive
-from corvus.dr.standalone import cli as dr_cli
-from corvus.dr.verify import run_dr_check, verify_backup_archive
+from corvus.maintain.breakglass import BreakGlassError, mint_breakglass_pat
+from corvus.maintain.crypto_utils import generate_backup_keypair
+from corvus.maintain.extract import extract_secrets_from_archive
+from corvus.maintain.standalone import cli as dr_cli
+from corvus.maintain.verify import run_dr_check, verify_backup_archive
 from corvus.secrets.service import (
     create_directory,
     create_secret,
@@ -505,7 +505,7 @@ def test_cross_version_staged_migration_restore(pg_app, test_config: CorvusConfi
 
 
 def test_corvus_dr_cli_backup_and_dr_check_end_to_end(pg_app, test_config: CorvusConfig, tmp_path: Path) -> None:
-    """Smoke-test standalone corvus-dr CLI commands against live PostgreSQL 16."""
+    """Smoke-test standalone corvus-maintain CLI commands against live PostgreSQL 16."""
     runner = CliRunner()
     kp = generate_backup_keypair()
     backup_dir = tmp_path / "cli-backups"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Corvus Docker/Podman host restore script (supports portable corvus-dr archives and pg_dump files).
+# Corvus Docker/Podman host restore script (supports portable corvus-maintain archives and pg_dump files).
 set -euo pipefail
 
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
@@ -94,7 +94,7 @@ if [[ "$PG_DUMP_MODE" == "true" ]]; then
     echo "Restoring pg_dump '${BACKUP_INPUT}' into '${PG_CONTAINER}'..."
     "$RUNTIME" exec -i "$PG_CONTAINER" pg_restore -U postgres -d corvus --clean --if-exists --no-owner --role=corvus_migrator < "$BACKUP_INPUT"
     start_app_if_needed
-    echo "pg_restore completed. Run 'corvus-dr dr-check' to verify RLS, triggers, and KEK decryptability."
+    echo "pg_restore completed. Run 'corvus-maintain dr-check' to verify RLS, triggers, and KEK decryptability."
     exit 0
 fi
 
@@ -117,7 +117,7 @@ if [[ "$BACKUP_INPUT" != s3://* && "$BACKUP_INPUT" != S3://* ]]; then
     INPUT_ARG="/restore/${BASE_NAME}"
 fi
 
-CMD=(corvus-dr restore --input "$INPUT_ARG")
+CMD=(corvus-maintain restore --input "$INPUT_ARG")
 [[ "$CLEAN" == "true" ]] && CMD+=(--clean)
 [[ "$CONFIRM_OVERWRITE" == "true" ]] && CMD+=(--confirm-overwrite)
 [[ "$AUTO_MIGRATE" == "true" ]] && CMD+=(--auto-migrate)
@@ -148,7 +148,7 @@ done
 
 stop_app_if_running
 
-echo "Running corvus-dr restore..."
+echo "Running corvus-maintain restore..."
 "$RUNTIME" run --rm \
     --network "$NETWORK" \
     "${USERNS_ARGS[@]}" \

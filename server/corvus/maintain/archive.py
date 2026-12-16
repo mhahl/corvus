@@ -23,7 +23,7 @@ from sqlalchemy import Engine, text
 
 from corvus.audit.logger import write_audit_event
 from corvus.db.engine import create_migrator_engine
-from corvus.dr.crypto_utils import (
+from corvus.maintain.crypto_utils import (
     BackupCryptoError,
     compute_file_sha256,
     compute_key_fingerprint,
@@ -846,7 +846,7 @@ def restore_backup(
             post_verify_passed: bool | None = None
             post_verify_report: dict[str, Any] | None = None
             if not skip_post_verify:
-                from corvus.dr.verify import run_dr_check
+                from corvus.maintain.verify import run_dr_check
 
                 report = run_dr_check(
                     migrator_database_url,

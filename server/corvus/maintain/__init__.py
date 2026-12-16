@@ -1,5 +1,5 @@
-"""Corvus Backup, Restore, Key Escrow, and Disaster Recovery engine."""
-from corvus.dr.archive import (
+"""Corvus Server Maintenance, KEK Lifecycle, Backup, Restore, and Disaster Recovery engine."""
+from corvus.maintain.archive import (
     ALL_RLS_TABLES,
     BACKUP_FORMAT_VERSION,
     BACKUP_TABLES,
@@ -9,8 +9,8 @@ from corvus.dr.archive import (
     create_backup,
     restore_backup,
 )
-from corvus.dr.breakglass import BreakGlassError, BreakGlassPatResult, mint_breakglass_pat
-from corvus.dr.crypto_utils import (
+from corvus.maintain.breakglass import BreakGlassError, BreakGlassPatResult, mint_breakglass_pat
+from corvus.maintain.crypto_utils import (
     BackupCryptoError,
     BackupKeypair,
     compute_key_fingerprint,
@@ -18,9 +18,9 @@ from corvus.dr.crypto_utils import (
     encrypt_file_chunked,
     generate_backup_keypair,
 )
-from corvus.dr.extract import ExtractedSecret, extract_secrets_from_archive
-from corvus.dr.metrics import MetricSample, write_prometheus_metrics
-from corvus.dr.recovery_kit import (
+from corvus.maintain.extract import ExtractedSecret, extract_secrets_from_archive
+from corvus.maintain.metrics import MetricSample, write_prometheus_metrics
+from corvus.maintain.recovery_kit import (
     RecoveryKitError,
     RecoveryPayload,
     ShamirShareBundle,
@@ -29,7 +29,18 @@ from corvus.dr.recovery_kit import (
     recover_passphrase_kit,
     split_keys_shamir,
 )
-from corvus.dr.storage import (
+from corvus.maintain.rotation import (
+    GeneratedKek,
+    KekInventory,
+    KekRotationError,
+    KekRotationResult,
+    KekVersionEntry,
+    generate_master_kek,
+    get_kek_inventory_migrator,
+    get_kek_inventory_rls,
+    rotate_master_keys,
+)
+from corvus.maintain.storage import (
     BackupObject,
     PruneResult,
     StorageConfig,
@@ -39,7 +50,7 @@ from corvus.dr.storage import (
     prune_backups,
     upload_backup,
 )
-from corvus.dr.verify import BackupVerifyReport, DRCheckReport, run_dr_check, verify_backup_archive
+from corvus.maintain.verify import BackupVerifyReport, DRCheckReport, run_dr_check, verify_backup_archive
 
 __all__ = [
     "ALL_RLS_TABLES",
@@ -55,6 +66,11 @@ __all__ = [
     "BreakGlassPatResult",
     "DRCheckReport",
     "ExtractedSecret",
+    "GeneratedKek",
+    "KekInventory",
+    "KekRotationError",
+    "KekRotationResult",
+    "KekVersionEntry",
     "MetricSample",
     "PruneResult",
     "RecoveryKitError",
@@ -72,11 +88,15 @@ __all__ = [
     "export_passphrase_kit",
     "extract_secrets_from_archive",
     "generate_backup_keypair",
+    "generate_master_kek",
+    "get_kek_inventory_migrator",
+    "get_kek_inventory_rls",
     "list_backups",
     "mint_breakglass_pat",
     "prune_backups",
     "recover_passphrase_kit",
     "restore_backup",
+    "rotate_master_keys",
     "run_dr_check",
     "split_keys_shamir",
     "upload_backup",

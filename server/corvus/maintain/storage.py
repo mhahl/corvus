@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from corvus.dr.crypto_utils import write_secret_file
+from corvus.maintain.crypto_utils import write_secret_file
 
 BACKUP_FILE_EXTENSIONS = (".corvus-backup.enc", ".corvus-backup")
 

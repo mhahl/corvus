@@ -12,7 +12,7 @@ from typing import Any
 from corvus.crd.exporters import _dump_secret_yaml
 from corvus.crd.models import API_VERSION
 from corvus.crypto.envelope import EnvelopeCrypto
-from corvus.dr.archive import BackupArchiveError, open_and_verify_archive_bundle
+from corvus.maintain.archive import BackupArchiveError, open_and_verify_archive_bundle
 from corvus.secrets.expiry import evaluate_expiry
 from corvus.secrets.schemas import SecretTypeSchemaSpec
 

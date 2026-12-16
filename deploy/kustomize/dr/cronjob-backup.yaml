@@ -41,7 +41,7 @@ spec:
             - name: backup
               image: ghcr.io/mhahl/corvus:latest
               command:
-                - corvus-dr
+                - corvus-maintain
                 - backup
                 - --keep-last
                 - "30"

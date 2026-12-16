@@ -118,24 +118,27 @@ kubectl kustomize deploy/kustomize/overlays/prod
 | **[REST API v1 Reference](docs/api.md)** | Bearer tokens, OpenAPI 3.1 (`/api/v1/openapi.json`), endpoint tables, and `curl` recipes |
 | **[ESO Integration Guide](docs/eso.md)** | Webhook schema, `SecretStore` / `ExternalSecret` manifests, and troubleshooting |
 | **[Deployment & Operations](docs/deployment-and-operations.md)** | Environment variables, PostgreSQL 16, `oauth2-proxy`, Kustomize, KEK rotation, and offboarding |
-| **[Backup, Restore & DR](docs/disaster-recovery.md)** | Write-only encrypted snapshots (`corvus-dr`), S3/CNPG PITR, M-of-N Shamir KEK escrow, granular extraction, and DR drills |
+| **[Backup, Restore & DR](docs/disaster-recovery.md)** | Write-only encrypted snapshots (`corvus-maintain`), S3/CNPG PITR, M-of-N Shamir KEK escrow, granular extraction, and DR drills |
 | **[Developer & Testing Guide](docs/development.md)** | Local stack, zero-CDN asset builds, PostgreSQL RLS test suite, and migrations |
 | **[Corvus CLI](cli/README.md)** | Installation, OIDC device-flow login, command reference, and RPM builds |
 | **[Corvus Agent](agent/README.md)** | Host password/SSH rotation, `push`/`pull` modes, and Linux/FreeBSD packaging |
 
-## Server Maintenance CLI
+## Server Maintenance CLI (`corvus-maintain`)
 
-Run operational jobs using the `corvus_migrator` database role:
+Run Day-2, KEK rotation, and DR operations under `corvus_migrator` via `corvus-maintain` (also aliased on `flask --app corvus:create_app`):
 
 ```bash
-flask --app corvus:create_app migrate
-flask --app corvus:create_app seed
-flask --app corvus:create_app rotate-keys
-flask --app corvus:create_app check-expiring --days 30 --fail-on-expired
-flask --app corvus:create_app revoke-user --subject dev@corvus.local
-flask --app corvus:create_app audit-prune --older-than-days 90
-corvus-dr backup -o /backups/ -o s3://corvus-backups/prod/
-corvus-dr dr-check
+corvus-maintain migrate
+corvus-maintain seed
+corvus-maintain generate-kek --merge-env --output-format env
+corvus-maintain kek-status
+corvus-maintain rotate-keys --dry-run
+corvus-maintain rotate-keys
+corvus-maintain check-expiring --days 30 --fail-on-expired
+corvus-maintain revoke-user --subject dev@corvus.local
+corvus-maintain audit-prune --older-than-days 90
+corvus-maintain backup -o /backups/ -o s3://corvus-backups/prod/
+corvus-maintain dr-check
 ```
 
 ## License

@@ -14,7 +14,7 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from corvus.dr.crypto_utils import (
+from corvus.maintain.crypto_utils import (
     BackupCryptoError,
     NONCE_SIZE,
     SALT_SIZE,
@@ -414,7 +414,7 @@ class ShamirShareBundle:
             f"{token}\n\n"
             "----------------------------------------------------------------------\n"
             "RECOVERY COMMAND (AIR-GAPPED / ZERO DB ACCESS REQUIRED):\n"
-            f"  corvus-dr recover-keys --share '<SHARE_1>' ... ({self.threshold} shares)\n"
+            f"  corvus-maintain recover-keys --share '<SHARE_1>' ... ({self.threshold} shares)\n"
             "======================================================================\n"
         )
 

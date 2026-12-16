@@ -28,12 +28,12 @@ spec:
           command:
             - sh
             - -c
-            - flask --app corvus:create_app migrate && flask --app corvus:create_app seed
+            - corvus-maintain migrate && corvus-maintain seed
+          # Least privilege: mounts only corvus-config and corvus-migrator-secrets
+          # (never mounts corvus-app-secrets / CORVUS_MASTER_KEY).
           envFrom:
             - configMapRef:
                 name: corvus-config
-            - secretRef:
-                name: corvus-app-secrets
             - secretRef:
                 name: corvus-migrator-secrets
           securityContext:

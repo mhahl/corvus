@@ -13,13 +13,13 @@ from sqlalchemy import text
 
 from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.engine import create_app_engine, create_migrator_engine
-from corvus.dr.archive import (
+from corvus.maintain.archive import (
     ALL_RLS_TABLES,
     BackupArchiveError,
     get_alembic_head_revision,
     open_and_verify_archive_bundle,
 )
-from corvus.dr.crypto_utils import compute_key_fingerprint
+from corvus.maintain.crypto_utils import compute_key_fingerprint
 
 REQUIRED_TRIGGERS: tuple[tuple[str, str], ...] = (
     ("secret_versions", "trg_secret_versions_immutable"),

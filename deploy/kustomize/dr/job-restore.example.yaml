@@ -2,7 +2,7 @@
 #
 # BEFORE APPLYING:
 # 1. Scale Corvus Deployment to 0 replicas: kubectl -n corvus scale deploy/corvus --replicas=0
-# 2. Reconstruct Master KEKs + Backup Private Key offline via: corvus-dr recover-keys
+# 2. Reconstruct Master KEKs + Backup Private Key offline via: corvus-maintain recover-keys
 # 3. Populate corvus-app-secrets (with recovered CORVUS_MASTER_KEYS_JSON),
 #    corvus-migrator-secrets, and a temporary Secret 'corvus-restore-key' containing
 #    CORVUS_BACKUP_PRIVATE_KEY (or CORVUS_BACKUP_PASSPHRASE).
@@ -11,10 +11,10 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: corvus-dr-restore
+  name: corvus-maintain-restore
   namespace: corvus
   labels:
-    app.kubernetes.io/name: corvus-dr-restore
+    app.kubernetes.io/name: corvus-maintain-restore
     app.kubernetes.io/part-of: corvus
 spec:
   backoffLimit: 0
@@ -45,12 +45,12 @@ spec:
             - -eu
             - -c
             - |
-              corvus-dr restore \
+              corvus-maintain restore \
                 --input "$BACKUP_INPUT_URI" \
                 --auto-migrate \
                 --clean \
                 --confirm-overwrite
-              corvus-dr dr-check
+              corvus-maintain dr-check
           envFrom:
             - secretRef:
                 name: corvus-migrator-secrets

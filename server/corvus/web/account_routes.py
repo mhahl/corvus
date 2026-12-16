@@ -11,8 +11,9 @@ from sqlalchemy import func, select, text
 
 from corvus.api.v1.auth_device import DEVICE_AAD_NAMESPACE, get_external_base_url, normalize_user_code
 from corvus.auth.personal_token import PAT_MAX_EXPIRES_DAYS, create_personal_access_token
-from corvus.db.models import Node, OidcUser, PersonalAccessToken, PlatformSetting
+from corvus.db.models import AuditLog, Node, OidcUser, PersonalAccessToken, PlatformSetting
 from corvus.db.rls import rls_session
+from corvus.maintain.rotation import get_kek_inventory_rls
 from corvus.rbac.service import has_permission
 from corvus.secrets.service import CorvusError, NotFoundError
 from corvus.settings import (
@@ -235,21 +236,15 @@ def settings_view():
         show_platform_tab = bool(nav_perms["can_view_rbac"] or nav_perms["can_view_audit"])
         can_manage_app_name = has_permission(session, None, "roles", "update")
         platform_info: dict[str, Any] | None = None
+        kek_inventory = None
+        dr_activity: dict[str, Any] = {}
         if show_platform_tab:
-            stats_row = session.execute(
-                text(
-                    """
-                    SELECT total_versions, versions_needing_rewrap, key_versions, schema_revision
-                    FROM app.get_platform_encryption_stats(:active_ver)
-                    """
-                ),
-                {"active_ver": cfg.active_key_version},
-            ).mappings().first()
+            kek_inventory = get_kek_inventory_rls(session, cfg)
             platform_info = {
                 "environment": cfg.environment,
                 "cipher": "AES-256-GCM",
                 "active_key_version": cfg.active_key_version,
-                "loaded_key_versions": sorted(cfg.master_keys.keys()),
+                "loaded_key_versions": kek_inventory.loaded_key_versions,
                 "reveal_timeout_seconds": runtime.reveal_timeout_seconds,
                 "expiry_warning_days": runtime.expiry_warning_days,
                 "eso_audit_dedupe_seconds": runtime.eso_audit_dedupe_seconds,
@@ -260,26 +255,39 @@ def settings_view():
                 "pat_max_ttl_days": runtime.pat_max_ttl_days,
                 "audit_retention_days": runtime.audit_retention_days,
                 "require_proxy_secret": cfg.require_proxy_secret,
-                "total_versions": int(stats_row["total_versions"]) if stats_row else 0,
-                "versions_needing_rewrap": int(stats_row["versions_needing_rewrap"]) if stats_row else 0,
-                "db_key_versions": list(stats_row["key_versions"] or []) if stats_row else [],
-                "schema_revision": stats_row["schema_revision"] if stats_row else "unknown",
+                "total_versions": kek_inventory.total_versions,
+                "versions_needing_rewrap": kek_inventory.versions_needing_rewrap,
+                "db_key_versions": kek_inventory.db_key_versions,
+                "schema_revision": kek_inventory.schema_revision,
             }
+            if nav_perms["can_view_audit"]:
+                for action_key in ("rotate_keys", "backup_create", "backup_restore"):
+                    latest_ev = session.scalar(
+                        select(AuditLog)
+                        .where(AuditLog.action == action_key)
+                        .order_by(AuditLog.id.desc())
+                        .limit(1)
+                    )
+                    if latest_ev is not None:
+                        dr_activity[action_key] = {
+                            "timestamp": latest_ev.timestamp,
+                            "actor_id": latest_ev.actor_id,
+                            "status": latest_ev.status,
+                            "details": latest_ev.details or {},
+                        }
 
-        runtime = get_runtime_settings(
-        current_app.extensions["corvus_engine"],
-        cfg,
-    )
     return render_template(
-            "settings.html",
-            active_nav="settings",
-            ctx=ctx,
-            nav_perms=nav_perms,
-            show_platform_tab=show_platform_tab,
-            platform_info=platform_info,
-            can_manage_app_name=can_manage_app_name,
-            initial_settings_tab="appearance",
-        )
+        "settings.html",
+        active_nav="settings",
+        ctx=ctx,
+        nav_perms=nav_perms,
+        show_platform_tab=show_platform_tab,
+        platform_info=platform_info,
+        kek_inventory=kek_inventory,
+        dr_activity=dr_activity,
+        can_manage_app_name=can_manage_app_name,
+        initial_settings_tab="appearance",
+    )
 
 
 @web_bp.route("/settings/app-name", methods=["POST"])

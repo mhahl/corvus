@@ -72,7 +72,7 @@ spec:
   method: barmanObjectStore
 ---
 # 3. Point-in-Time Recovery (PITR) Cluster Bootstrap Template (use during DR)
-# After the recovered cluster becomes Ready, ALWAYS run: corvus-dr dr-check
+# After the recovered cluster becomes Ready, ALWAYS run: corvus-maintain dr-check
 #
 # apiVersion: postgresql.cnpg.io/v1
 # kind: Cluster

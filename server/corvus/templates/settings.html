@@ -221,72 +221,206 @@
     <!-- Tab 2: Platform & Security (Admin / RBAC / Audit Only) -->
     {% if show_platform_tab and platform_info %}
     <div role="tabpanel" x-show="isPlatform" x-cloak class="space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <!-- Envelope Encryption & KEK Rotation Status -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <!-- Envelope Encryption & KEK Rotation Status (Strictly Read-Only) -->
         <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
           <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
             <h2 class="sg-heading text-sm font-semibold">Envelope encryption &amp; key versions</h2>
-            {% if platform_info.versions_needing_rewrap > 0 %}
+            {% if kek_inventory and kek_inventory.missing_db_key_versions %}
+            <span class="badge badge-soft badge-error badge-xs font-mono tabular-nums">Missing KEK</span>
+            {% elif platform_info.versions_needing_rewrap > 0 %}
             <span class="badge badge-soft badge-warning badge-xs font-mono tabular-nums">{{ platform_info.versions_needing_rewrap }} pending re-wrap</span>
+            {% elif kek_inventory and kek_inventory.retirable_key_versions %}
+            <span class="badge badge-soft badge-info badge-xs">Ready to retire old KEK</span>
             {% else %}
             <span class="badge badge-soft badge-success badge-xs" title="All encrypted secret versions use the active master KEK">All synced</span>
             {% endif %}
           </div>
-          <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
-              <dt class="text-base-content/70">Envelope cipher</dt>
-              <dd class="font-mono mt-0.5">{{ platform_info.cipher }} (per-version DEK)</dd>
+
+          <div class="p-4 space-y-4 text-xs">
+            {% if kek_inventory and kek_inventory.missing_db_key_versions %}
+            <div role="alert" class="rounded-field border border-error/40 bg-error/10 px-3 py-2 text-error flex items-start gap-2">
+              {{ icon('alert-triangle', 16, 'mt-0.5') }}
+              <div>
+                <div class="font-semibold">Missing Master KEK version(s) in runtime config</div>
+                <p class="mt-0.5 text-[11px] opacity-90">
+                  Stored secret versions reference
+                  {% for mv in kek_inventory.missing_db_key_versions %}<code class="font-mono">kek-v{{ mv }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+                  which is not loaded in <code>CORVUS_MASTER_KEYS_JSON</code>. Restore the missing key(s) immediately before attempting reads or rotation.
+                </p>
+              </div>
             </div>
-            <div>
-              <dt class="text-base-content/70">Active master KEK</dt>
-              <dd class="font-mono tabular-nums mt-0.5">kek-v{{ platform_info.active_key_version }}</dd>
+            {% elif kek_inventory and kek_inventory.retirable_key_versions and platform_info.versions_needing_rewrap == 0 %}
+            <div class="rounded-field border border-info/30 bg-info/10 px-3 py-2 text-base-content/90 flex items-start gap-2">
+              {{ icon('shield-check', 16, 'mt-0.5 text-info') }}
+              <div class="text-[11px]">
+                <span class="font-semibold">100% synced to <code class="font-mono">kek-v{{ platform_info.active_key_version }}</code>.</span>
+                {% for rv in kek_inventory.retirable_key_versions %}<code class="font-mono">kek-v{{ rv }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+                has 0 stored versions and can be removed from runtime <code>CORVUS_MASTER_KEYS_JSON</code> after updating offline DR escrow.
+              </div>
             </div>
-            <div>
-              <dt class="text-base-content/70">Loaded KEK versions</dt>
-              <dd class="flex flex-wrap gap-1 mt-0.5">
-                {% for kv in platform_info.loaded_key_versions %}
-                <span class="badge badge-ghost badge-xs font-mono tabular-nums">kek-v{{ kv }}</span>
-                {% endfor %}
-              </dd>
+            {% endif %}
+
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <dt class="text-base-content/70">Envelope cipher</dt>
+                <dd class="font-mono mt-0.5">{{ platform_info.cipher }} (per-version DEK)</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Active master KEK</dt>
+                <dd class="font-mono tabular-nums mt-0.5">kek-v{{ platform_info.active_key_version }}</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Loaded KEK versions</dt>
+                <dd class="flex flex-wrap gap-1 mt-0.5">
+                  {% for kv in platform_info.loaded_key_versions %}
+                  <span class="badge badge-ghost badge-xs font-mono tabular-nums">kek-v{{ kv }}</span>
+                  {% endfor %}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Stored SecretVersions</dt>
+                <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.total_versions }} total</dd>
+              </div>
+            </dl>
+
+            {% if kek_inventory and kek_inventory.entries %}
+            <div class="border border-base-300 rounded-field overflow-x-auto">
+              <table class="table table-xs w-full">
+                <thead>
+                  <tr class="bg-base-200/70 text-[11px] text-base-content/70">
+                    <th>Key</th>
+                    <th>Fingerprint</th>
+                    <th class="text-right">Versions</th>
+                    <th class="text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for entry in kek_inventory.entries %}
+                  <tr>
+                    <td class="font-mono tabular-nums font-medium">kek-v{{ entry.key_version }}</td>
+                    <td class="font-mono text-[11px] text-base-content/75">{{ entry.fingerprint or 'not loaded' }}</td>
+                    <td class="font-mono tabular-nums text-right">
+                      {{ entry.version_count }}{% if platform_info.total_versions > 0 %} <span class="text-base-content/60">({{ '%.0f'|format(entry.share_percent) }}%)</span>{% endif %}
+                    </td>
+                    <td class="text-right">
+                      {% if entry.status == 'active' %}
+                      <span class="badge badge-soft badge-success badge-xs">Active</span>
+                      {% elif entry.status == 'pending' %}
+                      <span class="badge badge-soft badge-warning badge-xs">Pending re-wrap</span>
+                      {% elif entry.status == 'retirable' %}
+                      <span class="badge badge-soft badge-info badge-xs">Ready to retire</span>
+                      {% else %}
+                      <span class="badge badge-soft badge-error badge-xs">Missing from env</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
             </div>
-            <div>
-              <dt class="text-base-content/70">Stored SecretVersions</dt>
-              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.total_versions }} total</dd>
-            </div>
-          </dl>
+            {% endif %}
+
+            <details class="rounded-field border border-base-300 bg-base-200/40">
+              <summary class="px-3 py-2 cursor-pointer font-medium flex items-center gap-1.5 select-none">
+                {{ icon('terminal', 14) }}
+                <span>CLI rotation &amp; DR commands (<code class="font-mono">corvus-maintain</code>)</span>
+              </summary>
+              <div class="px-3 pb-3 pt-1 space-y-2 border-t border-base-300 text-[11px] text-base-content/80">
+                <p>Master KEK rotation and DR operations run strictly out-of-band under <code class="font-mono">corvus_migrator</code>:</p>
+                <pre class="rounded-field bg-base-300/60 p-2.5 font-mono text-[11px] overflow-x-auto leading-relaxed"># 1. Generate next KEK &amp; merge with current CORVUS_MASTER_KEYS_JSON
+corvus-maintain generate-kek --merge-env --output-format env
+
+# 2. Roll pods with dual-KEK config, then inspect status
+corvus-maintain kek-status
+
+# 3. Preview &amp; re-wrap existing DEKs (batched, audited, verified)
+corvus-maintain rotate-keys --dry-run
+corvus-maintain rotate-keys
+
+# 4. Refresh offline DR recovery kit &amp; verify DR posture
+corvus-maintain export-recovery-kit --mode shamir --threshold 3 --shares 5 -o ./shamir-cards/
+corvus-maintain dr-check</pre>
+              </div>
+            </details>
+          </div>
         </section>
 
-        <!-- Runtime Security Policy -->
-        <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
-          <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
-            <h2 class="sg-heading text-sm font-semibold">Runtime security policy</h2>
-            <span class="badge badge-ghost badge-xs font-mono">{{ platform_info.environment }}</span>
-          </div>
-          <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
-              <dt class="text-base-content/70">Reveal ceiling</dt>
-              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.reveal_timeout_seconds }}s</dd>
+        <div class="space-y-5">
+          <!-- Runtime Security Policy -->
+          <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+            <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+              <h2 class="sg-heading text-sm font-semibold">Runtime security policy</h2>
+              <span class="badge badge-ghost badge-xs font-mono">{{ platform_info.environment }}</span>
             </div>
-            <div>
-              <dt class="text-base-content/70">Expiry warning window</dt>
-              <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.expiry_warning_days }} day(s)</dd>
+            <dl class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <dt class="text-base-content/70">Reveal ceiling</dt>
+                <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.reveal_timeout_seconds }}s</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Expiry warning window</dt>
+                <dd class="font-mono tabular-nums mt-0.5">{{ platform_info.expiry_warning_days }} day(s)</dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Proxy shared secret</dt>
+                <dd class="mt-0.5">
+                  {% if platform_info.require_proxy_secret %}
+                  <span class="badge badge-soft badge-success badge-xs">Enforced</span>
+                  {% else %}
+                  <span class="badge badge-soft badge-warning badge-xs">Disabled</span>
+                  {% endif %}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-base-content/70">Schema revision</dt>
+                <dd class="font-mono tabular-nums mt-0.5 truncate">{{ platform_info.schema_revision }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Read-Only DR & Maintenance Activity -->
+          {% if nav_perms.can_view_audit %}
+          <section class="card card-border bg-base-100 border-base-300 overflow-hidden">
+            <div class="sg-box-bar px-4 py-2.5 border-b border-base-300 flex items-center justify-between gap-2">
+              <h2 class="sg-heading text-sm font-semibold">DR &amp; maintenance activity</h2>
+              <a href="{{ url_for('web.audit_view') }}" class="link link-hover text-xs text-primary">View audit log</a>
             </div>
-            <div>
-              <dt class="text-base-content/70">Proxy shared secret</dt>
-              <dd class="mt-0.5">
-                {% if platform_info.require_proxy_secret %}
-                <span class="badge badge-soft badge-success badge-xs">Enforced</span>
-                {% else %}
-                <span class="badge badge-soft badge-warning badge-xs">Disabled</span>
-                {% endif %}
-              </dd>
-            </div>
-            <div>
-              <dt class="text-base-content/70">Schema revision</dt>
-              <dd class="font-mono tabular-nums mt-0.5 truncate">{{ platform_info.schema_revision }}</dd>
-            </div>
-          </dl>
-        </section>
+            <dl class="px-4 py-1 divide-y divide-base-300 text-xs">
+              <div class="py-2.5 flex items-center justify-between gap-3">
+                <dt class="text-base-content/70">Last KEK rotation</dt>
+                <dd class="font-mono tabular-nums text-right">
+                  {% if dr_activity.get('rotate_keys') %}
+                  <span title="{{ dr_activity['rotate_keys']['timestamp']|utc_iso }}">{{ dr_activity['rotate_keys']['timestamp']|utc_iso }}</span>
+                  {% else %}
+                  <span class="text-base-content/50">Never recorded</span>
+                  {% endif %}
+                </dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-3">
+                <dt class="text-base-content/70">Last snapshot backup</dt>
+                <dd class="font-mono tabular-nums text-right">
+                  {% if dr_activity.get('backup_create') %}
+                  <span title="{{ dr_activity['backup_create']['timestamp']|utc_iso }}">{{ dr_activity['backup_create']['timestamp']|utc_iso }}</span>
+                  {% else %}
+                  <span class="text-base-content/50">Never recorded</span>
+                  {% endif %}
+                </dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-3">
+                <dt class="text-base-content/70">Last DR restore</dt>
+                <dd class="font-mono tabular-nums text-right">
+                  {% if dr_activity.get('backup_restore') %}
+                  <span title="{{ dr_activity['backup_restore']['timestamp']|utc_iso }}">{{ dr_activity['backup_restore']['timestamp']|utc_iso }}</span>
+                  {% else %}
+                  <span class="text-base-content/50">None recorded</span>
+                  {% endif %}
+                </dd>
+              </div>
+            </dl>
+          </section>
+          {% endif %}
+        </div>
       </div>
 
       {% if can_manage_app_name %}

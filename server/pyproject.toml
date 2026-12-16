@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.scripts]
-corvus-dr = "corvus.dr.standalone:main"
+corvus-maintain = "corvus.maintain.standalone:main"
 
 [project.optional-dependencies]
 s3 = [

@@ -1,0 +1,83 @@
+# Example one-shot Kubernetes Job for batched Master KEK DEK re-wrapping under corvus_migrator.
+#
+# BEFORE APPLYING:
+# 1. Generate next KEK & merge dual-KEK config offline:
+#      corvus-maintain generate-kek --merge-env --output-format k8s-secret
+# 2. Update corvus-app-secrets with BOTH old and new KEKs in CORVUS_MASTER_KEYS_JSON
+#    and set CORVUS_ACTIVE_KEY_VERSION to the new version.
+# 3. Roll all live Corvus runtime pods and verify they are Ready:
+#      kubectl -n corvus rollout status deploy/corvus
+# 4. Run this Job to re-wrap existing SecretVersion DEKs in batches (audits rotate_keys
+#    and verifies AES-256-GCM decryptability automatically).
+# 5. Update offline DR escrow (corvus-maintain export-recovery-kit) before removing old KEKs
+#    from runtime CORVUS_MASTER_KEYS_JSON.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: corvus-rotate-keys
+  namespace: corvus
+  labels:
+    app.kubernetes.io/name: corvus-rotate-keys
+    app.kubernetes.io/part-of: corvus
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: corvus-rotate-keys
+        app.kubernetes.io/part-of: corvus
+    spec:
+      serviceAccountName: corvus
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rotate-keys
+          image: ghcr.io/mhahl/corvus:latest
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              corvus-maintain kek-status
+              corvus-maintain rotate-keys --yes --batch-size 500
+              corvus-maintain kek-status --fail-on-pending
+          # Mounts only corvus-migrator-secrets + Master KEK keys (no Flask/proxy secrets needed).
+          env:
+            - name: CORVUS_MASTER_KEYS_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: corvus-app-secrets
+                  key: CORVUS_MASTER_KEYS_JSON
+            - name: CORVUS_ACTIVE_KEY_VERSION
+              valueFrom:
+                secretKeyRef:
+                  name: corvus-app-secrets
+                  key: CORVUS_ACTIVE_KEY_VERSION
+          envFrom:
+            - secretRef:
+                name: corvus-migrator-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

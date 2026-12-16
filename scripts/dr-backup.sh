@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Corvus Docker/Podman host backup script.
-# Supports encrypted portable 'corvus-dr backup' snapshots (default) and optional '--pg-dump'.
+# Supports encrypted portable 'corvus-maintain backup' snapshots (default) and optional '--pg-dump'.
 set -euo pipefail
 
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
@@ -77,7 +77,7 @@ if [[ "$RUNTIME" == "podman" ]]; then
     USERNS_ARGS=(--userns=keep-id:uid=10001,gid=10001)
 fi
 
-CMD=(corvus-dr backup -o /backups/)
+CMD=(corvus-maintain backup -o /backups/)
 if [[ -n "$S3_MIRROR" ]]; then
     CMD+=(-o "$S3_MIRROR")
 fi

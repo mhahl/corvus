@@ -14,16 +14,16 @@ from typing import Any
 
 import pytest
 
-from corvus.dr.archive import BACKUP_FORMAT_VERSION, BackupArchiveError, open_and_verify_archive_bundle
-from corvus.dr.crypto_utils import (
+from corvus.maintain.archive import BACKUP_FORMAT_VERSION, BackupArchiveError, open_and_verify_archive_bundle
+from corvus.maintain.crypto_utils import (
     BACKUP_MAGIC,
     BackupCryptoError,
     decrypt_file_chunked,
     encrypt_file_chunked,
     generate_backup_keypair,
 )
-from corvus.dr.metrics import MetricSample, write_prometheus_metrics
-from corvus.dr.storage import (
+from corvus.maintain.metrics import MetricSample, write_prometheus_metrics
+from corvus.maintain.storage import (
     StorageConfig,
     download_backup,
     list_backups,

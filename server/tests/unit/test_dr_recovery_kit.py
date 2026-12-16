@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from corvus.dr.crypto_utils import generate_backup_keypair
-from corvus.dr.recovery_kit import (
+from corvus.maintain.crypto_utils import generate_backup_keypair
+from corvus.maintain.recovery_kit import (
     RecoveryKitError,
     RecoveryPayload,
     _gf_inv,
@@ -25,7 +25,7 @@ from corvus.dr.recovery_kit import (
     split_keys_shamir,
     write_shamir_cards,
 )
-from corvus.dr.standalone import cli as dr_cli
+from corvus.maintain.standalone import cli as dr_cli
 
 
 def _sample_payload(*, include_backup_key: bool = True) -> RecoveryPayload:
@@ -127,7 +127,7 @@ def test_passphrase_recovery_kit_roundtrip_and_tamper() -> None:
 
 
 def test_airgapped_cli_export_and_recover_zero_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify corvus-dr recover-keys works with ZERO CORVUS_* env variables set."""
+    """Verify corvus-maintain recover-keys works with ZERO CORVUS_* env variables set."""
     runner = CliRunner()
     kp = generate_backup_keypair()
     priv_file = tmp_path / "bsec.key"
