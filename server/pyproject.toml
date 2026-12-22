@@ -18,7 +18,7 @@ dependencies = [
     "PyYAML>=6.0.5,<7.0",
     "cryptography>=51.0.1,<52.0",
     "argon2-cffi>=25.1.0,<26.0",
-    "structlog>=24.4.0,<26.0",
+    "structlog>=26.1.0,<27.0",
     "click>=8.5.1,<9.0",
 ]
 
