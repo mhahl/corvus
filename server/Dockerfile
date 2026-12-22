@@ -34,7 +34,7 @@ RUN mkdir -p /build/licenses \
       done
 
 # Stage 2: Minimal non-root Python 3.12 runtime
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ARG INSTALL_DEV=false
 
