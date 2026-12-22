@@ -638,6 +638,9 @@ def test_subtree_purge_blocks_hidden_descendants_and_skips_in_empty_trash(pg_app
 
         # 4. Admin with full permissions can purge the remaining subtree
         purge_node(session, node_id=parent_dir_id)
+
+    # Verify in a fresh session so SQLAlchemy's identity map does not return cached pre-cascade rows
+    with rls_session(sf, ADMIN_CTX) as session:
         assert session.get(Node, parent_dir_id) is None
         assert session.get(Node, hidden_sec_id) is None
 
