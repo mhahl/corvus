@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: System :: Systems Administration",
 ]
 dependencies = [
-    "click>=8.1.0",
+    "click>=8.5.1",
     "PyYAML>=6.0.0",
 ]
 
