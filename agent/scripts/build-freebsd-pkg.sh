@@ -26,6 +26,8 @@ install -m 0755 "${ROOT_DIR}/packaging/freebsd/corvus_agent" "${STAGEDIR}/usr/lo
 install -m 0600 "${ROOT_DIR}/packaging/config.toml.example" "${STAGEDIR}/usr/local/etc/corvus/config.toml.sample"
 install -m 0644 "${ROOT_DIR}/packaging/man/corvus-agent.8" "${STAGEDIR}/usr/local/share/man/man8/corvus-agent.8"
 install -m 0644 "${ROOT_DIR}/packaging/man/corvus-agent.toml.5" "${STAGEDIR}/usr/local/share/man/man5/corvus-agent.toml.5"
+install -d -m 0755 "${STAGEDIR}/usr/local/share/licenses/corvus-agent-${VERSION}"
+install -m 0644 "${ROOT_DIR}/LICENSE" "${STAGEDIR}/usr/local/share/licenses/corvus-agent-${VERSION}/LICENSE"
 
 cat > "${STAGEDIR}/+MANIFEST" << EOF
 name: "corvus-agent"

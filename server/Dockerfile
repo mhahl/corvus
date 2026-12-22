@@ -7,6 +7,31 @@ COPY frontend ./frontend
 COPY corvus/templates ./corvus/templates
 COPY corvus/static/js ./corvus/static/js
 RUN npm run build
+RUN mkdir -p /build/licenses \
+    && for pkg in \
+      @alpinejs/csp \
+      @codemirror/autocomplete \
+      @codemirror/commands \
+      @codemirror/lang-yaml \
+      @codemirror/language \
+      @codemirror/lint \
+      @codemirror/search \
+      @codemirror/state \
+      @codemirror/view \
+      @fontsource-variable/inter \
+      @fontsource-variable/jetbrains-mono \
+      @fontsource-variable/plus-jakarta-sans \
+      @lezer/highlight \
+      daisyui \
+      htmx.org \
+      js-yaml \
+      tailwindcss; do \
+        dest="/build/licenses/$(echo "$pkg" | tr '/' '_')"; \
+        mkdir -p "$dest"; \
+        for f in "/build/node_modules/$pkg"/LICENSE* "/build/node_modules/$pkg"/COPYING* "/build/node_modules/$pkg"/NOTICE* "/build/node_modules/$pkg"/OFL*; do \
+          if [ -f "$f" ]; then cp "$f" "$dest/"; fi; \
+        done; \
+      done
 
 # Stage 2: Minimal non-root Python 3.12 runtime
 FROM python:3.12-slim AS runtime
@@ -23,19 +48,20 @@ WORKDIR /app
 RUN groupadd --gid 10001 corvus \
     && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --create-home corvus
 
-COPY pyproject.toml alembic.ini ./
+COPY pyproject.toml alembic.ini LICENSE ./
 COPY migrations ./migrations
 COPY seeds ./seeds
 COPY corvus ./corvus
 COPY entrypoint.sh /usr/local/bin/corvus-entrypoint.sh
 
-# Copy compiled zero-CDN static assets from Stage 1
+# Copy compiled zero-CDN static assets and upstream licences from Stage 1
 COPY --from=assets /build/corvus/static/css/app.css ./corvus/static/css/app.css
 COPY --from=assets /build/corvus/static/fonts ./corvus/static/fonts
 COPY --from=assets /build/corvus/static/js/app.js ./corvus/static/js/app.js
 COPY --from=assets /build/corvus/static/js/htmx.min.js ./corvus/static/js/htmx.min.js
 COPY --from=assets /build/corvus/static/js/alpine-csp.min.js ./corvus/static/js/alpine-csp.min.js
 COPY --from=assets /build/corvus/static/js/yaml-editor.min.js ./corvus/static/js/yaml-editor.min.js
+COPY --from=assets /build/licenses ./THIRD_PARTY_LICENSES
 
 RUN if [ "$INSTALL_DEV" = "true" ]; then \
         pip install --no-cache-dir ".[dev,s3]"; \

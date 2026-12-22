@@ -143,4 +143,4 @@ corvus-maintain dr-check
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). See [THIRD_PARTY_LICENCES.md](THIRD_PARTY_LICENCES.md) for the full dependency licence inventory and compliance notes.
