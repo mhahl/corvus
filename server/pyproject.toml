@@ -10,7 +10,7 @@ license = {text = "MIT"}
 requires-python = ">=3.12"
 dependencies = [
     "Flask>=3.1.0,<4.0",
-    "gunicorn>=23.0.0,<24.0",
+    "gunicorn>=27.0.1,<28.0",
     "SQLAlchemy>=2.0.36,<3.0",
     "psycopg[binary]>=3.2.3,<4.0",
     "alembic>=1.14.0,<2.0",
