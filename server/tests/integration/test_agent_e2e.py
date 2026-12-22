@@ -135,10 +135,16 @@ def test_corvus_agent_push_pull_rbac_and_audit_dedupe_e2e(pg_app):
 
     try:
         with tempfile.TemporaryDirectory() as tmp:
+            def _write_private(path: Path, content: str) -> None:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+
             # 1. Push mode with write-only corvus-agent MachineAccount
             push_cfg_path = Path(tmp) / "push.toml"
             push_state = Path(tmp) / "push_state"
-            push_cfg_path.write_text(
+            _write_private(
+                push_cfg_path,
                 f"""
 [corvus]
 url = "{base_url}"
@@ -155,9 +161,8 @@ username = "root"
 mode = "push"
 rotate_password = true
 rotate_ssh_key = false
-"""
+""",
             )
-            os.chmod(push_cfg_path, 0o600)
             push_cfg = load_config(push_cfg_path)
             push_client = CorvusClient(push_cfg.corvus, max_retries=0)
 
@@ -189,7 +194,8 @@ rotate_ssh_key = false
             # 2. Pull mode with eso-reader MachineAccount
             pull_cfg_path = Path(tmp) / "pull.toml"
             pull_state = Path(tmp) / "pull_state"
-            pull_cfg_path.write_text(
+            _write_private(
+                pull_cfg_path,
                 f"""
 [corvus]
 url = "{base_url}"
@@ -206,9 +212,8 @@ username = "deploy"
 mode = "pull"
 rotate_password = true
 rotate_ssh_key = false
-"""
+""",
             )
-            os.chmod(pull_cfg_path, 0o600)
             pull_cfg = load_config(pull_cfg_path)
             pull_client = CorvusClient(pull_cfg.corvus, max_retries=0)
             assert verify_rbac_bindings(pull_cfg, pull_client.whoami()) == []

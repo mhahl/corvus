@@ -21,6 +21,14 @@ app = Flask(__name__)
 ISSUER = os.environ.get("DEV_OIDC_ISSUER", "http://localhost:5556/oidc").rstrip("/")
 CLIENT_ID = os.environ.get("DEV_OIDC_CLIENT_ID", "corvus-oauth2-proxy")
 CLIENT_SECRET = os.environ.get("DEV_OIDC_CLIENT_SECRET", "corvus-dev-oidc-client-secret")
+ALLOWED_REDIRECT_URIS = frozenset(
+    uri.strip()
+    for uri in os.environ.get(
+        "DEV_OIDC_ALLOWED_REDIRECT_URIS",
+        "http://localhost:4180/oauth2/callback,http://127.0.0.1:4180/oauth2/callback",
+    ).split(",")
+    if uri.strip()
+)
 
 # Ephemeral RSA-2048 signing key for local dev ID tokens
 _PRIV_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -143,27 +151,42 @@ def jwks():
     )
 
 
+def _resolve_redirect_uri(raw: str) -> str | None:
+    candidate = raw.strip()
+    for allowed in ALLOWED_REDIRECT_URIS:
+        if candidate == allowed:
+            return allowed
+    return None
+
+
 @app.route("/oidc/auth", methods=["GET", "POST"])
 def authorize():
     if request.method == "GET":
+        redirect_uri = request.args.get("redirect_uri", "")
+        allowed_redirect_uri = _resolve_redirect_uri(redirect_uri)
+        if not allowed_redirect_uri:
+            return jsonify({"error": "invalid_redirect_uri"}), 400
         return render_template_string(
             LOGIN_HTML,
             users=DEV_USERS,
-            redirect_uri=request.args.get("redirect_uri", ""),
+            redirect_uri=allowed_redirect_uri,
             state=request.args.get("state", ""),
             nonce=request.args.get("nonce", ""),
         )
 
     email = request.form.get("email", "admin@corvus.local")
     redirect_uri = request.form.get("redirect_uri", "")
+    allowed_redirect_uri = _resolve_redirect_uri(redirect_uri)
+    if not allowed_redirect_uri:
+        return jsonify({"error": "invalid_redirect_uri"}), 400
     state = request.form.get("state", "")
     nonce = request.form.get("nonce", "")
     user = DEV_USERS.get(email, DEV_USERS["admin@corvus.local"])
 
     code = secrets.token_urlsafe(24)
     _CODES[code] = {"user": user, "nonce": nonce, "exp": time.time() + 120}
-    sep = "&" if "?" in redirect_uri else "?"
-    return redirect(f"{redirect_uri}{sep}{urlencode({'code': code, 'state': state})}")
+    sep = "&" if "?" in allowed_redirect_uri else "?"
+    return redirect(f"{allowed_redirect_uri}{sep}{urlencode({'code': code, 'state': state})}")
 
 
 @app.route("/oidc/token", methods=["POST"])

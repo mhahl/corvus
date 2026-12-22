@@ -7,6 +7,7 @@ import math
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 from flask import Response, current_app, flash, redirect, render_template, request, url_for
 from sqlalchemy import func, select
@@ -341,6 +342,42 @@ def audit_export():
         )
 
 
+_ALLOWED_RETURN_ENDPOINTS = {
+    "/groups": "web.groups_view",
+    "/machine-accounts": "web.machine_accounts_view",
+    "/rbac": "web.rbac_view",
+    "/secret-types": "web.secret_types_view",
+    "/yaml": "web.yaml_console",
+}
+_ALLOWED_RETURN_FRAGMENTS = frozenset({"yaml", "roles"})
+
+
+def _safe_return_url(raw: str) -> str:
+    candidate = raw.strip()
+    if not candidate or "\\" in candidate:
+        return ""
+    parsed = urlsplit(candidate)
+    if parsed.scheme or parsed.netloc or not parsed.path.startswith("/") or parsed.path.startswith("//"):
+        return ""
+    if parsed.query:
+        return ""
+    endpoint = _ALLOWED_RETURN_ENDPOINTS.get(parsed.path)
+    if endpoint is not None:
+        base = url_for(endpoint)
+    elif parsed.path.startswith("/nodes/"):
+        raw_id = parsed.path[len("/nodes/") :]
+        try:
+            node_id = uuid.UUID(raw_id)
+        except ValueError:
+            return ""
+        base = url_for("web.node_detail", node_id=node_id)
+    else:
+        return ""
+    if parsed.fragment in _ALLOWED_RETURN_FRAGMENTS:
+        return f"{base}#{parsed.fragment}"
+    return base
+
+
 @web_bp.route("/yaml", methods=["GET", "POST"])
 def yaml_console():
     sf = current_app.extensions["corvus_session_factory"]
@@ -355,8 +392,7 @@ def yaml_console():
         if request.method == "POST":
             yaml_input = request.form.get("yaml_text", "")
             dry_run = request.form.get("mode") == "dry_run"
-            return_url = request.form.get("return_url", "").strip()
-            safe_return = return_url if (return_url.startswith("/") and not return_url.startswith("//")) else ""
+            safe_return = _safe_return_url(request.form.get("return_url", ""))
             try:
                 results = apply_yaml_documents(
                     session,
