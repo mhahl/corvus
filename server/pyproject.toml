@@ -32,7 +32,7 @@ s3 = [
 dev = [
     "pytest>=8.3.0",
     "pytest-cov>=6.0.0",
-    "ruff>=0.4.0",
+    "ruff>=0.17.8",
 ]
 
 [project.urls]
