@@ -209,7 +209,7 @@ jobs:
           (cd dist-all && sha256sum * > SHA256SUMS-agent)
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: dist-all/*
           generate_release_notes: true
