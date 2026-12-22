@@ -58,7 +58,7 @@ jobs:
 
       - name: Upload pip and tarball artifacts
         if: matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cli-pip-and-tarball
           path: |
@@ -112,7 +112,7 @@ jobs:
           ls /usr/share/man/man1/corvus-cli.1* >/dev/null
 
       - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cli-rpm-${{ matrix.label }}
           path: cli/dist/rpm-${{ matrix.label }}/*.rpm

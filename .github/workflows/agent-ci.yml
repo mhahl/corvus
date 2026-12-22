@@ -58,7 +58,7 @@ jobs:
 
       - name: Upload pip and tarball artifacts
         if: matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pip-and-tarball
           path: |
@@ -113,7 +113,7 @@ jobs:
           corvus-agent check-config --offline
 
       - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rpm-${{ matrix.label }}
           path: agent/dist/rpm-${{ matrix.label }}/*.rpm
@@ -151,7 +151,7 @@ jobs:
             test -f /usr/local/share/man/man5/corvus-agent.toml.5
 
       - name: Upload FreeBSD pkg artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: freebsd-pkg
           path: agent/dist/freebsd/*.pkg
