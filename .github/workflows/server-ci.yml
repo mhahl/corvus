@@ -5,20 +5,13 @@ permissions:
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "server/**"
-      - "cli/src/**"
-      - "cli/pyproject.toml"
-      - "agent/src/**"
-      - "agent/pyproject.toml"
-      - "deploy/compose/init-db.sql"
-      - ".github/workflows/server-ci.yml"
     tags: ["v*", "server-v*"]
   pull_request:
     branches: [main]
     paths:
       - "server/**"
+      - "!server/**/*.md"
+      - "!server/LICENSE"
       - "cli/src/**"
       - "cli/pyproject.toml"
       - "agent/src/**"
@@ -26,6 +19,10 @@ on:
       - "deploy/compose/init-db.sql"
       - ".github/workflows/server-ci.yml"
   workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
 
 jobs:
   frontend-build:

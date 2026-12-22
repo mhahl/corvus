@@ -2,17 +2,19 @@ name: CLI CI and RPM Builds
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "cli/**"
-      - ".github/workflows/cli-ci.yml"
     tags: ["v*", "cli-v*"]
   pull_request:
     branches: [main]
     paths:
       - "cli/**"
+      - "!cli/**/*.md"
+      - "!cli/LICENSE"
       - ".github/workflows/cli-ci.yml"
   workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -22,6 +24,35 @@ defaults:
     working-directory: cli
 
 jobs:
+  changes:
+    name: Detect Packaging Changes
+    runs-on: ubuntu-latest
+    outputs:
+      packaging: ${{ steps.filter.outputs.packaging }}
+    steps:
+      - name: Check out repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Evaluate changed paths
+        id: filter
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE_SHA...HEAD" | grep -qE '^(cli/(pyproject\.toml|packaging/|scripts/build-)|\.github/workflows/cli-ci\.yml$)'; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test-and-pip:
     name: Test & Build Wheel (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -67,6 +98,8 @@ jobs:
 
   build-rpm:
     name: Build & Smoke-Test RPM (${{ matrix.label }})
+    needs: [changes]
+    if: needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

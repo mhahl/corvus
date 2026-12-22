@@ -120,6 +120,7 @@ kubectl kustomize deploy/kustomize/overlays/prod
 | **[Deployment & Operations](docs/deployment-and-operations.md)** | Environment variables, PostgreSQL 16, `oauth2-proxy`, Kustomize, KEK rotation, and offboarding |
 | **[Backup, Restore & DR](docs/disaster-recovery.md)** | Write-only encrypted snapshots (`corvus-maintain`), S3/CNPG PITR, M-of-N Shamir KEK escrow, granular extraction, and DR drills |
 | **[Developer & Testing Guide](docs/development.md)** | Local stack, zero-CDN asset builds, PostgreSQL RLS test suite, and migrations |
+| **[Contributing](CONTRIBUTING.md)** | Feature-branch/PR workflow, commit conventions, CI/CD matrix, and release tags |
 | **[Corvus CLI](cli/README.md)** | Installation, OIDC device-flow login, command reference, and RPM builds |
 | **[Corvus Agent](agent/README.md)** | Host password/SSH rotation, `push`/`pull` modes, and Linux/FreeBSD packaging |
 

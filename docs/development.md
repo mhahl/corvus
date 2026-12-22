@@ -7,7 +7,7 @@ This guide covers setting up a local Corvus development environment, building ze
 ## Prerequisites & Repository Layout
 
 - **Python:** `3.12+` (server dependencies in `server/pyproject.toml`; agent in `agent/pyproject.toml`)
-- **Node.js:** `22+` (for Tailwind CSS v4, DaisyUI v5, `esbuild`, and CodeMirror 6 in `server/`)
+- **Node.js:** `26+` (matches `server/Dockerfile` and `server-ci.yml` for Tailwind CSS v4, DaisyUI v5, `esbuild`, and CodeMirror 6 in `server/`)
 - **Container Runtime:** Podman (default in `scripts/`) or Docker / Docker Compose
 
 ```text
@@ -149,3 +149,9 @@ When adding migrations under `migrations/versions/`:
 2. Grant `corvus_app` only the minimum required table/column privileges (never expose `token_hash` or sensitive credentials via table-wide `SELECT`).
 3. Keep `machine_account` principals strictly read-only (`current_setting('app.subject_type', true) <> 'machine_account'`) on all mutating RLS policies.
 4. Set `SET search_path = public, pg_temp` on any `SECURITY DEFINER` PostgreSQL function.
+
+---
+
+## Contributing & CI Workflow
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the feature-branch/PR workflow, commit conventions, tag-based release builds, and CI trigger matrix (tests run on PRs; full RPM/FreeBSD/multi-arch builds run on tags and packaging PRs).

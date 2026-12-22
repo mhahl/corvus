@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "server/**"
+      - "!server/**/*.md"
+      - "!server/LICENSE"
       - ".github/workflows/server-image.yml"
     tags:
       - "v*"
@@ -15,8 +17,14 @@ on:
       - main
     paths:
       - "server/**"
+      - "!server/**/*.md"
+      - "!server/LICENSE"
       - ".github/workflows/server-image.yml"
   workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REGISTRY: ghcr.io
