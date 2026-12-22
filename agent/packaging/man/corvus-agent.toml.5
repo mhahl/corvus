@@ -107,11 +107,13 @@ Controls symbol inclusion, custom symbol alphabet, and removal of ambiguous glyp
 .TP
 .B key_type
 Key algorithm:
-.BR ed25519
-(default),
+.BR ecdsa
+(default, using
+.B ecdsa_bits
+),
 .BR rsa ,
 or
-.BR ecdsa .
+.BR ed25519 .
 .TP
 .B rsa_bits\fR, \fBecdsa_bits
 Key sizes for RSA (default:

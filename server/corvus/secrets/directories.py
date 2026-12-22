@@ -163,6 +163,13 @@ def rename_or_move_node(
     if new_ltree != node.ancestor_ltree:
         if not has_permission(session, new_ltree, resource, "create"):
             raise PermissionDeniedError(f"Not permitted to move {resource} into destination path")
+        if node.node_type == "directory":
+            can_move_all = session.execute(
+                text("SELECT app.can_move_subtree(:node_id, CAST(:new_ltree AS ltree))"),
+                {"node_id": node.id, "new_ltree": new_ltree},
+            ).scalar_one()
+            if not can_move_all:
+                raise PermissionDeniedError("Not permitted to move one or more items within this directory")
 
     if new_full_path != node.full_path:
         conflict = session.scalar(

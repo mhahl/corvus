@@ -397,7 +397,7 @@ def _sync_ssh_pull(
     val = client.get_secret_value(secret_path, version=meta.current_version)
     public_key = str(val.data.get("public_key") or "").strip()
     private_key = str(val.data.get("private_key") or "")
-    key_type = str(val.data.get("key_type") or config.ssh_policy.key_type).strip() or "ed25519"
+    key_type = str(val.data.get("key_type") or config.ssh_policy.key_type).strip() or "ecdsa"
     if not public_key and private_key:
         public_key = derive_public_key_from_private(private_key)
     if not public_key:

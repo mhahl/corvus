@@ -123,13 +123,20 @@ def purge_node(session: Session, *, node_id: uuid.UUID) -> Node:
     if not has_permission(session, node.ancestor_ltree, resource, "purge"):
         raise PermissionDeniedError(f"Not permitted to permanently purge {node.full_path}")
 
+    can_purge_all = session.execute(
+        text("SELECT app.can_purge_subtree(:node_id)"),
+        {"node_id": node.id},
+    ).scalar_one()
+    if not can_purge_all:
+        raise PermissionDeniedError("Not permitted to permanently purge one or more items within this directory")
+
     session.delete(node)
     session.flush()
     return node
 
 
 def purge_all_trash(session: Session) -> list[str]:
-    """Permanently purge all RLS-visible soft-deleted items that the caller is permitted to purge."""
+    """Permanently purge all RLS-visible soft-deleted items whose full subtree is permitted."""
     deleted_nodes = list(
         session.scalars(
             select(Node)
@@ -145,7 +152,13 @@ def purge_all_trash(session: Session) -> list[str]:
         live = session.get(Node, node.id)
         if live is None:
             continue
+        can_purge_all = session.execute(
+            text("SELECT app.can_purge_subtree(:node_id)"),
+            {"node_id": live.id},
+        ).scalar_one()
+        if not can_purge_all:
+            continue
         purged_paths.append(live.full_path)
         session.delete(live)
-    session.flush()
+        session.flush()
     return purged_paths

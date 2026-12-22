@@ -214,7 +214,7 @@ def apply_user_ssh_files(
     authorized_keys_mode: str,
     install_client_key: bool = False,
     private_key: str | None = None,
-    key_type: str = "ed25519",
+    key_type: str = "ecdsa",
 ) -> None:
     home_path = Path(user.home_dir)
     if not home_path.exists():

@@ -27,7 +27,7 @@ symbols = "!@#%^&*()-_=+[]{}:,.?"
 exclude_ambiguous = true
 
 [ssh_policy]
-key_type = "ed25519"
+key_type = "ecdsa"
 rsa_bits = 4096
 ecdsa_bits = 384
 comment_template = "corvus-agent:{short_hostname}:{username}:{timestamp}"

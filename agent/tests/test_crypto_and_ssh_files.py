@@ -36,6 +36,17 @@ class TestCryptoAndSSHFiles(unittest.TestCase):
             self.assertNotIn(ambig, pw)
 
     @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
+    def test_generate_ssh_keypair_default_ecdsa_p384(self) -> None:
+        policy = SSHPolicyConfig()
+        self.assertEqual(policy.key_type, "ecdsa")
+        self.assertEqual(policy.ecdsa_bits, 384)
+        kp = generate_ssh_keypair(policy, comment="corvus-agent:host:root:test")
+        self.assertTrue(kp.public_key.startswith("ecdsa-sha2-nistp384 "))
+        self.assertEqual(kp.key_type, "ecdsa")
+        self.assertIn("OPENSSH PRIVATE KEY", kp.private_key)
+        self.assertTrue(kp.fingerprint_sha256.startswith("SHA256:"))
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
     def test_generate_ssh_keypair_ed25519_and_derive(self) -> None:
         policy = SSHPolicyConfig(key_type="ed25519")
         kp = generate_ssh_keypair(policy, comment="corvus-agent:host:root:test")

@@ -10,13 +10,15 @@ from corvus.auth.machine_token import generate_machine_token
 from corvus.crd.engine import apply_yaml_documents, export_all_config_yaml
 from corvus.db.models import AuditLog, MachineAccount, Node, SecretType, SecretVersion
 from corvus.db.rls import RLSContext, rls_session
-from corvus.rbac.service import create_or_update_role_binding
+from corvus.rbac.service import create_or_update_role, create_or_update_role_binding
 from corvus.secrets.service import (
     PermissionDeniedError,
     build_accessible_tree,
     create_directory,
     create_secret,
     decrypt_secret_version,
+    purge_all_trash,
+    purge_node,
     record_node_access,
     rename_or_move_node,
     restore_node,
@@ -448,5 +450,196 @@ def test_full_web_secret_lifecycle_edit_preserve_and_version_restore(pg_app):
         assert sec.current_version == 4
         assert payload["username"] == "pgadmin"
         assert payload["password"] == "initial-password-123"
+
+
+def test_subtree_move_blocks_hidden_descendants_and_allows_authorized_moves(pg_app):
+    sf = pg_app.extensions["corvus_session_factory"]
+    crypto = pg_app.extensions["corvus_crypto"]
+    mover_ctx = RLSContext(subject_type="user", subject_id="mover@corvus.local", groups=("dir-movers",))
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        src_root = create_directory(session, name="src-root", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        child_dir = create_directory(session, name="team", parent_id=src_root.id, created_by=ADMIN_CTX.subject_id)
+        dest_dir = create_directory(session, name="dest-root", parent_id=None, created_by=ADMIN_CTX.subject_id)
+
+        acct_type = session.scalar(select(SecretType).where(SecretType.name == "account"))
+        assert acct_type is not None
+        hidden_sec = create_secret(
+            session,
+            crypto,
+            name="hidden-token",
+            parent_id=child_dir.id,
+            secret_type_id=acct_type.id,
+            raw_payload={"username": "svc", "password": "top-secret-value"},
+            created_by=ADMIN_CTX.subject_id,
+        )
+
+        # Grant dir-movers directory update/create ONLY on src-root, and full read on dest-root (no secrets:update on src)
+        create_or_update_role(
+            session,
+            name="dir-mover",
+            scope="directory",
+            description="Can move directories without secret permissions",
+            rules=[{"resources": ["directories"], "verbs": ["list", "get", "create", "update"]}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="movers-src",
+            role_name="dir-mover",
+            scope_node_id=src_root.id,
+            subjects=[{"kind": "Group", "name": "dir-movers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="movers-dest-dirs",
+            role_name="dir-mover",
+            scope_node_id=dest_dir.id,
+            subjects=[{"kind": "Group", "name": "dir-movers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="movers-dest-secrets",
+            role_name="secret-viewer",
+            scope_node_id=dest_dir.id,
+            subjects=[{"kind": "Group", "name": "dir-movers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+        child_dir_id = child_dir.id
+        dest_dir_id = dest_dir.id
+        dest_ltree = dest_dir.ancestor_ltree
+        hidden_sec_id = hidden_sec.id
+        orig_sec_path = hidden_sec.full_path
+
+    # 1. Service layer blocks moving /src-root/team containing RLS-hidden secret into /dest-root
+    with rls_session(sf, mover_ctx) as session:
+        assert session.get(Node, hidden_sec_id) is None
+        with pytest.raises(PermissionDeniedError):
+            rename_or_move_node(session, node_id=child_dir_id, new_parent_id=dest_dir_id)
+
+    # 2. Raw SQL UPDATE under corvus_app is also blocked by trg_nodes_guard_subtree_move
+    with pytest.raises(ProgrammingError):
+        with rls_session(sf, mover_ctx) as session:
+            child_label = session.execute(
+                text("SELECT subpath(ancestor_ltree, nlevel(ancestor_ltree) - 1, 1)::text FROM nodes WHERE id = :id"),
+                {"id": child_dir_id},
+            ).scalar_one()
+            session.execute(
+                text(
+                    "UPDATE nodes SET parent_id = :dest_id, full_path = :new_path, "
+                    "ancestor_ltree = CAST(:new_ltree AS ltree) WHERE id = :id"
+                ),
+                {
+                    "dest_id": dest_dir_id,
+                    "new_path": "/dest-root/team",
+                    "new_ltree": f"{dest_ltree}.{child_label}",
+                    "id": child_dir_id,
+                },
+            )
+            session.flush()
+
+    # 3. Same-parent rename (ancestor_ltree unchanged) still works
+    with rls_session(sf, mover_ctx) as session:
+        renamed = rename_or_move_node(session, node_id=child_dir_id, new_name="team-renamed")
+        assert renamed.full_path == "/src-root/team-renamed"
+
+    # 4. Hidden secret remains unreadable to mover and stayed under /src-root
+    with rls_session(sf, mover_ctx) as session:
+        assert session.get(Node, hidden_sec_id) is None
+    with rls_session(sf, ADMIN_CTX) as session:
+        sec_node = session.get(Node, hidden_sec_id)
+        assert sec_node is not None
+        assert sec_node.full_path == "/src-root/team-renamed/hidden-token"
+        assert sec_node.full_path != orig_sec_path
+
+    # 5. Admin with full subtree permissions can still move the directory
+    with rls_session(sf, ADMIN_CTX) as session:
+        moved = rename_or_move_node(session, node_id=child_dir_id, new_parent_id=dest_dir_id)
+        assert moved.full_path == "/dest-root/team-renamed"
+        assert session.get(Node, hidden_sec_id).full_path == "/dest-root/team-renamed/hidden-token"
+
+
+def test_subtree_purge_blocks_hidden_descendants_and_skips_in_empty_trash(pg_app):
+    sf = pg_app.extensions["corvus_session_factory"]
+    crypto = pg_app.extensions["corvus_crypto"]
+    purger_ctx = RLSContext(subject_type="user", subject_id="purger@corvus.local", groups=("dir-purgers",))
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        parent_dir = create_directory(session, name="purge-parent", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        empty_dir = create_directory(session, name="purge-empty", parent_id=None, created_by=ADMIN_CTX.subject_id)
+        acct_type = session.scalar(select(SecretType).where(SecretType.name == "account"))
+        assert acct_type is not None
+        hidden_sec = create_secret(
+            session,
+            crypto,
+            name="protected-secret",
+            parent_id=parent_dir.id,
+            secret_type_id=acct_type.id,
+            raw_payload={"username": "ops", "password": "must-not-be-purged"},
+            created_by=ADMIN_CTX.subject_id,
+        )
+
+        # Grant dir-purgers directories:purge (and restore/list) with NO secrets permissions
+        create_or_update_role(
+            session,
+            name="dir-purger",
+            scope="directory",
+            description="Can purge directories without secret purge permission",
+            rules=[{"resources": ["directories"], "verbs": ["list", "get", "restore", "purge"]}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="purgers-parent",
+            role_name="dir-purger",
+            scope_node_id=parent_dir.id,
+            subjects=[{"kind": "Group", "name": "dir-purgers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+        create_or_update_role_binding(
+            session,
+            name="purgers-empty",
+            role_name="dir-purger",
+            scope_node_id=empty_dir.id,
+            subjects=[{"kind": "Group", "name": "dir-purgers"}],
+            actor_id=ADMIN_CTX.subject_id,
+        )
+
+        soft_delete_node(session, node_id=parent_dir.id, deleted_by=ADMIN_CTX.subject_id, recursive=True)
+        soft_delete_node(session, node_id=empty_dir.id, deleted_by=ADMIN_CTX.subject_id, recursive=False)
+        parent_dir_id = parent_dir.id
+        empty_dir_id = empty_dir.id
+        hidden_sec_id = hidden_sec.id
+
+    # 1. purge_node refuses to cascade-delete hidden secret
+    with rls_session(sf, purger_ctx) as session:
+        assert session.get(Node, hidden_sec_id) is None
+        with pytest.raises(PermissionDeniedError):
+            purge_node(session, node_id=parent_dir_id)
+
+    # 2. Raw SQL DELETE under corvus_app is also blocked by trg_nodes_guard_subtree_purge
+    with pytest.raises(ProgrammingError):
+        with rls_session(sf, purger_ctx) as session:
+            session.execute(text("DELETE FROM nodes WHERE id = :id"), {"id": parent_dir_id})
+            session.flush()
+
+    # 3. purge_all_trash skips /purge-parent (preserving hidden secret) and purges /purge-empty
+    with rls_session(sf, purger_ctx) as session:
+        purged = purge_all_trash(session)
+        assert purged == ["/purge-empty"]
+
+    with rls_session(sf, ADMIN_CTX) as session:
+        assert session.get(Node, empty_dir_id) is None
+        assert session.get(Node, parent_dir_id) is not None
+        assert session.get(Node, hidden_sec_id) is not None
+
+        # 4. Admin with full permissions can purge the remaining subtree
+        purge_node(session, node_id=parent_dir_id)
+        assert session.get(Node, parent_dir_id) is None
+        assert session.get(Node, hidden_sec_id) is None
+
 
 

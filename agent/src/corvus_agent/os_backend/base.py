@@ -55,7 +55,7 @@ class OSBackend(ABC):
         *,
         public_key: str,
         private_key: str | None = None,
-        key_type: str = "ed25519",
+        key_type: str = "ecdsa",
     ) -> None:
         """Update authorized_keys and optionally install client keypair."""
 

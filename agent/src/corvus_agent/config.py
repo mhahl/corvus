@@ -62,7 +62,7 @@ class PasswordPolicyConfig:
 
 @dataclass(frozen=True)
 class SSHPolicyConfig:
-    key_type: str = "ed25519"
+    key_type: str = "ecdsa"
     rsa_bits: int = 4096
     ecdsa_bits: int = 384
     comment_template: str = "corvus-agent:{short_hostname}:{username}:{timestamp}"
@@ -384,7 +384,7 @@ def load_config(path: str | Path | None = None) -> AgentConfig:
     ssh_raw = data.get("ssh_policy") or {}
     if not isinstance(ssh_raw, dict):
         raise ConfigError("[ssh_policy] must be a TOML table")
-    key_type = _as_str(ssh_raw.get("key_type"), field_name="ssh_policy.key_type", default="ed25519").lower()
+    key_type = _as_str(ssh_raw.get("key_type"), field_name="ssh_policy.key_type", default="ecdsa").lower()
     if key_type not in _VALID_KEY_TYPES:
         raise ConfigError(f"'ssh_policy.key_type' must be one of: {', '.join(sorted(_VALID_KEY_TYPES))}")
     rsa_bits = _as_int(ssh_raw.get("rsa_bits"), field_name="ssh_policy.rsa_bits", default=4096, minimum=2048, maximum=8192)
@@ -517,7 +517,7 @@ symbols = "!@#%^&*()-_=+[]{{}}:,.?"
 exclude_ambiguous = true
 
 [ssh_policy]
-key_type = "ed25519"
+key_type = "ecdsa"
 rsa_bits = 4096
 ecdsa_bits = 384
 comment_template = "corvus-agent:{{short_hostname}}:{{username}}:{{timestamp}}"

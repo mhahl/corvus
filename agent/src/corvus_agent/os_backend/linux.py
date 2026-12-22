@@ -82,7 +82,7 @@ class LinuxBackend(OSBackend):
         *,
         public_key: str,
         private_key: str | None = None,
-        key_type: str = "ed25519",
+        key_type: str = "ecdsa",
     ) -> None:
         user = self.get_user_info(account.username)
         apply_user_ssh_files(
