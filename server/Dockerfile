@@ -1,5 +1,5 @@
 # Stage 1: Build zero-CDN Sigaint Design System v3.0 CSS + vendored HTMX & @alpinejs/csp
-FROM node:22-alpine AS assets
+FROM node:26-alpine AS assets
 WORKDIR /build
 COPY package.json ./
 RUN npm install --no-audit --no-fund

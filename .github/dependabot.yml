@@ -51,8 +51,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    versioning-strategy: widen
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # Keep distro-compatible lower bounds for EL10/Fedora RPM builds
+      - dependency-name: "click"
+      - dependency-name: "PyYAML"
     groups:
       cli-python:
         patterns:
@@ -91,3 +96,7 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # Major PostgreSQL bumps require PGDATA mount path changes and dump/restore
+      - dependency-name: "library/postgres"
+        update-types: ["version-update:semver-major"]

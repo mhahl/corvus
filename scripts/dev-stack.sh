@@ -84,7 +84,7 @@ up_stack() {
         --network "$NET" \
         -p 4180:4180 \
         -v "$(pwd)/deploy/compose/dev/oauth2-proxy-alpha.yaml:/etc/oauth2-proxy/alpha.yaml:ro,Z" \
-        quay.io/oauth2-proxy/oauth2-proxy:v7.7.1 \
+        quay.io/oauth2-proxy/oauth2-proxy:v7.15.6 \
         --alpha-config=/etc/oauth2-proxy/alpha.yaml \
         --cookie-secret=OQINaROshtE9TcZkNAm-5dNP83e95a3D_a_b2c3d4e5= \
         --cookie-secure=false \
