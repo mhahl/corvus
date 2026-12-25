@@ -104,8 +104,8 @@ class CorvusConnectionConfig:
     allow_insecure_http: bool = False
     timeout_seconds: int = 15
     base_path: str = "/servers/{fqdn}"
-    password_secret_template: str = "{base_path}/{username}/password"
-    ssh_secret_template: str = "{base_path}/{username}/ssh"
+    login_path_template: str = "{base_path}/{username}/password"
+    ssh_path_template: str = "{base_path}/{username}/ssh"
     fqdn: str = ""
     labels: dict[str, str] = field(default_factory=dict)
 
@@ -152,8 +152,8 @@ class AccountConfig:
     create_home: bool = True
     rotate_password: bool = True
     rotate_ssh_key: bool = True
-    password_secret_path: str = ""
-    ssh_secret_path: str = ""
+    login_path_override: str = ""
+    ssh_path_override: str = ""
     authorized_keys_mode: str = "managed"
     install_client_key: bool = False
     labels: dict[str, str] = field(default_factory=dict)
@@ -172,8 +172,13 @@ class AgentConfig:
     def resolve_base_path(self) -> str:
         return _normalize_vault_path(interpolate_template(self.corvus.base_path, self.host_vars)).rstrip("/")
 
-    def resolve_password_path(self, account: AccountConfig) -> str:
-        template = account.password_secret_path or self.corvus.password_secret_template
+    def resolve_vault_path(self, account: AccountConfig, kind: str) -> str:
+        if kind == "login":
+            template = account.login_path_override or self.corvus.login_path_template
+        elif kind == "ssh":
+            template = account.ssh_path_override or self.corvus.ssh_path_template
+        else:
+            raise ConfigError(f"Unknown credential path kind: {kind}")
         return _normalize_vault_path(
             interpolate_template(
                 template,
@@ -183,16 +188,11 @@ class AgentConfig:
             )
         )
 
+    def resolve_password_path(self, account: AccountConfig) -> str:
+        return self.resolve_vault_path(account, "login")
+
     def resolve_ssh_path(self, account: AccountConfig) -> str:
-        template = account.ssh_secret_path or self.corvus.ssh_secret_template
-        return _normalize_vault_path(
-            interpolate_template(
-                template,
-                self.host_vars,
-                username=account.username,
-                base_path=self.resolve_base_path(),
-            )
-        )
+        return self.resolve_vault_path(account, "ssh")
 
 
 def resolve_default_config_path(explicit_path: str | Path | None = None) -> Path:
@@ -423,12 +423,12 @@ def load_config(path: str | Path | None = None) -> AgentConfig:
             field_name="corvus.base_path",
             default="/servers/{fqdn}",
         ),
-        password_secret_template=_as_str(
+        login_path_template=_as_str(
             corvus_raw.get("password_secret_template"),
             field_name="corvus.password_secret_template",
             default="{base_path}/{username}/password",
         ),
-        ssh_secret_template=_as_str(
+        ssh_path_template=_as_str(
             corvus_raw.get("ssh_secret_template"),
             field_name="corvus.ssh_secret_template",
             default="{base_path}/{username}/ssh",
@@ -598,10 +598,10 @@ def load_config(path: str | Path | None = None) -> AgentConfig:
                 create_home=_as_bool(acc.get("create_home"), field_name=f"accounts[{idx}].create_home", default=True),
                 rotate_password=rotate_pw,
                 rotate_ssh_key=rotate_ssh,
-                password_secret_path=_as_str(
+                login_path_override=_as_str(
                     acc.get("password_secret_path"), field_name=f"accounts[{idx}].password_secret_path"
                 ),
-                ssh_secret_path=_as_str(acc.get("ssh_secret_path"), field_name=f"accounts[{idx}].ssh_secret_path"),
+                ssh_path_override=_as_str(acc.get("ssh_secret_path"), field_name=f"accounts[{idx}].ssh_secret_path"),
                 authorized_keys_mode=auth_keys_mode,
                 install_client_key=_as_bool(
                     acc.get("install_client_key"), field_name=f"accounts[{idx}].install_client_key", default=False
@@ -634,11 +634,11 @@ def render_example_config(
     base_path: str = "/servers/{fqdn}",
     fqdn: str = "",
     ca_file: str = "",
-    password_mode: str = "grouped",
+    policy_mode: str = "grouped",
     config_path_hint: str | None = None,
 ) -> str:
-    if password_mode not in _VALID_PASSWORD_MODES:
-        raise ConfigError(f"Unsupported password mode '{password_mode}'; expected one of: {', '.join(sorted(_VALID_PASSWORD_MODES))}")
+    if policy_mode not in _VALID_PASSWORD_MODES:
+        raise ConfigError(f"Unsupported policy mode '{policy_mode}'; expected one of: {', '.join(sorted(_VALID_PASSWORD_MODES))}")
     hint = config_path_hint or (FREEBSD_CONFIG_PATH if sys.platform.startswith("freebsd") else DEFAULT_CONFIG_PATH)
     fqdn_line = f'fqdn = "{fqdn}"' if fqdn else '# fqdn = "web01.prod.example.com"'
     return f"""# {hint} - corvus-agent configuration (chmod 0600 root:root)
@@ -669,7 +669,7 @@ failure_backoff_minutes = 60
 
 [password_policy]
 # Modes: "grouped" (KVM/IPMI-friendly 5x4 alphanumerics), "random", or "passphrase"
-mode = "{password_mode}"
+mode = "{policy_mode}"
 group_count = 5
 group_length = 4
 group_separator = "-"

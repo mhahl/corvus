@@ -172,17 +172,18 @@ def _rotate_password_push(
     dry_run: bool,
     now: datetime,
 ) -> RotationActionResult:
-    secret_path = config.resolve_password_path(account)
-    meta = client.get_secret_metadata(secret_path)
+    vault_path = config.resolve_vault_path(account, "login")
+    meta = client.get_secret_metadata(vault_path)
+    st = acc_state.login
     due, reason = _is_due_for_rotation(
         meta=meta,
-        applied_version=acc_state.password_applied_version,
-        escrowed_version=acc_state.password_escrowed_version,
-        last_rotated_at=acc_state.password_rotated_at,
+        applied_version=st.applied_version,
+        escrowed_version=st.escrowed_version,
+        last_rotated_at=st.rotated_at,
         interval_hours=config.rotation.interval_hours,
         rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
-        consecutive_failures=acc_state.password_consecutive_failures,
-        last_failed_at=acc_state.password_last_failed_at,
+        consecutive_failures=st.consecutive_failures,
+        last_failed_at=st.last_failed_at,
         max_consecutive_failures=config.rotation.max_consecutive_failures,
         failure_backoff_minutes=config.rotation.failure_backoff_minutes,
         force=force,
@@ -194,9 +195,9 @@ def _rotate_password_push(
             credential="password",
             mode="push",
             action="skipped",
-            version=acc_state.password_applied_version,
+            version=st.applied_version,
             reason=reason,
-            path=secret_path,
+            path=vault_path,
         )
 
     if dry_run:
@@ -207,7 +208,7 @@ def _rotate_password_push(
             action="dry_run",
             version=meta.current_version if meta else None,
             reason=f"{reason} (policy={config.password_policy.mode})",
-            path=secret_path,
+            path=vault_path,
         )
 
     # Validate/provision local account before escrowing so misconfigured hosts don't burn versions
@@ -219,7 +220,7 @@ def _rotate_password_push(
     base_labels = _common_labels(config, account, backend)
     base_labels["credential"] = "password"
 
-    prev_applied_label = _version_label(acc_state.password_applied_version)
+    prev_applied_label = _version_label(st.applied_version)
     escrow_labels = {
         **base_labels,
         "agent-status": "pending-apply",
@@ -227,7 +228,7 @@ def _rotate_password_push(
     }
 
     upsert = client.upsert_secret(
-        path=secret_path,
+        path=vault_path,
         secret_type="account",
         data={
             "username": account.username,
@@ -239,17 +240,17 @@ def _rotate_password_push(
         labels=escrow_labels,
         change_note=f"corvus-agent password rotation ({reason})",
     )
-    acc_state.password_escrowed_version = upsert.version
-    acc_state.password_expires_at = upsert.expires_at or expires_at
+    st.escrowed_version = upsert.version
+    st.expires_at = upsert.expires_at or expires_at
 
     try:
         backend.set_password(account.username, new_password)
     except Exception:
-        acc_state.password_consecutive_failures += 1
-        acc_state.password_last_failed_at = now.isoformat()
+        st.consecutive_failures += 1
+        st.last_failed_at = now.isoformat()
         _best_effort_confirm_metadata(
             client,
-            secret_path,
+            vault_path,
             {
                 **base_labels,
                 "agent-status": "apply-failed",
@@ -258,15 +259,15 @@ def _rotate_password_push(
         )
         raise
 
-    acc_state.password_applied_version = upsert.version
-    acc_state.password_rotated_at = now.isoformat()
-    acc_state.password_consecutive_failures = 0
-    acc_state.password_last_failed_at = None
+    st.applied_version = upsert.version
+    st.rotated_at = now.isoformat()
+    st.consecutive_failures = 0
+    st.last_failed_at = None
     acc_state.last_error = None
 
     _best_effort_confirm_metadata(
         client,
-        secret_path,
+        vault_path,
         {
             **base_labels,
             "agent-status": "applied",
@@ -281,7 +282,7 @@ def _rotate_password_push(
         action="rotated",
         version=upsert.version,
         reason=reason,
-        path=secret_path,
+        path=vault_path,
     )
 
 
@@ -296,17 +297,18 @@ def _rotate_ssh_push(
     dry_run: bool,
     now: datetime,
 ) -> RotationActionResult:
-    secret_path = config.resolve_ssh_path(account)
-    meta = client.get_secret_metadata(secret_path)
+    vault_path = config.resolve_vault_path(account, "ssh")
+    meta = client.get_secret_metadata(vault_path)
+    st = acc_state.ssh
     due, reason = _is_due_for_rotation(
         meta=meta,
-        applied_version=acc_state.ssh_applied_version,
-        escrowed_version=acc_state.ssh_escrowed_version,
-        last_rotated_at=acc_state.ssh_rotated_at,
+        applied_version=st.applied_version,
+        escrowed_version=st.escrowed_version,
+        last_rotated_at=st.rotated_at,
         interval_hours=config.rotation.interval_hours,
         rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
-        consecutive_failures=acc_state.ssh_consecutive_failures,
-        last_failed_at=acc_state.ssh_last_failed_at,
+        consecutive_failures=st.consecutive_failures,
+        last_failed_at=st.last_failed_at,
         max_consecutive_failures=config.rotation.max_consecutive_failures,
         failure_backoff_minutes=config.rotation.failure_backoff_minutes,
         force=force,
@@ -318,10 +320,10 @@ def _rotate_ssh_push(
             credential="ssh_key",
             mode="push",
             action="skipped",
-            version=acc_state.ssh_applied_version,
+            version=st.applied_version,
             reason=reason,
-            fingerprint=acc_state.ssh_fingerprint or "",
-            path=secret_path,
+            fingerprint=st.fingerprint or "",
+            path=vault_path,
         )
 
     if dry_run:
@@ -332,7 +334,7 @@ def _rotate_ssh_push(
             action="dry_run",
             version=meta.current_version if meta else None,
             reason=f"{reason} (key_type={config.ssh_policy.key_type})",
-            path=secret_path,
+            path=vault_path,
         )
 
     # Validate/provision local account and SSH directory safety before escrowing
@@ -351,7 +353,7 @@ def _rotate_ssh_push(
     base_labels = _common_labels(config, account, backend)
     base_labels["credential"] = "ssh-key"
 
-    prev_applied_label = _version_label(acc_state.ssh_applied_version)
+    prev_applied_label = _version_label(st.applied_version)
     escrow_labels = {
         **base_labels,
         "agent-status": "pending-apply",
@@ -359,7 +361,7 @@ def _rotate_ssh_push(
     }
 
     upsert = client.upsert_secret(
-        path=secret_path,
+        path=vault_path,
         secret_type="ssh-key",
         data={
             "key_type": keypair.key_type,
@@ -371,9 +373,9 @@ def _rotate_ssh_push(
         labels=escrow_labels,
         change_note=f"corvus-agent SSH key rotation ({reason})",
     )
-    acc_state.ssh_escrowed_version = upsert.version
-    acc_state.ssh_expires_at = upsert.expires_at or expires_at
-    acc_state.ssh_fingerprint = keypair.fingerprint_sha256
+    st.escrowed_version = upsert.version
+    st.expires_at = upsert.expires_at or expires_at
+    st.fingerprint = keypair.fingerprint_sha256
 
     try:
         backend.apply_ssh_keys(
@@ -383,11 +385,11 @@ def _rotate_ssh_push(
             key_type=keypair.key_type,
         )
     except Exception:
-        acc_state.ssh_consecutive_failures += 1
-        acc_state.ssh_last_failed_at = now.isoformat()
+        st.consecutive_failures += 1
+        st.last_failed_at = now.isoformat()
         _best_effort_confirm_metadata(
             client,
-            secret_path,
+            vault_path,
             {
                 **base_labels,
                 "agent-status": "apply-failed",
@@ -396,15 +398,15 @@ def _rotate_ssh_push(
         )
         raise
 
-    acc_state.ssh_applied_version = upsert.version
-    acc_state.ssh_rotated_at = now.isoformat()
-    acc_state.ssh_consecutive_failures = 0
-    acc_state.ssh_last_failed_at = None
+    st.applied_version = upsert.version
+    st.rotated_at = now.isoformat()
+    st.consecutive_failures = 0
+    st.last_failed_at = None
     acc_state.last_error = None
 
     _best_effort_confirm_metadata(
         client,
-        secret_path,
+        vault_path,
         {
             **base_labels,
             "agent-status": "applied",
@@ -420,7 +422,7 @@ def _rotate_ssh_push(
         version=upsert.version,
         reason=reason,
         fingerprint=keypair.fingerprint_sha256,
-        path=secret_path,
+        path=vault_path,
     )
 
 
@@ -463,7 +465,7 @@ def run_rotation(
                         mode="push",
                         action="error",
                         reason=str(exc),
-                        path=config.resolve_password_path(account),
+                        path=config.resolve_vault_path(account, "login"),
                     )
                 results.append(res)
 
@@ -480,7 +482,7 @@ def run_rotation(
                         mode="push",
                         action="error",
                         reason=str(exc),
-                        path=config.resolve_ssh_path(account),
+                        path=config.resolve_vault_path(account, "ssh"),
                     )
                 results.append(res)
 
@@ -517,17 +519,18 @@ def collect_status(
             "last_error": acc_state.last_error,
         }
         if account.rotate_password:
-            pw_path = config.resolve_password_path(account)
-            meta = None if (offline or client is None) else client.get_secret_metadata(pw_path)
+            vault_path = config.resolve_vault_path(account, "login")
+            st = acc_state.login
+            meta = None if (offline or client is None) else client.get_secret_metadata(vault_path)
             due, reason = _is_due_for_rotation(
                 meta=meta,
-                applied_version=acc_state.password_applied_version,
-                escrowed_version=acc_state.password_escrowed_version,
-                last_rotated_at=acc_state.password_rotated_at,
+                applied_version=st.applied_version,
+                escrowed_version=st.escrowed_version,
+                last_rotated_at=st.rotated_at,
                 interval_hours=config.rotation.interval_hours,
                 rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
-                consecutive_failures=acc_state.password_consecutive_failures,
-                last_failed_at=acc_state.password_last_failed_at,
+                consecutive_failures=st.consecutive_failures,
+                last_failed_at=st.last_failed_at,
                 max_consecutive_failures=config.rotation.max_consecutive_failures,
                 failure_backoff_minutes=config.rotation.failure_backoff_minutes,
                 force=False,
@@ -536,40 +539,41 @@ def collect_status(
             remote_ver = meta.current_version if meta else None
             mismatch = (
                 remote_ver is not None
-                and acc_state.password_applied_version is not None
-                and remote_ver != acc_state.password_applied_version
+                and st.applied_version is not None
+                and remote_ver != st.applied_version
             )
             entry["password"] = {
-                "path": pw_path,
-                "local_applied_version": acc_state.password_applied_version,
-                "local_escrowed_version": acc_state.password_escrowed_version,
+                "path": vault_path,
+                "local_applied_version": st.applied_version,
+                "local_escrowed_version": st.escrowed_version,
                 "remote_version": remote_ver,
                 "remote_version_mismatch": mismatch,
                 "agent_status": (meta.labels.get("agent-status") if meta else None),
-                "expires_at": meta.expires_at if meta else acc_state.password_expires_at,
+                "expires_at": meta.expires_at if meta else st.expires_at,
                 "expired": meta.expired if meta else None,
                 "next_due_at": _compute_next_due_at(
                     meta=meta,
-                    last_rotated_at=acc_state.password_rotated_at,
+                    last_rotated_at=st.rotated_at,
                     interval_hours=config.rotation.interval_hours,
                     rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
                 ),
                 "due": due if not offline else None,
                 "due_reason": reason if not offline else None,
-                "consecutive_failures": acc_state.password_consecutive_failures,
+                "consecutive_failures": st.consecutive_failures,
             }
         if account.rotate_ssh_key:
-            ssh_path = config.resolve_ssh_path(account)
-            meta = None if (offline or client is None) else client.get_secret_metadata(ssh_path)
+            vault_path = config.resolve_vault_path(account, "ssh")
+            st = acc_state.ssh
+            meta = None if (offline or client is None) else client.get_secret_metadata(vault_path)
             due, reason = _is_due_for_rotation(
                 meta=meta,
-                applied_version=acc_state.ssh_applied_version,
-                escrowed_version=acc_state.ssh_escrowed_version,
-                last_rotated_at=acc_state.ssh_rotated_at,
+                applied_version=st.applied_version,
+                escrowed_version=st.escrowed_version,
+                last_rotated_at=st.rotated_at,
                 interval_hours=config.rotation.interval_hours,
                 rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
-                consecutive_failures=acc_state.ssh_consecutive_failures,
-                last_failed_at=acc_state.ssh_last_failed_at,
+                consecutive_failures=st.consecutive_failures,
+                last_failed_at=st.last_failed_at,
                 max_consecutive_failures=config.rotation.max_consecutive_failures,
                 failure_backoff_minutes=config.rotation.failure_backoff_minutes,
                 force=False,
@@ -578,28 +582,28 @@ def collect_status(
             remote_ver = meta.current_version if meta else None
             mismatch = (
                 remote_ver is not None
-                and acc_state.ssh_applied_version is not None
-                and remote_ver != acc_state.ssh_applied_version
+                and st.applied_version is not None
+                and remote_ver != st.applied_version
             )
             entry["ssh_key"] = {
-                "path": ssh_path,
-                "local_applied_version": acc_state.ssh_applied_version,
-                "local_escrowed_version": acc_state.ssh_escrowed_version,
-                "fingerprint": acc_state.ssh_fingerprint,
+                "path": vault_path,
+                "local_applied_version": st.applied_version,
+                "local_escrowed_version": st.escrowed_version,
+                "fingerprint": st.fingerprint,
                 "remote_version": remote_ver,
                 "remote_version_mismatch": mismatch,
                 "agent_status": (meta.labels.get("agent-status") if meta else None),
-                "expires_at": meta.expires_at if meta else acc_state.ssh_expires_at,
+                "expires_at": meta.expires_at if meta else st.expires_at,
                 "expired": meta.expired if meta else None,
                 "next_due_at": _compute_next_due_at(
                     meta=meta,
-                    last_rotated_at=acc_state.ssh_rotated_at,
+                    last_rotated_at=st.rotated_at,
                     interval_hours=config.rotation.interval_hours,
                     rotate_before_expiry_hours=config.rotation.rotate_before_expiry_hours,
                 ),
                 "due": due if not offline else None,
                 "due_reason": reason if not offline else None,
-                "consecutive_failures": acc_state.ssh_consecutive_failures,
+                "consecutive_failures": st.consecutive_failures,
             }
         rows.append(entry)
     return rows

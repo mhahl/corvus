@@ -256,9 +256,9 @@ def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
     for account in cfg.accounts:
         paths: list[str] = []
         if account.rotate_password:
-            paths.append(cfg.resolve_password_path(account))
+            paths.append(cfg.resolve_vault_path(account, "login"))
         if account.rotate_ssh_key:
-            paths.append(cfg.resolve_ssh_path(account))
+            paths.append(cfg.resolve_vault_path(account, "ssh"))
 
         for path in paths:
             missing_sec = [

@@ -85,6 +85,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--ca-file", default="", help="Path to custom CA certificate bundle")
     p_init.add_argument(
         "--password-mode",
+        dest="policy_mode",
         choices=("grouped", "random", "passphrase"),
         default="grouped",
         help="Password generation mode (default: grouped)",
@@ -154,24 +155,24 @@ def _cmd_status(args: argparse.Namespace) -> int:
     for row in rows:
         print(f"Account: {row['username']} (mode={row['mode']})")
         if row["password"]:
-            pw = row["password"]
-            mismatch = " [WARN: remote version differs from local]" if pw["remote_version_mismatch"] else ""
-            fail_str = f" failures={pw['consecutive_failures']}" if pw["consecutive_failures"] else ""
-            status_str = f" status={pw['agent_status']}" if pw["agent_status"] else ""
+            login_info = row["password"]
+            mismatch = " [WARN: remote version differs from local]" if login_info["remote_version_mismatch"] else ""
+            fail_str = f" failures={login_info['consecutive_failures']}" if login_info["consecutive_failures"] else ""
+            status_str = f" status={login_info['agent_status']}" if login_info["agent_status"] else ""
             print(
-                f"  password: path={pw['path']} local={_fmt_ver(pw['local_applied_version'])} "
-                f"remote={_fmt_ver(pw['remote_version'])} expires={_fmt_val(pw['expires_at'])} "
-                f"next_due={_fmt_val(pw['next_due_at'])}{status_str}{fail_str}{mismatch}"
+                f"  password: path={login_info['path']} local={_fmt_ver(login_info['local_applied_version'])} "
+                f"remote={_fmt_ver(login_info['remote_version'])} expires={_fmt_val(login_info['expires_at'])} "
+                f"next_due={_fmt_val(login_info['next_due_at'])}{status_str}{fail_str}{mismatch}"
             )
         if row["ssh_key"]:
-            ssh = row["ssh_key"]
-            mismatch = " [WARN: remote version differs from local]" if ssh["remote_version_mismatch"] else ""
-            fail_str = f" failures={ssh['consecutive_failures']}" if ssh["consecutive_failures"] else ""
-            status_str = f" status={ssh['agent_status']}" if ssh["agent_status"] else ""
+            ssh_info = row["ssh_key"]
+            mismatch = " [WARN: remote version differs from local]" if ssh_info["remote_version_mismatch"] else ""
+            fail_str = f" failures={ssh_info['consecutive_failures']}" if ssh_info["consecutive_failures"] else ""
+            status_str = f" status={ssh_info['agent_status']}" if ssh_info["agent_status"] else ""
             print(
-                f"  ssh_key:  path={ssh['path']} local={_fmt_ver(ssh['local_applied_version'])} "
-                f"remote={_fmt_ver(ssh['remote_version'])} fp={_fmt_val(ssh['fingerprint'])} "
-                f"expires={_fmt_val(ssh['expires_at'])} next_due={_fmt_val(ssh['next_due_at'])}{status_str}{fail_str}{mismatch}"
+                f"  ssh_key:  path={ssh_info['path']} local={_fmt_ver(ssh_info['local_applied_version'])} "
+                f"remote={_fmt_ver(ssh_info['remote_version'])} fp={_fmt_val(ssh_info['fingerprint'])} "
+                f"expires={_fmt_val(ssh_info['expires_at'])} next_due={_fmt_val(ssh_info['next_due_at'])}{status_str}{fail_str}{mismatch}"
             )
         if row["last_error"]:
             print(f"  last_error: {row['last_error']}")
@@ -203,8 +204,8 @@ def _cmd_check_config(args: argparse.Namespace) -> int:
             "username": acc.username,
             "mode": acc.mode,
             "exists_locally": backend.user_exists(acc.username),
-            "password_path": cfg.resolve_password_path(acc) if acc.rotate_password else None,
-            "ssh_path": cfg.resolve_ssh_path(acc) if acc.rotate_ssh_key else None,
+            "password_path": cfg.resolve_vault_path(acc, "login") if acc.rotate_password else None,
+            "ssh_path": cfg.resolve_vault_path(acc, "ssh") if acc.rotate_ssh_key else None,
         }
         if not acc_entry["exists_locally"] and not acc.ensure_present:
             warnings.append(f"Local user '{acc.username}' does not exist and ensure_present = false.")
@@ -232,13 +233,16 @@ def _cmd_check_config(args: argparse.Namespace) -> int:
         except CorvusAPIError as exc:
             auth_errors.append(str(exc))
 
+    policy_mode_label = {"grouped": "grouped", "random": "random", "passphrase": "passphrase"}.get(
+        cfg.password_policy.mode, "grouped"
+    )
     ok = not errors and not auth_errors
     report: dict[str, Any] = {
         "ok": ok,
         "config_path": str(cfg.config_path),
         "platform": backend.platform_name,
         "host_vars": cfg.host_vars,
-        "password_policy_mode": cfg.password_policy.mode,
+        "password_policy_mode": policy_mode_label,
         "accounts": resolved_accounts,
         "auth": auth_info,
         "warnings": warnings,
@@ -250,12 +254,12 @@ def _cmd_check_config(args: argparse.Namespace) -> int:
     else:
         print(
             f"Config OK: {cfg.config_path} (platform={backend.platform_name}, "
-            f"fqdn={cfg.host_vars.get('fqdn')}, password_mode={cfg.password_policy.mode}, accounts={len(cfg.accounts)})"
+            f"fqdn={cfg.host_vars.get('fqdn')}, password_mode={policy_mode_label}, accounts={len(cfg.accounts)})"
         )
         for acc_entry in resolved_accounts:
-            pw_p = acc_entry["password_path"] or "-"
-            ssh_p = acc_entry["ssh_path"] or "-"
-            print(f"  account {acc_entry['username']}: password={pw_p} ssh={ssh_p}")
+            login_path = acc_entry["password_path"] or "-"
+            ssh_path = acc_entry["ssh_path"] or "-"
+            print(f"  account {acc_entry['username']}: password={login_path} ssh={ssh_path}")
         if auth_info:
             print(
                 f"Corvus Auth OK: {auth_info['subject_type']}:{auth_info['subject_id']} "
@@ -302,14 +306,14 @@ def _cmd_init_config(args: argparse.Namespace) -> int:
         base_path=args.base_path,
         fqdn=args.fqdn,
         ca_file=args.ca_file,
-        password_mode=args.password_mode,
+        policy_mode=args.policy_mode,
         config_path_hint=str(out_path),
     )
     fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(content)
     os.chmod(out_path, 0o600)
-    print(f"Wrote starter config to {out_path} (mode 0600, password_mode={args.password_mode})")
+    print(f"Wrote starter config to {out_path} (mode 0600, password_mode={args.policy_mode})")
     return EXIT_OK
 
 

@@ -281,4 +281,4 @@ class TestRotatorAndClient(unittest.TestCase):
             )
             self.assertEqual(res5[0].action, "rotated")
             self.assertEqual(self.mock_state.secrets[pw_path]["meta"]["labels"]["agent-status"], "applied")
-            self.assertEqual(store.load()["root"].password_consecutive_failures, 0)
+            self.assertEqual(store.load()["root"].login.consecutive_failures, 0)
