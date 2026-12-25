@@ -7,17 +7,17 @@ Corvus supports **both directions** of [External Secrets Operator](https://exter
 
 ---
 
-## Security Model & Built-In ESO Roles
+## Security Model & Built-In Workload Roles
 
 - **RBAC-governed `MachineAccount`s:** Bind each ESO `MachineAccount` (`corvus_ma_<prefix>_<secret>`) to the least-privilege built-in `ClusterRole` required on its target directory subtree:
 
 | Built-In Role | Capabilities | Best For |
 | --- | --- | --- |
-| `eso-reader` | `secrets`: `get`, `list`, `read_secret_value` | Pull-only `ExternalSecret` consumers |
-| `eso-readwrite` | `directories`: `get`, `list`, `create`; `secrets`: `get`, `list`, `create`, `update`, `delete`, `read_secret_value` | Full `ExternalSecret` + `PushSecret` (supports `?skip_unchanged=true`, `?property=` merges, and `deletionPolicy: Delete`) |
-| `eso-writer` | `directories`: `get`, `list`, `create`; `secrets`: `get`, `list`, `create`, `update`, `delete` | Write-only `PushSecret` clusters that should push/delete whole secrets without decrypting existing values |
+| `secret-reader` | `secrets`: `get`, `list`, `read_secret_value` | Pull-only `ExternalSecret` consumers |
+| `secret-readwrite` | `directories`: `get`, `list`, `create`; `secrets`: `get`, `list`, `create`, `update`, `delete`, `read_secret_value` | Full `ExternalSecret` + `PushSecret` (supports `?skip_unchanged=true`, `?property=` merges, and `deletionPolicy: Delete`) |
+| `secret-writer` | `directories`: `get`, `list`, `create`; `secrets`: `get`, `list`, `create`, `update`, `delete` | Write-only `PushSecret` clusters that should push/delete whole secrets without decrypting existing values |
 
-- **PostgreSQL `FORCE ROW LEVEL SECURITY` hard boundaries:** Even when a `MachineAccount` holds `eso-readwrite` or `secret-editor`, PostgreSQL RLS **permanently blocks** `machine_account` principals from viewing Trash, restoring from Trash, permanently purging secret versions, minting PATs, or mutating `roles`, `role_bindings`, `secret_types`, or `machine_accounts`. Soft-deleted secrets pushed with `deletionPolicy: Delete` move to Corvus Trash so human administrators can still audit or recover them.
+- **PostgreSQL `FORCE ROW LEVEL SECURITY` hard boundaries:** Even when a `MachineAccount` holds `secret-readwrite` or `secret-editor`, PostgreSQL RLS **permanently blocks** `machine_account` principals from viewing Trash, restoring from Trash, permanently purging secret versions, minting PATs, or mutating `roles`, `role_bindings`, `secret_types`, or `machine_accounts`. Soft-deleted secrets pushed with `deletionPolicy: Delete` move to Corvus Trash so human administrators can still audit or recover them.
 - **Pull plane isolation:** `/api/v1/eso/webhook` accepts **only** `MachineAccount` Bearer tokens (proxy headers, session cookies, and user PATs are rejected with `401`). Bulk `prefix` and `selector` queries are rejected with `400`.
 - **Warn-only expiry:** Expired secrets continue returning `HTTP 200` on pull so scheduled refreshes never cause unexpected cluster outages, while `metadata.expired=true` is recorded in both the response and `audit_logs`.
 - **Zero audit / version spam:**
@@ -91,7 +91,7 @@ Corvus supports **both directions** of [External Secrets Operator](https://exter
 
 1. In Corvus, open **Machine accounts** (`/machine-accounts`) and click **New machine account** (e.g. `eso-prod-cluster`), or mint one via `POST /api/v1/machine-accounts` using an admin Personal Access Token.
 2. Copy the one-time Bearer token (`corvus_ma_<prefix>_<secret>`). Corvus stores only an Argon2id hash.
-3. Bind `eso-reader` (pull-only), `eso-readwrite` (pull + push + soft-delete), or `eso-writer` (write-only push + soft-delete) on the target directory:
+3. Bind `secret-reader` (pull-only), `secret-readwrite` (pull + push + soft-delete), or `secret-writer` (write-only push + soft-delete) on the target directory:
 
 ```yaml
 # Pull-only binding (ExternalSecret only)
@@ -102,7 +102,7 @@ metadata:
   directoryPath: /production
 roleRef:
   kind: ClusterRole
-  name: eso-reader
+  name: secret-reader
 subjects:
   - kind: MachineAccount
     name: eso-prod-reader
@@ -115,7 +115,7 @@ metadata:
   directoryPath: /production/k8s-synced
 roleRef:
   kind: ClusterRole
-  name: eso-readwrite
+  name: secret-readwrite
 subjects:
   - kind: MachineAccount
     name: eso-prod-cluster
@@ -308,7 +308,7 @@ metadata:
 spec:
   refreshInterval: 15m
   updatePolicy: Replace
-  deletionPolicy: Delete # Soft-deletes to Corvus Trash when PushSecret is deleted (requires eso-readwrite or eso-writer)
+  deletionPolicy: Delete # Soft-deletes to Corvus Trash when PushSecret is deleted (requires secret-readwrite or secret-writer)
   secretStoreRefs:
     - name: corvus-push-kv
       kind: ClusterSecretStore
@@ -323,7 +323,7 @@ spec:
 
 ### B. Push a Single Field (`remoteRef.property`) into a Structured or `kv` Secret
 
-Use Sprig's `toJson` function so quotes and newlines are always JSON-escaped cleanly. Corvus merges the pushed property into the existing secret without modifying sibling fields (requires `eso-readwrite`):
+Use Sprig's `toJson` function so quotes and newlines are always JSON-escaped cleanly. Corvus merges the pushed property into the existing secret without modifying sibling fields (requires `secret-readwrite`):
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -467,9 +467,9 @@ kubectl -n payments describe pushsecret push-app-config
 
 - **`SecretStore` cannot read `corvus-eso-token`:** Ensure the Kubernetes `Secret` carries the label `external-secrets.io/type: webhook`.
 - **Connection timeout from ESO pods:** Corvus's default `NetworkPolicy` (`deploy/kustomize/base/networkpolicy.yaml`) allows port `8080` ingress only from pods in the `external-secrets` namespace (matched via `kubernetes.io/metadata.name: external-secrets`).
-- **`404 Secret not found or access denied`:** Verify the `RoleBinding` binds `eso-reader` or `eso-readwrite` to `MachineAccount:<name>` at or above the secret's directory, and if `?property=` is set, verify the key exists in `data`.
+- **`404 Secret not found or access denied`:** Verify the `RoleBinding` binds `secret-reader` or `secret-readwrite` to `MachineAccount:<name>` at or above the secret's directory, and if `?property=` is set, verify the key exists in `data`.
 - **`409 Conflict` on push:** An existing secret at `path` has a different `secret_type` than the explicit `secret_type` sent by the push store. Omit `secret_type` to update in its existing type or target a different path.
-- **`403` on partial `?property=` merge:** The `MachineAccount` is bound to a write-only role (`eso-writer` / `corvus-agent`). Bind `eso-readwrite` so Corvus can preserve sibling fields safely.
+- **`403` on partial `?property=` merge:** The `MachineAccount` is bound to a write-only role (`secret-writer` / `secret-escrow`). Bind `secret-readwrite` so Corvus can preserve sibling fields safely.
 - **Expired secret warnings:** Filter **Audit logs** (`/audit`) or `GET /api/v1/audit?action=eso_fetch` for `details.expired=true`, or run `flask --app corvus:create_app check-expiring` as documented in [Deployment & Operations](deployment-and-operations.md).
 
 ---
@@ -477,6 +477,6 @@ kubectl -n payments describe pushsecret push-app-config
 ## Related Documentation
 
 - [Security Architecture](security-architecture.md) — MachineAccount RLS & audit deduplication
-- [RBAC & Declarative YAML](rbac-and-yaml.md) — `eso-reader`, `eso-readwrite`, `eso-writer` roles and `kv` `SecretType`
+- [RBAC & Declarative YAML](rbac-and-yaml.md) — `secret-reader`, `secret-readwrite`, `secret-writer`, `secret-escrow` roles and `kv` `SecretType`
 - [REST API v1 Reference](api.md) — Full `/api/v1/secrets/by-path` and `MachineAccount` API reference
 - [Deployment & Operations](deployment-and-operations.md) — `NetworkPolicy` and `CORVUS_ESO_AUDIT_DEDUPE_SECONDS`

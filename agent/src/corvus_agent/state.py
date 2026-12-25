@@ -18,11 +18,15 @@ class AccountState:
     password_applied_version: int | None = None
     password_rotated_at: str | None = None
     password_expires_at: str | None = None
+    password_consecutive_failures: int = 0
+    password_last_failed_at: str | None = None
     ssh_escrowed_version: int | None = None
     ssh_applied_version: int | None = None
     ssh_fingerprint: str | None = None
     ssh_rotated_at: str | None = None
     ssh_expires_at: str | None = None
+    ssh_consecutive_failures: int = 0
+    ssh_last_failed_at: str | None = None
     last_error: str | None = None
 
 
@@ -64,11 +68,15 @@ class StateStore:
                         password_applied_version=values.get("password_applied_version"),
                         password_rotated_at=values.get("password_rotated_at"),
                         password_expires_at=values.get("password_expires_at"),
+                        password_consecutive_failures=int(values.get("password_consecutive_failures") or 0),
+                        password_last_failed_at=values.get("password_last_failed_at"),
                         ssh_escrowed_version=values.get("ssh_escrowed_version"),
                         ssh_applied_version=values.get("ssh_applied_version"),
                         ssh_fingerprint=values.get("ssh_fingerprint"),
                         ssh_rotated_at=values.get("ssh_rotated_at"),
                         ssh_expires_at=values.get("ssh_expires_at"),
+                        ssh_consecutive_failures=int(values.get("ssh_consecutive_failures") or 0),
+                        ssh_last_failed_at=values.get("ssh_last_failed_at"),
                         last_error=values.get("last_error"),
                     )
         return result

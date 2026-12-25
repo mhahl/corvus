@@ -1,4 +1,4 @@
-"""Pure-stdlib HTTPS REST client for Corvus /api/v1."""
+"""Pure-stdlib push-only HTTPS REST client for Corvus /api/v1."""
 
 from __future__ import annotations
 
@@ -52,18 +52,8 @@ class UpsertResult:
     expires_at: str | None
 
 
-@dataclass(frozen=True)
-class SecretValueResult:
-    id: str
-    path: str
-    secret_type: str
-    version: int
-    data: dict[str, Any]
-    labels: dict[str, str]
-
-
 class CorvusClient:
-    """Minimal, hardened HTTP/HTTPS client for Corvus /api/v1."""
+    """Minimal, hardened push-only HTTP/HTTPS client for Corvus /api/v1."""
 
     def __init__(self, config: CorvusConnectionConfig, *, max_retries: int = 2) -> None:
         self._base_url = config.url.rstrip("/")
@@ -82,6 +72,16 @@ class CorvusClient:
         if config.ca_file:
             return ssl.create_default_context(cafile=config.ca_file)
         return ssl.create_default_context()
+
+    @staticmethod
+    def _retry_delay(exc: HTTPError, attempt: int) -> float:
+        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+        if retry_after:
+            try:
+                return min(30.0, max(0.5, float(retry_after.strip())))
+            except ValueError:
+                pass
+        return 0.5 * (2**attempt)
 
     def _request_json(self, method: str, path_and_query: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         url = f"{self._base_url}{path_and_query}"
@@ -120,11 +120,14 @@ class CorvusClient:
                         msg = str(parsed["error"])
                 except Exception:
                     pass
-                if can_retry and exc.code in {502, 503, 504} and attempt < max_attempts - 1:
+                if can_retry and exc.code in {429, 502, 503, 504} and attempt < max_attempts - 1:
                     last_exc = CorvusAPIError(f"HTTP {exc.code}: {msg}", status_code=exc.code)
-                    time.sleep(0.5 * (2**attempt))
+                    time.sleep(self._retry_delay(exc, attempt))
                     continue
-                raise CorvusAPIError(f"Corvus API {method} {path_and_query} failed ({exc.code}): {msg}", status_code=exc.code) from exc
+                raise CorvusAPIError(
+                    f"Corvus API {method} {path_and_query} failed ({exc.code}): {msg}",
+                    status_code=exc.code,
+                ) from exc
             except URLError as exc:
                 last_exc = exc
                 if can_retry and attempt < max_attempts - 1:
@@ -197,20 +200,15 @@ class CorvusClient:
             expires_at=secret_obj.get("expires_at"),
         )
 
-    def get_secret_value(self, path: str, *, version: int | None = None) -> SecretValueResult:
+    def update_secret_metadata(self, path: str, labels: dict[str, str]) -> dict[str, Any]:
+        """Update secret metadata labels in-place without creating a new encrypted version."""
         encoded = quote(path, safe="/")
-        query = f"/api/v1/secrets/by-path/value?path={encoded}"
-        if version is not None:
-            query += f"&version={int(version)}"
-        _status, data = self._request_json("GET", query)
-        return SecretValueResult(
-            id=str(data["id"]),
-            path=str(data["path"]),
-            secret_type=str(data.get("secret_type", "")),
-            version=int(data["version"]),
-            data=dict(data.get("data") or {}),
-            labels=dict(data.get("labels") or {}),
+        _status, resp = self._request_json(
+            "PUT",
+            f"/api/v1/secrets/by-path/metadata?path={encoded}",
+            body={"labels": labels},
         )
+        return resp
 
 
 def _binding_covers_path(scope_path: str | None, target_path: str) -> bool:
@@ -243,9 +241,18 @@ def _bindings_allow(
     return False
 
 
+def _parent_dir(path: str) -> str:
+    stripped = path.rstrip("/")
+    if "/" not in stripped or stripped == "":
+        return "/"
+    parent = stripped.rsplit("/", 1)[0]
+    return parent or "/"
+
+
 def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
-    """Verify /api/v1/whoami effective_bindings cover every configured account's mode and paths."""
+    """Verify /api/v1/whoami effective_bindings cover push-only verbs and parent directory creation."""
     errors: list[str] = []
+    required_secret_verbs = ("get", "create", "update")
     for account in cfg.accounts:
         paths: list[str] = []
         if account.rotate_password:
@@ -253,15 +260,10 @@ def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
         if account.rotate_ssh_key:
             paths.append(cfg.resolve_ssh_path(account))
 
-        required_verbs = (
-            ("get", "create", "update")
-            if account.mode == "push"
-            else ("get", "read_secret_value")
-        )
         for path in paths:
-            missing = [
+            missing_sec = [
                 verb
-                for verb in required_verbs
+                for verb in required_secret_verbs
                 if not _bindings_allow(
                     who.effective_bindings,
                     target_path=path,
@@ -269,8 +271,57 @@ def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
                     verb=verb,
                 )
             ]
-            if missing:
+            if missing_sec:
                 errors.append(
-                    f"Account '{account.username}' ({account.mode}) missing secrets:{','.join(missing)} on '{path}'"
+                    f"Account '{account.username}' missing secrets:{','.join(missing_sec)} on '{path}'"
+                )
+
+            parent = _parent_dir(path)
+            if parent != "/" and not _bindings_allow(
+                who.effective_bindings,
+                target_path=parent,
+                resource="directories",
+                verb="create",
+            ):
+                errors.append(
+                    f"Account '{account.username}' missing directories:create on '{parent}' (required to auto-create parent folders)"
                 )
     return errors
+
+
+def verify_rbac_warnings(cfg: Any, who: WhoAmIResult) -> list[str]:
+    """Emit least-privilege advisory warnings for overly broad scopes or unnecessary decrypt/delete verbs."""
+    warnings: list[str] = []
+    seen: set[str] = set()
+    base_path = cfg.resolve_base_path()
+
+    for binding in who.effective_bindings:
+        if not isinstance(binding, dict):
+            continue
+        scope = (binding.get("scope_path") or "/").rstrip("/") or "/"
+        role_name = str(binding.get("role_name") or "unknown")
+        if scope in {"/", "/servers"}:
+            msg = (
+                f"Binding for role '{role_name}' is scoped broadly to '{scope}'; "
+                f"prefer scoping per-host to '{base_path}'."
+            )
+            if msg not in seen:
+                seen.add(msg)
+                warnings.append(msg)
+
+        for rule in binding.get("rules") or []:
+            if not isinstance(rule, dict):
+                continue
+            resources = set(rule.get("resources") or [])
+            verbs = set(rule.get("verbs") or [])
+            if "*" in resources or "secrets" in resources:
+                excess = sorted(v for v in ("read_secret_value", "delete", "purge", "*") if v in verbs)
+                if excess:
+                    msg = (
+                        f"Role '{role_name}' grants unneeded secrets:{','.join(excess)}; "
+                        "push-only corvus-agent should use the least-privilege 'secret-escrow' role."
+                    )
+                    if msg not in seen:
+                        seen.add(msg)
+                        warnings.append(msg)
+    return warnings

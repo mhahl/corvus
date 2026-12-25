@@ -499,7 +499,7 @@ def build_openapi_spec() -> dict[str, Any]:
                 "audit logs, declarative YAML, and External Secrets Operator (ExternalSecret + PushSecret) integration. "
                 "Personal Access Tokens (corvus_pat_...) support full read/write operations per RBAC; "
                 "MachineAccount tokens (corvus_ma_...) support RBAC-governed vault reads, writes, merges, and soft-deletes "
-                "(e.g. eso-reader, eso-readwrite, eso-writer, corvus-agent) while Trash, purge, "
+                "(e.g. secret-reader, secret-readwrite, secret-writer, secret-escrow) while Trash, purge, "
                 "PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS."
             ),
         },

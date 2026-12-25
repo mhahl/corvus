@@ -3,12 +3,15 @@
 corvus-agent.toml \- configuration file for corvus-agent(8)
 .SH SYNOPSIS
 .I /etc/corvus/config.toml
+(Linux) or
+.I /usr/local/etc/corvus/config.toml
+(FreeBSD)
 .SH DESCRIPTION
 .B corvus-agent.toml
-is a TOML file configuring how
+is a strictly validated TOML file configuring how
 .BR corvus-agent (8)
 connects to a Corvus server, generates passwords and SSH keys, and maps local OS accounts
-to vault paths.
+to vault paths. Unknown or misspelled keys are rejected with a configuration error.
 .PP
 When
 .B strict_permissions
@@ -25,12 +28,12 @@ Required. HTTPS base URL of the Corvus server (for example,
 .B token
 MachineAccount token
 .RI ( corvus_ma_... )
-or Personal Access Token
+bound to the
+.B secret\-escrow
+ClusterRole, or Personal Access Token
 .RI ( corvus_pat_... ).
 May be omitted if
 .B token_file
-or
-.B CORVUS_AGENT_TOKEN
 is used.
 .TP
 .B token_file
@@ -70,6 +73,9 @@ Optional vault path templates (defaults:
 .I {base_path}/{username}/password
 and
 .IR {base_path}/{username}/ssh ).
+.TP
+.B [corvus.labels]
+Optional table of custom string labels merged onto all escrowed secrets.
 .SS [rotation]
 .TP
 .B interval_hours
@@ -78,7 +84,10 @@ Hours between rotations (default:
 .TP
 .B rotate_before_expiry_hours
 Rotate proactively this many hours before a secret's expiry timestamp (default:
-.BR 24 ).
+.BR 0 ,
+meaning rotation triggers when
+.B expires_at
+is reached).
 .TP
 .B state_dir
 Directory for
@@ -94,15 +103,46 @@ Enforce
 on config and token files and
 .B 0700
 on state directory.
+.TP
+.B max_consecutive_failures\fR, \fBfailure_backoff_minutes
+Circuit breaker preventing repeated local OS apply errors from burning Corvus versions
+(defaults:
+.B 3
+failures and
+.B 60
+minutes backoff; bypassed with
+.BR \-\-force ).
 .SS [password_policy]
 .TP
-.B length
-Generated password length (default:
-.BR 28 ).
+.B mode
+Password generation mode:
+.B grouped
+(default: KVM/IPMI\-friendly unambiguous alphanumeric blocks such as
+.IR Xk7m\-Qp9r\-Tn4w\-Vb2z\-Hj6c ),
+.BR random ,
+or
+.BR passphrase .
 .TP
-.B include_symbols\fR, \fBsymbols\fR, \fBexclude_ambiguous
-Controls symbol inclusion, custom symbol alphabet, and removal of ambiguous glyphs
-.RI ( 0 ", " O ", " l ", " 1 ", " I ).
+.B group_count\fR, \fBgroup_length\fR, \fBgroup_separator
+Settings for
+.B grouped
+mode (defaults:
+.BR 5 ,
+.BR 4 ,
+and
+.BR \- ).
+.TP
+.B word_count
+Number of words for
+.B passphrase
+mode (default:
+.BR 5 ).
+.TP
+.B length\fR, \fBinclude_symbols\fR, \fBsymbols\fR, \fBexclude_ambiguous
+Settings for
+.B random
+mode (default length:
+.BR 28 ).
 .SS [ssh_policy]
 .TP
 .B key_type
@@ -133,26 +173,36 @@ or
 .BR breakglass ).
 .TP
 .B mode
+Must be
 .B push
-(generate locally and escrow to Corvus before applying) or
-.B pull
-(fetch from Corvus and apply locally).
+(default;
+.B corvus-agent
+is strictly push\-only for safety).
 .TP
 .B rotate_password\fR, \fBrotate_ssh_key
 Booleans selecting which credential types to manage for this account.
 .TP
 .B authorized_keys_mode
 .B managed
-(replace only corvus-agent tagged entries) or
+(replace only corvus\-agent tagged entries) or
 .B exclusive
 (overwrite the entire
 .I authorized_keys
 file).
 .TP
-.B ensure_present\fR, \fBgroups\fR, \fBshell\fR, \fBcreate_home
-Optional local user provisioning settings.
+.B ensure_present\fR, \fBgroups\fR, \fBexclusive_groups\fR, \fBshell\fR, \fBcreate_home
+Optional local user provisioning settings (default
+.B shell
+is
+.I /bin/bash
+on Linux and
+.I /bin/sh
+on FreeBSD).
 .TP
 .B password_secret_path\fR, \fBssh_secret_path
-Optional per-account explicit Corvus secret path overrides.
+Optional per\-account explicit Corvus secret path overrides.
+.TP
+.B [accounts.labels]
+Optional per\-account custom labels merged onto escrowed secrets.
 .SH SEE ALSO
 .BR corvus-agent (8)

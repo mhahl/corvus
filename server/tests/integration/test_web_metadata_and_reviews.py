@@ -362,7 +362,7 @@ def test_secret_custom_metadata_end_to_end_rls_yaml_search_and_eso(pg_app):
             actor_id=ADMIN_CTX.subject_id,
         )
 
-        # MachineAccount bound ONLY to /prod with eso-reader
+        # MachineAccount bound ONLY to /prod with secret-reader
         ma = MachineAccount(
             name="eso-label-worker",
             description="label test",
@@ -376,7 +376,7 @@ def test_secret_custom_metadata_end_to_end_rls_yaml_search_and_eso(pg_app):
         create_or_update_role_binding(
             session,
             name="eso-prod-labels",
-            role_name="eso-reader",
+            role_name="secret-reader",
             scope_node_id=prod_dir.id,
             subjects=[{"kind": "MachineAccount", "name": "eso-label-worker"}],
             actor_id=ADMIN_CTX.subject_id,

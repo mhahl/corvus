@@ -57,8 +57,8 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
-  name: eso-reader
-  description: Least-privilege role for MachineAccounts used by External Secrets Operator webhook to fetch decrypted secrets.
+  name: secret-reader
+  description: Least-privilege read-only role for MachineAccounts (e.g. workloads, External Secrets Operator) to fetch decrypted secrets without browsing directory trees.
 rules:
   - apiGroups: ["corvus.io"]
     resources: ["secrets"]
@@ -67,8 +67,8 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
-  name: eso-readwrite
-  description: Least-privilege read-write role for External Secrets Operator MachineAccounts supporting ExternalSecret fetches, PushSecret upserts/merges, and soft-delete cleanup.
+  name: secret-readwrite
+  description: Least-privilege read-write role for MachineAccounts supporting secret fetches, upserts/merges, and soft-delete cleanup without modifying or deleting directories.
 rules:
   - apiGroups: ["corvus.io"]
     resources: ["directories"]
@@ -80,8 +80,8 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
-  name: eso-writer
-  description: Write-only role for External Secrets Operator PushSecret MachineAccounts to create, update, and soft-delete secrets without decrypting existing values.
+  name: secret-writer
+  description: Write-only role for MachineAccounts to create, update, and soft-delete secrets without decrypting existing values.
 rules:
   - apiGroups: ["corvus.io"]
     resources: ["directories"]
@@ -93,15 +93,15 @@ rules:
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole
 metadata:
-  name: corvus-agent
-  description: Least-privilege write-only role for corvus-agent host MachineAccounts to inspect expiry metadata and create/rotate host credentials without decrypting values or deleting history.
+  name: secret-escrow
+  description: Least-privilege write-only escrow role for MachineAccounts (e.g. host rotation agents) to inspect expiry metadata and create/rotate credentials without decrypting values, enumerating sibling entries, or deleting history.
 rules:
   - apiGroups: ["corvus.io"]
     resources: ["directories"]
-    verbs: ["get", "list", "create"]
+    verbs: ["get", "create"]
   - apiGroups: ["corvus.io"]
     resources: ["secrets"]
-    verbs: ["get", "list", "create", "update"]
+    verbs: ["get", "create", "update"]
 ---
 apiVersion: corvus.io/v1alpha1
 kind: ClusterRole

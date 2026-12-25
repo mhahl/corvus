@@ -10,7 +10,6 @@ from unittest.mock import patch
 from corvus_agent.config import PasswordPolicyConfig, SSHPolicyConfig
 from corvus_agent.crypto import (
     compute_ssh_fingerprint,
-    derive_public_key_from_private,
     generate_password,
     generate_ssh_keypair,
 )
@@ -24,8 +23,30 @@ from corvus_agent.os_backend.ssh_files import (
 
 
 class TestCryptoAndSSHFiles(unittest.TestCase):
-    def test_generate_password_policy(self) -> None:
-        policy = PasswordPolicyConfig(length=32, include_symbols=True, exclude_ambiguous=True)
+    def test_generate_password_grouped_default(self) -> None:
+        policy = PasswordPolicyConfig()
+        self.assertEqual(policy.mode, "grouped")
+        pw = generate_password(policy)
+        parts = pw.split("-")
+        self.assertEqual(len(parts), 5)
+        self.assertTrue(all(len(p) == 4 and p.isalnum() for p in parts))
+        raw = "".join(parts)
+        self.assertTrue(any(c.isupper() for c in raw))
+        self.assertTrue(any(c.islower() for c in raw))
+        self.assertTrue(any(c.isdigit() for c in raw))
+        for ambig in "0Ool1I|`'\"":
+            self.assertNotIn(ambig, raw)
+
+    def test_generate_password_passphrase(self) -> None:
+        policy = PasswordPolicyConfig(mode="passphrase", word_count=5, group_separator="-")
+        pw = generate_password(policy)
+        parts = pw.split("-")
+        self.assertEqual(len(parts), 6)
+        self.assertTrue(any(p[0].isupper() for p in parts[:-1]))
+        self.assertTrue(parts[-1].isdigit() and len(parts[-1]) == 2)
+
+    def test_generate_password_random_policy(self) -> None:
+        policy = PasswordPolicyConfig(mode="random", length=32, include_symbols=True, exclude_ambiguous=True)
         pw = generate_password(policy)
         self.assertEqual(len(pw), 32)
         self.assertTrue(any(c.isupper() for c in pw))
@@ -47,16 +68,13 @@ class TestCryptoAndSSHFiles(unittest.TestCase):
         self.assertTrue(kp.fingerprint_sha256.startswith("SHA256:"))
 
     @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
-    def test_generate_ssh_keypair_ed25519_and_derive(self) -> None:
+    def test_generate_ssh_keypair_ed25519(self) -> None:
         policy = SSHPolicyConfig(key_type="ed25519")
         kp = generate_ssh_keypair(policy, comment="corvus-agent:host:root:test")
         self.assertTrue(kp.public_key.startswith("ssh-ed25519 "))
         self.assertIn("OPENSSH PRIVATE KEY", kp.private_key)
         self.assertTrue(kp.fingerprint_sha256.startswith("SHA256:"))
         self.assertEqual(compute_ssh_fingerprint(kp.public_key), kp.fingerprint_sha256)
-
-        derived = derive_public_key_from_private(kp.private_key)
-        self.assertEqual(derived.split()[1], kp.public_key.split()[1])
 
     def test_render_authorized_keys_managed_preserves_unmanaged(self) -> None:
         existing = "ssh-ed25519 AAAA_UNMANAGED admin@workstation\n"

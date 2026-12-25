@@ -13,7 +13,7 @@ load_rc_config $name
 
 : ${corvus_agent_enable:="NO"}
 : ${corvus_agent_config:="/usr/local/etc/corvus/config.toml"}
-: ${corvus_agent_interval:="3600"}
+: ${corvus_agent_interval:="900"}
 
 pidfile="/var/run/${name}.pid"
 command="/usr/sbin/daemon"

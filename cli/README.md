@@ -92,6 +92,7 @@ corvus secret diff app-api 1 --against 2
 corvus secret restore app-api 1
 corvus secret metadata app-api --set env=prod --set owner=platform
 corvus secret expiry app-api --set 2027-01-01T00:00:00Z
+corvus secret expiry app-api --now
 corvus trash list
 corvus trash restore <node-uuid>
 

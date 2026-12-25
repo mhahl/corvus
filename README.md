@@ -122,7 +122,7 @@ kubectl kustomize deploy/kustomize/overlays/prod
 | **[Developer & Testing Guide](docs/development.md)** | Local stack, zero-CDN asset builds, PostgreSQL RLS test suite, and migrations |
 | **[Contributing](CONTRIBUTING.md)** | Feature-branch/PR workflow, commit conventions, CI/CD matrix, and release tags |
 | **[Corvus CLI](cli/README.md)** | Installation, OIDC device-flow login, command reference, and RPM builds |
-| **[Corvus Agent](agent/README.md)** | Host password/SSH rotation, `push`/`pull` modes, and Linux/FreeBSD packaging |
+| **[Corvus Agent](agent/README.md)** | Strictly push-only host password/SSH rotation, KVM-friendly passwords, and Linux/FreeBSD packaging |
 
 ## Server Maintenance CLI (`corvus-maintain`)
 

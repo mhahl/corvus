@@ -1,9 +1,12 @@
 .TH CORVUS-AGENT 8 "December 2026" "corvus-agent" "System Administration"
 .SH NAME
-corvus-agent \- automated host password and SSH key rotation agent for Corvus
+corvus-agent \- push-only host password and SSH key rotation agent for Corvus
 .SH SYNOPSIS
 .B corvus-agent
 .RB [ \-\-version ]
+.RB [ \-c
+.IR path ]
+.RB [ \-\-debug ]
 .I command
 .RI [ options ]
 .SH DESCRIPTION
@@ -11,109 +14,128 @@ corvus-agent \- automated host password and SSH key rotation agent for Corvus
 automates periodic rotation of local
 .B root
 and user account passwords and SSH keys on Linux (RHEL 9/10, Fedora) and FreeBSD hosts,
-synchronizing credentials with a central Corvus secrets vault.
+escrowing credentials into a central Corvus secrets vault.
 .PP
-In
-.B push
-mode (the default),
 .B corvus-agent
-generates a CSPRNG password or ephemeral
+is strictly
+.B push\-only
+for safety: it generates a CSPRNG password (defaulting to KVM/IPMI\-friendly 5x4 unambiguous
+alphanumerics) or ephemeral
 .BR ssh-keygen (1)
-keypair locally and escrows the new secret version to Corvus before mutating
-local OS credentials, preventing host lockouts if the vault is unreachable.
-In
-.B pull
-mode, it fetches credentials managed centrally in Corvus and applies them locally
-whenever the remote version advances.
+keypair locally, escrows the new secret version to Corvus (with
+.B agent\-status=pending\-apply
+metadata), mutates local OS credentials, and confirms
+.B agent\-status=applied
+via in\-place metadata update. It never decrypts or pulls secrets from Corvus.
 .SH COMMANDS
 .TP
-.B rotate \fR[\fB\-c\fR \fIpath\fR] [\fB\-a\fR \fIuser\fR] [\fB\-\-force\fR] [\fB\-\-dry\-run\fR] [\fB\-\-json\fR]
+.B rotate \fR[\fB\-c\fR \fIpath\fR] [\fB\-a\fR \fIuser\fR] [\fB\-\-credential\fR \fBpassword\fR|\fBssh_key\fR] [\fB\-\-force\fR] [\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-q\fR]
 Evaluate configured accounts and rotate passwords or SSH keys when due.
 .RS
 .TP
 .BR \-c ", " \-\-config " " \fIpath\fR
 Path to the TOML configuration file (default:
-.IR /etc/corvus/config.toml ).
+.I /etc/corvus/config.toml
+on Linux,
+.I /usr/local/etc/corvus/config.toml
+on FreeBSD, or
+.BR CORVUS_AGENT_CONFIG ).
 .TP
 .BR \-a ", " \-\-account " " \fIuser\fR
 Restrict evaluation and rotation to a single local username.
 .TP
+.B \-\-credential \fBpassword\fR|\fBssh_key\fR
+Restrict rotation to passwords only or SSH keys only.
+.TP
 .B \-\-force
-Rotate credentials immediately even if the configured rotation interval has not elapsed.
+Rotate credentials immediately even if not yet due or paused in failure backoff.
 .TP
 .B \-\-dry\-run
-Evaluate due status and log planned actions without mutating Corvus or local OS accounts.
+Evaluate due status and log planned target paths and policies without mutating Corvus or local OS accounts.
 .TP
 .B \-\-json
 Emit structured JSON results to standard output.
+.TP
+.BR \-q ", " \-\-quiet
+Suppress non\-error output.
 .RE
 .TP
-.B status \fR[\fB\-c\fR \fIpath\fR] [\fB\-\-json\fR]
-Display local applied versions, remote Corvus metadata versions, SSH fingerprints,
-and expiry timestamps for all configured accounts.
-.TP
-.B check\-config \fR[\fB\-c\fR \fIpath\fR] [\fB\-\-offline\fR]
-Validate configuration syntax, file permissions (0600, non-symlink), OS tool prerequisites,
-and Corvus authentication plus effective RBAC bindings.
-Pass
+.B status \fR[\fB\-c\fR \fIpath\fR] [\fB\-a\fR \fIuser\fR] [\fB\-\-offline\fR] [\fB\-\-json\fR]
+Display local applied versions, remote Corvus metadata versions, agent apply status,
+SSH fingerprints, expiry timestamps, and next\-due rotation times. Pass
 .B \-\-offline
-to skip live network checks.
+to inspect local state without contacting Corvus.
 .TP
-.B init\-config \fR[\fB\-o\fR \fIpath\fR] [\fB\-\-url\fR \fIurl\fR] [\fB\-\-token\fR \fItok\fR | \fB\-\-token\-file\fR \fIpath\fR] [\fB\-\-force\fR]
+.B check\-config \fR[\fB\-c\fR \fIpath\fR] [\fB\-\-offline\fR] [\fB\-\-json\fR]
+Validate configuration schema (rejecting unknown keys), file permissions (0600, non\-symlink),
+OS tool prerequisites, local account/SSH path safety, resolved vault paths, and Corvus
+authentication plus effective RBAC bindings (including
+.B directories:create
+and broad\-scope warnings).
+.TP
+.B init\-config \fR[\fB\-o\fR \fIpath\fR] [\fB\-\-url\fR \fIurl\fR] [\fB\-\-token\fR \fItok\fR | \fB\-\-token\-file\fR \fIpath\fR] [\fB\-\-base\-path\fR \fIpath\fR] [\fB\-\-fqdn\fR \fIfqdn\fR] [\fB\-\-ca\-file\fR \fIpath\fR] [\fB\-\-password\-mode\fR \fBgrouped\fR|\fBrandom\fR|\fBpassphrase\fR] [\fB\-\-force\fR]
 Write a starter configuration file with strict
 .B 0600
 permissions. Prefer
-.B CORVUS_AGENT_TOKEN
-or
-.B \-\-token\-file
-over
+.B CORVUS_AGENT_TOKEN ,
+.B \-\-token\-file ,
+or interactive hidden TTY prompt over
 .B \-\-token
 to avoid exposing credentials in process listings.
 .TP
 .B daemon \fR[\fB\-c\fR \fIpath\fR] [\fB\-\-check\-interval\fR \fIseconds\fR]
-Run the rotation loop continuously in the foreground with jitter (used by the FreeBSD
+Run the rotation loop continuously in the foreground with jitter (default: 900 seconds / 15 minutes;
+used by the FreeBSD
 .BR rc (8)
 service; on Linux use
 .BR corvus-agent.timer ).
+Sending
+.B SIGHUP
+or
+.B SIGUSR1
+triggers an immediate rotation cycle and reloads config.
 .SH ENVIRONMENT
+.TP
+.B CORVUS_AGENT_CONFIG
+Default configuration file path override when
+.B \-c/\-\-config
+is not passed.
 .TP
 .B CORVUS_AGENT_TOKEN
 Bearer token fallback used by
-.B init\-config
-or when neither
-.B token
-nor
-.B token_file
-is set in
-.IR config.toml .
+.B init\-config .
 .SH FILES
 .TP
 .I /etc/corvus/config.toml
-Primary agent configuration file. Must be owned by root with mode
+Primary agent configuration file on Linux
+.RI ( /usr/local/etc/corvus/config.toml
+on FreeBSD). Must be owned by root with mode
 .B 0600
 (see
 .BR corvus-agent.toml (5)).
 .TP
 .I /var/lib/corvus-agent/state.json
-Local rotation state tracking applied versions, timestamps, and fingerprints (directory mode
+Local rotation state tracking applied versions, timestamps, failure counters, and fingerprints (directory mode
 .BR 0700 ).
 .TP
 .I /usr/lib/systemd/system/corvus-agent.service
 Systemd oneshot service unit on Linux.
 .TP
 .I /usr/lib/systemd/system/corvus-agent.timer
-Systemd periodic timer unit on Linux.
+Systemd periodic 15\-minute timer unit on Linux.
 .SH SECURITY
 .B corvus-agent
-enforces HTTPS by default, verifies TLS certificates, rejects symlinks and loose permissions
+is strictly push\-only, enforces HTTPS by default, verifies TLS certificates, rejects symlinks and loose permissions
 on its configuration and state paths, passes passwords over standard input rather than command
 arguments, and uses atomic file replacement with SELinux
 .BR restorecon (8)
 when updating
 .IR authorized_keys .
-Bind its MachineAccount token to Corvus's built-in
-.B corvus-agent
-ClusterRole for write-only escrow without secret read or delete access.
+Bind its per\-host MachineAccount token to Corvus's built\-in
+.B secret\-escrow
+ClusterRole scoped strictly to
+.I /servers/<fqdn>
+for write\-only escrow without secret read, list, or delete access.
 .SH EXAMPLES
 Initialize configuration and verify connectivity and RBAC:
 .PP
@@ -133,7 +155,7 @@ sudo corvus-agent rotate
 .RE
 .fi
 .PP
-Enable scheduled rotation on RHEL or Fedora:
+Enable scheduled 15\-minute polling on RHEL or Fedora:
 .PP
 .nf
 .RS
@@ -141,11 +163,18 @@ sudo systemctl enable --now corvus-agent.timer
 .RE
 .fi
 .SH EXIT STATUS
-Returns
+.TP
 .B 0
-on success, or
+Success.
+.TP
 .B 1
-if configuration validation, authentication, or one or more account rotations fail.
+One or more credential rotations or runtime operations failed.
+.TP
+.B 2
+Configuration, schema, permission, or prerequisite validation error.
+.TP
+.B 3
+Corvus authentication or RBAC binding verification failure.
 .SH SEE ALSO
 .BR corvus-agent.toml (5),
 .BR corvus (1),

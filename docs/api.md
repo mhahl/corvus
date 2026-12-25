@@ -11,7 +11,7 @@ All `/api/v1/*` endpoints (except `GET /api/v1/openapi.json` and the CLI device-
 | Token Type | Format | HTTP Methods Allowed | Identity & RBAC |
 | --- | --- | --- | --- |
 | **Personal Access Token (PAT)** | `corvus_pat_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE` | Authenticates as the owning `user` and hydrates live synced OIDC groups from `oidc_group_memberships`. Mandatory expiry (`1`–`365` days). |
-| **MachineAccount Token** | `corvus_ma_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS`, plus vault `POST`, `PUT`, `PATCH`, `DELETE` per RBAC (`403` on Trash/Admin/RBAC/PAT/YAML writes) | Authenticates as `machine_account` (no groups). Governed by RBAC `RoleBinding`s (`eso-reader`, `eso-readwrite`, `eso-writer`, `corvus-agent`, `secret-editor`); Trash, purge, PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS. |
+| **MachineAccount Token** | `corvus_ma_<8hex>_<secret>` | `GET`, `HEAD`, `OPTIONS`, plus vault `POST`, `PUT`, `PATCH`, `DELETE` per RBAC (`403` on Trash/Admin/RBAC/PAT/YAML writes) | Authenticates as `machine_account` (no groups). Governed by RBAC `RoleBinding`s (`secret-reader`, `secret-readwrite`, `secret-writer`, `secret-escrow`, `secret-editor`); Trash, purge, PATs, and admin/RBAC tables remain hard-blocked in PostgreSQL RLS. |
 
 ### Error Envelope
 

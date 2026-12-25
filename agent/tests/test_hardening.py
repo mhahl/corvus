@@ -12,7 +12,13 @@ import threading
 import unittest
 
 from corvus_agent.cli import main as cli_main
-from corvus_agent.client import CorvusAPIError, CorvusClient, WhoAmIResult, verify_rbac_bindings
+from corvus_agent.client import (
+    CorvusAPIError,
+    CorvusClient,
+    WhoAmIResult,
+    verify_rbac_bindings,
+    verify_rbac_warnings,
+)
 from corvus_agent.config import (
     AccountConfig,
     ConfigError,
@@ -59,7 +65,7 @@ class _CountingOSBackend(OSBackend):
         *,
         public_key: str,
         private_key: str | None = None,
-        key_type: str = "ed25519",
+        key_type: str = "ecdsa",
     ) -> None:
         self.ssh_keys[account.username] = public_key
 
@@ -144,7 +150,6 @@ class TestAgentHardening(unittest.TestCase):
             self.assertEqual([r.action for r in results], ["error", "error"])
             self.assertEqual(spy.upserts, 0)
 
-            # Also verify SSH symlink pre-check prevents SSH escrow
             if shutil.which("ssh-keygen"):
                 spy2 = _SpyClient()
                 backend2 = _CountingOSBackend(fail_ensure=False, fail_ssh_validate=True)
@@ -168,7 +173,7 @@ rotate_ssh_key = true
                 self.assertEqual([r.action for r in res2], ["error"])
                 self.assertEqual(spy2.upserts, 0)
 
-    def test_client_retries_get_but_never_retries_put(self) -> None:
+    def test_client_retries_get_on_429_and_503_but_never_retries_put(self) -> None:
         counts = {"GET": 0, "PUT": 0}
 
         class Handler(BaseHTTPRequestHandler):
@@ -178,8 +183,9 @@ rotate_ssh_key = true
             def do_GET(self) -> None:
                 counts["GET"] += 1
                 if counts["GET"] == 1:
-                    err_body = b'{"error":"busy"}'
-                    self.send_response(503)
+                    err_body = b'{"error":"rate limited"}'
+                    self.send_response(429)
+                    self.send_header("Retry-After", "0")
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(err_body)))
                     self.end_headers()
@@ -242,7 +248,7 @@ rotate_ssh_key = true
             srv.shutdown()
             srv.server_close()
 
-    def test_verify_rbac_bindings_enforces_push_and_pull_verbs(self) -> None:
+    def test_verify_rbac_bindings_and_warnings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text(
@@ -257,52 +263,69 @@ username = "root"
 mode = "push"
 rotate_password = true
 rotate_ssh_key = false
-
-[[accounts]]
-username = "deploy"
-mode = "pull"
-rotate_password = true
-rotate_ssh_key = false
 """
             )
             os.chmod(cfg_path, 0o600)
             cfg = load_config(cfg_path)
 
-            write_only = WhoAmIResult(
+            # Least-privilege secret-escrow role scoped to host directory -> zero errors, zero warnings
+            escrow_ok = WhoAmIResult(
                 subject_type="machine_account",
                 subject_id="ma-web01",
                 auth_method="machine_account",
                 effective_bindings=[
                     {
-                        "role_name": "corvus-agent",
+                        "role_name": "secret-escrow",
                         "scope_path": "/servers/web01.example.com",
+                        "rules": [
+                            {"resources": ["directories"], "verbs": ["get", "create"]},
+                            {"resources": ["secrets"], "verbs": ["get", "create", "update"]},
+                        ],
+                    }
+                ],
+            )
+            self.assertEqual(verify_rbac_bindings(cfg, escrow_ok), [])
+            self.assertEqual(verify_rbac_warnings(cfg, escrow_ok), [])
+
+            # Missing directories:create must fail RBAC preflight
+            no_dir_create = WhoAmIResult(
+                subject_type="machine_account",
+                subject_id="ma-web01",
+                auth_method="machine_account",
+                effective_bindings=[
+                    {
+                        "role_name": "custom",
+                        "scope_path": "/servers/web01.example.com",
+                        "rules": [
+                            {"resources": ["secrets"], "verbs": ["get", "create", "update"]},
+                        ],
+                    }
+                ],
+            )
+            errs = verify_rbac_bindings(cfg, no_dir_create)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("directories:create", errs[0])
+
+            # Broad scope /servers + excess read_secret_value/delete triggers advisory warnings
+            broad_rw = WhoAmIResult(
+                subject_type="machine_account",
+                subject_id="ma-shared",
+                auth_method="machine_account",
+                effective_bindings=[
+                    {
+                        "role_name": "secret-readwrite",
+                        "scope_path": "/servers",
                         "rules": [
                             {"resources": ["directories"], "verbs": ["get", "list", "create"]},
-                            {"resources": ["secrets"], "verbs": ["get", "list", "create", "update"]},
+                            {"resources": ["secrets"], "verbs": ["get", "list", "create", "update", "delete", "read_secret_value"]},
                         ],
                     }
                 ],
             )
-            errs = verify_rbac_bindings(cfg, write_only)
-            self.assertEqual(len(errs), 1)
-            self.assertIn("deploy", errs[0])
-            self.assertIn("read_secret_value", errs[0])
-
-            read_write = WhoAmIResult(
-                subject_type="machine_account",
-                subject_id="ma-web01",
-                auth_method="machine_account",
-                effective_bindings=[
-                    {
-                        "role_name": "eso-readwrite",
-                        "scope_path": "/servers/web01.example.com",
-                        "rules": [
-                            {"resources": ["secrets"], "verbs": ["get", "list", "create", "update", "read_secret_value"]},
-                        ],
-                    }
-                ],
-            )
-            self.assertEqual(verify_rbac_bindings(cfg, read_write), [])
+            self.assertEqual(verify_rbac_bindings(cfg, broad_rw), [])
+            warns = verify_rbac_warnings(cfg, broad_rw)
+            self.assertTrue(any("/servers" in w for w in warns))
+            self.assertTrue(any("read_secret_value" in w for w in warns))
 
     def test_init_config_reads_token_from_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -312,7 +335,9 @@ rotate_ssh_key = false
             try:
                 rc = cli_main(["init-config", "--output", str(out), "--url", "https://corvus.example.com"])
                 self.assertEqual(rc, 0)
-                self.assertIn("corvus_ma_env12345_secret", out.read_text(encoding="utf-8"))
+                text = out.read_text(encoding="utf-8")
+                self.assertIn("corvus_ma_env12345_secret", text)
+                self.assertIn('mode = "grouped"', text)
             finally:
                 if old_env is None:
                     os.environ.pop("CORVUS_AGENT_TOKEN", None)

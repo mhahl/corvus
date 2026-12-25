@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import io
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from corvus_agent.cli import main
+from corvus_agent.cli import EXIT_CONFIG_ERROR, main
 from corvus_agent.config import AccountConfig
 from corvus_agent.os_backend.base import UserInfo, get_os_backend
 from corvus_agent.os_backend.freebsd import FreeBSDBackend
@@ -57,8 +59,12 @@ class TestOSBackendsAndCLI(unittest.TestCase):
                             ["/usr/sbin/pw", "useradd", "breakglass", "-s", "/bin/sh", "-m", "-G", "wheel"],
                         )
 
-    def test_cli_init_config_and_check_config_offline(self) -> None:
+    def test_cli_init_config_check_json_and_status_offline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
+            tok_file = Path(tmp) / "ma.tok"
+            tok_file.write_text("corvus_ma_12345678_secret\n", encoding="utf-8")
+            os.chmod(tok_file, 0o600)
+
             cfg_path = Path(tmp) / "config.toml"
             rc = main(
                 [
@@ -67,12 +73,39 @@ class TestOSBackendsAndCLI(unittest.TestCase):
                     str(cfg_path),
                     "--url",
                     "https://corvus.example.com",
-                    "--token",
-                    "corvus_ma_12345678_secret",
+                    "--token-file",
+                    str(tok_file),
+                    "--fqdn",
+                    "web01.example.com",
+                    "--password-mode",
+                    "grouped",
                 ]
             )
             self.assertEqual(rc, 0)
             self.assertEqual(os.stat(cfg_path).st_mode & 0o777, 0o600)
+            cfg_text = cfg_path.read_text(encoding="utf-8")
+            self.assertIn('token = "corvus_ma_12345678_secret"', cfg_text)
+            self.assertIn('fqdn = "web01.example.com"', cfg_text)
 
-            rc2 = main(["check-config", "--config", str(cfg_path), "--offline"])
+            # Global --config flag + --json on check-config --offline
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc2 = main(["--config", str(cfg_path), "check-config", "--offline", "--json"])
             self.assertEqual(rc2, 0)
+            report = json.loads(buf.getvalue())
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["password_policy_mode"], "grouped")
+            self.assertEqual(report["accounts"][0]["password_path"], "/servers/web01.example.com/root/password")
+
+            # Offline status prints clean '-' instead of vNone/None
+            status_buf = io.StringIO()
+            with patch("sys.stdout", status_buf):
+                rc3 = main(["status", "--config", str(cfg_path), "--offline"])
+            self.assertEqual(rc3, 0)
+            out = status_buf.getvalue()
+            self.assertIn("local=-", out)
+            self.assertNotIn("vNone", out)
+
+            # Missing config returns distinct EXIT_CONFIG_ERROR (2)
+            rc4 = main(["check-config", "--config", str(Path(tmp) / "missing.toml"), "--offline"])
+            self.assertEqual(rc4, EXIT_CONFIG_ERROR)

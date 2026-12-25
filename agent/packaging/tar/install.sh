@@ -18,21 +18,31 @@ fi
 echo "Installing corvus-agent Python package..."
 "${PYTHON_BIN}" -m pip install --no-deps --no-index --find-links "${SCRIPT_DIR}/wheels" corvus-agent
 
-mkdir -p /etc/corvus /var/lib/corvus-agent
-chmod 0750 /etc/corvus
+if [ "${OS_NAME}" = "FreeBSD" ]; then
+    CONFIG_DIR="/usr/local/etc/corvus"
+else
+    CONFIG_DIR="/etc/corvus"
+fi
+CONFIG_PATH="${CONFIG_DIR}/config.toml"
+
+mkdir -p "${CONFIG_DIR}" /var/lib/corvus-agent
+chmod 0750 "${CONFIG_DIR}"
 chmod 0700 /var/lib/corvus-agent
 
-if [ ! -f /etc/corvus/config.toml ]; then
-    cp "${SCRIPT_DIR}/packaging/config.toml.example" /etc/corvus/config.toml
-    chmod 0600 /etc/corvus/config.toml
-    echo "Installed starter config at /etc/corvus/config.toml (mode 0600)"
+if [ ! -f "${CONFIG_PATH}" ]; then
+    cp "${SCRIPT_DIR}/packaging/config.toml.example" "${CONFIG_PATH}"
+    chmod 0600 "${CONFIG_PATH}"
+    echo "Installed starter config at ${CONFIG_PATH} (mode 0600)"
 fi
 
 if [ "${OS_NAME}" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
-    install -m 0644 "${SCRIPT_DIR}/packaging/systemd/corvus-agent.service" /etc/systemd/system/corvus-agent.service
+    AGENT_BIN="$(command -v corvus-agent || echo /usr/bin/corvus-agent)"
+    sed "s|^ExecStart=/usr/bin/corvus-agent |ExecStart=${AGENT_BIN} |" \
+        "${SCRIPT_DIR}/packaging/systemd/corvus-agent.service" > /etc/systemd/system/corvus-agent.service
+    chmod 0644 /etc/systemd/system/corvus-agent.service
     install -m 0644 "${SCRIPT_DIR}/packaging/systemd/corvus-agent.timer" /etc/systemd/system/corvus-agent.timer
     systemctl daemon-reload
-    echo "Installed systemd units. Enable with: systemctl enable --now corvus-agent.timer"
+    echo "Installed systemd units (binary: ${AGENT_BIN}). Enable with: systemctl enable --now corvus-agent.timer"
 elif [ "${OS_NAME}" = "FreeBSD" ]; then
     install -m 0755 "${SCRIPT_DIR}/packaging/freebsd/corvus_agent" /usr/local/etc/rc.d/corvus_agent
     echo "Installed FreeBSD rc.d script. Enable with: sysrc corvus_agent_enable=YES && service corvus_agent start"

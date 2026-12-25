@@ -2,7 +2,7 @@
 
 [corvus]
 url = "https://corvus.example.com"
-# MachineAccount token (corvus_ma_...) bound to 'corvus-agent' role, or PAT (corvus_pat_...)
+# MachineAccount token (corvus_ma_...) bound to 'secret-escrow' role, or PAT (corvus_pat_...)
 token = "corvus_ma_replace_me"
 # token_file = "/etc/corvus/token"
 ca_file = ""
@@ -13,18 +13,31 @@ base_path = "/servers/{fqdn}"
 # fqdn = "web01.prod.example.com"
 # password_secret_template = "{base_path}/{username}/password"
 # ssh_secret_template = "{base_path}/{username}/ssh"
+# Optional custom labels applied to all escrowed secrets:
+# [corvus.labels]
+# env = "prod"
 
 [rotation]
 interval_hours = 168
-rotate_before_expiry_hours = 24
+rotate_before_expiry_hours = 0
 state_dir = "/var/lib/corvus-agent"
 strict_permissions = true
+max_consecutive_failures = 3
+failure_backoff_minutes = 60
 
 [password_policy]
+# Modes: "grouped" (default, KVM/IPMI-friendly 5x4 alphanumerics), "random", or "passphrase"
+mode = "grouped"
+group_count = 5
+group_length = 4
+group_separator = "-"
+# Options for mode = "random":
 length = 28
 include_symbols = true
 symbols = "!@#%^&*()-_=+[]{}:,.?"
 exclude_ambiguous = true
+# Options for mode = "passphrase":
+word_count = 5
 
 [ssh_policy]
 key_type = "ecdsa"
