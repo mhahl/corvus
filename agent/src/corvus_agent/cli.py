@@ -154,25 +154,21 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
     for row in rows:
         print(f"Account: {row['username']} (mode={row['mode']})")
-        if row["password"]:
-            login_info = row["password"]
-            mismatch = " [WARN: remote version differs from local]" if login_info["remote_version_mismatch"] else ""
-            fail_str = f" failures={login_info['consecutive_failures']}" if login_info["consecutive_failures"] else ""
-            status_str = f" status={login_info['agent_status']}" if login_info["agent_status"] else ""
+        for cred_key, pad_label, show_fp in (
+            ("password", "password:", False),
+            ("ssh_key", "ssh_key: ", True),
+        ):
+            info = row.get(cred_key)
+            if not info:
+                continue
+            mismatch = " [WARN: remote version differs from local]" if info["remote_version_mismatch"] else ""
+            fail_str = f" failures={info['consecutive_failures']}" if info["consecutive_failures"] else ""
+            status_str = f" status={info['agent_status']}" if info["agent_status"] else ""
+            fp_str = f" fp={_fmt_val(info.get('fingerprint'))}" if show_fp else ""
             print(
-                f"  password: path={login_info['path']} local={_fmt_ver(login_info['local_applied_version'])} "
-                f"remote={_fmt_ver(login_info['remote_version'])} expires={_fmt_val(login_info['expires_at'])} "
-                f"next_due={_fmt_val(login_info['next_due_at'])}{status_str}{fail_str}{mismatch}"
-            )
-        if row["ssh_key"]:
-            ssh_info = row["ssh_key"]
-            mismatch = " [WARN: remote version differs from local]" if ssh_info["remote_version_mismatch"] else ""
-            fail_str = f" failures={ssh_info['consecutive_failures']}" if ssh_info["consecutive_failures"] else ""
-            status_str = f" status={ssh_info['agent_status']}" if ssh_info["agent_status"] else ""
-            print(
-                f"  ssh_key:  path={ssh_info['path']} local={_fmt_ver(ssh_info['local_applied_version'])} "
-                f"remote={_fmt_ver(ssh_info['remote_version'])} fp={_fmt_val(ssh_info['fingerprint'])} "
-                f"expires={_fmt_val(ssh_info['expires_at'])} next_due={_fmt_val(ssh_info['next_due_at'])}{status_str}{fail_str}{mismatch}"
+                f"  {pad_label} path={info['path']} local={_fmt_ver(info['local_applied_version'])} "
+                f"remote={_fmt_ver(info['remote_version'])}{fp_str} expires={_fmt_val(info['expires_at'])} "
+                f"next_due={_fmt_val(info['next_due_at'])}{status_str}{fail_str}{mismatch}"
             )
         if row["last_error"]:
             print(f"  last_error: {row['last_error']}")

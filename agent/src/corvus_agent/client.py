@@ -252,7 +252,7 @@ def _parent_dir(path: str) -> str:
 def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
     """Verify /api/v1/whoami effective_bindings cover push-only verbs and parent directory creation."""
     errors: list[str] = []
-    required_secret_verbs = ("get", "create", "update")
+    required_verbs = ("get", "create", "update")
     for account in cfg.accounts:
         paths: list[str] = []
         if account.rotate_password:
@@ -261,9 +261,9 @@ def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
             paths.append(cfg.resolve_vault_path(account, "ssh"))
 
         for path in paths:
-            missing_sec = [
+            missing_verbs = [
                 verb
-                for verb in required_secret_verbs
+                for verb in required_verbs
                 if not _bindings_allow(
                     who.effective_bindings,
                     target_path=path,
@@ -271,9 +271,9 @@ def verify_rbac_bindings(cfg: Any, who: WhoAmIResult) -> list[str]:
                     verb=verb,
                 )
             ]
-            if missing_sec:
+            if missing_verbs:
                 errors.append(
-                    f"Account '{account.username}' missing secrets:{','.join(missing_sec)} on '{path}'"
+                    f"Account '{account.username}' missing secrets:{','.join(missing_verbs)} on '{path}'"
                 )
 
             parent = _parent_dir(path)
