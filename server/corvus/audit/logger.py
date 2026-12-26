@@ -199,6 +199,10 @@ def write_audit_event(
         details=safe_details,
     )
 
+    from corvus.metrics.registry import record_audit_db_failure, record_audit_event
+
+    record_audit_event(action=action, status=status)
+
     try:
         with engine.begin() as conn:
             row_id = conn.execute(
@@ -233,6 +237,7 @@ def write_audit_event(
             ).scalar_one()
             return int(row_id)
     except Exception:
+        record_audit_db_failure()
         get_logger("corvus.audit").exception("audit_db_write_failed")
         return None
 

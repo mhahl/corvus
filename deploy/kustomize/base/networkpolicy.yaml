@@ -30,6 +30,14 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    # Allow Prometheus scraping ONLY on the dedicated :9090 metrics port (never :8080)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              corvus.io/metrics-scraper: "true"
+      ports:
+        - protocol: TCP
+          port: 9090
   egress:
     # Allow DNS resolution
     - to:

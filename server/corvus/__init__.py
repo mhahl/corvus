@@ -19,6 +19,13 @@ from corvus.config import CorvusConfig
 from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.engine import create_app_engine, get_session_factory
 from corvus.maintain.cli import register_maintain_cli
+from corvus.metrics import (
+    classify_http_request,
+    dec_http_in_progress,
+    inc_http_in_progress,
+    record_http_request,
+    set_metrics_enabled,
+)
 from corvus.secrets.expiry import evaluate_expiry
 from corvus.security.headers import apply_security_headers, get_csrf_token
 from corvus.settings import get_runtime_settings
@@ -59,6 +66,7 @@ def _log_unhandled_exception(sender: Flask, exception: BaseException, **extra) -
 def create_app(config: CorvusConfig | None = None) -> Flask:
     cfg = config or CorvusConfig.from_env()
     configure_logging(cfg.log_level, cfg.log_format)
+    set_metrics_enabled(cfg.metrics_enabled)
 
     app_log = get_logger("corvus.app")
     http_log = get_logger("corvus.http")
@@ -145,6 +153,20 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
         g.request_start_mono = time.monotonic()
         structlog.contextvars.bind_contextvars(request_id=req_id)
 
+        track_http, plane, route = classify_http_request(
+            path=request.path,
+            blueprint=request.blueprint,
+            endpoint=request.endpoint,
+            url_rule=request.url_rule.rule if request.url_rule is not None else None,
+        )
+        g.metrics_track_http = track_http
+        g.metrics_plane = plane
+        g.metrics_route = route
+        g.metrics_in_progress_active = False
+        if track_http:
+            inc_http_in_progress(plane)
+            g.metrics_in_progress_active = True
+
     @app.after_request
     def finalize_response_and_log(response):
         is_static = request.path.startswith("/static/")
@@ -155,9 +177,19 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
             response.headers["X-Request-ID"] = req_id
 
         start_mono = getattr(g, "request_start_mono", None)
-        duration_ms = round((time.monotonic() - start_mono) * 1000.0, 2) if start_mono is not None else None
+        duration_s = (time.monotonic() - start_mono) if start_mono is not None else None
+        duration_ms = round(duration_s * 1000.0, 2) if duration_s is not None else None
         ctx = getattr(g, "rls_ctx", None)
         status_code = response.status_code
+
+        if getattr(g, "metrics_track_http", False):
+            record_http_request(
+                method=request.method,
+                plane=getattr(g, "metrics_plane", "other"),
+                route=getattr(g, "metrics_route", "unmatched"),
+                status_code=status_code,
+                duration_seconds=duration_s,
+            )
 
         log_fields = {
             "method": request.method,
@@ -186,6 +218,9 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
 
     @app.teardown_request
     def clear_request_logging_context(_exc=None):
+        if getattr(g, "metrics_in_progress_active", False):
+            g.metrics_in_progress_active = False
+            dec_http_in_progress(getattr(g, "metrics_plane", "other"))
         structlog.contextvars.clear_contextvars()
 
     @app.route("/healthz", methods=["GET"])
@@ -212,6 +247,10 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
         require_proxy_secret=cfg.require_proxy_secret,
         reveal_timeout_seconds=cfg.reveal_timeout_seconds,
         expiry_warning_days=cfg.expiry_warning_days,
+        metrics_enabled=cfg.metrics_enabled,
+        metrics_bind=cfg.metrics_bind if cfg.metrics_enabled else None,
+        metrics_auth_enabled=bool(cfg.metrics_token),
+        metrics_db_stats_enabled=cfg.metrics_db_stats_enabled,
         **describe_db_target(cfg.database_url),
     )
     return app

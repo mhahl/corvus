@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from corvus.audit.logger import get_logger
 from corvus.db.models import MachineAccount
 from corvus.db.rls import RLSContext
+from corvus.metrics.registry import record_machine_token_cache
 from corvus.secrets.service import CorvusError, NotFoundError, PermissionDeniedError, has_permission
 
 _log = get_logger("corvus.auth.machine")
@@ -64,10 +65,12 @@ def _verify_cached_or_argon2(prefix: str, raw_token: str, stored_hash: str) -> N
         if cached is not None:
             cached_hash, expires_mono = cached
             if expires_mono > now_mono and hmac.compare_digest(cached_hash, stored_hash):
+                record_machine_token_cache(hit=True)
                 _log.debug("machine_auth_cache_hit", token_prefix=prefix)
                 return
             _AUTH_VERIFY_CACHE.pop(cache_key, None)
 
+    record_machine_token_cache(hit=False)
     try:
         _HASHER.verify(stored_hash, raw_token)
     except (VerifyMismatchError, InvalidHashError) as exc:

@@ -4,6 +4,7 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from corvus.audit.logger import get_logger
+from corvus.metrics.registry import update_db_pool_metrics
 
 _log = get_logger("corvus.db")
 
@@ -30,6 +31,13 @@ def create_app_engine(database_url: str, *, echo: bool = False) -> Engine:
         future=True,
     )
     event.listen(engine, "checkin", _reset_connection_on_checkin)
+
+    def _snapshot_pool(*_args) -> None:
+        update_db_pool_metrics(engine.pool)
+
+    for ev_name in ("connect", "checkout", "checkin", "close", "invalidate"):
+        event.listen(engine, ev_name, _snapshot_pool)
+    _snapshot_pool()
     return engine
 
 

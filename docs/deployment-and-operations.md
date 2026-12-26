@@ -29,6 +29,12 @@ Runtime pods mount only `corvus-config` and `corvus-app-secrets` (`CORVUS_DATABA
 | `CORVUS_WORKERS` | No | `4` | Runtime | Number of Gunicorn worker processes. |
 | `CORVUS_THREADS` | No | `2` | Runtime | Number of Gunicorn threads per worker. |
 | `CORVUS_GUNICORN_ACCESS_LOG` | No | `false` | Runtime | When `true`, also enables Gunicorn's raw access log in addition to Corvus's structured `http_request` logs (which include `request_id`, `duration_ms`, and `actor_id`). |
+| `CORVUS_METRICS_ENABLED` | No | `true` | Runtime | Enables the dedicated internal Prometheus `/metrics` HTTP server in the Gunicorn master process and worker-side instrumentation. |
+| `CORVUS_METRICS_BIND` | No | `0.0.0.0:9090` | Runtime | Host and port (`host:port` or `[::]:9090`) for the dedicated internal Prometheus `/metrics` server. Never route this port through `oauth2-proxy`. |
+| `CORVUS_METRICS_TOKEN` | No | `""` | Runtime | Optional Bearer token required on `GET /metrics` (`Authorization: Bearer <token>`, constant-time comparison). When unset, rely on Kubernetes `NetworkPolicy`. |
+| `CORVUS_METRICS_DB_STATS_ENABLED` | No | `true` | Runtime | Enables on-demand TTL-cached PostgreSQL aggregate inventory/KEK/expiry/audit-retention gauges via `app.get_prometheus_vault_metrics`. Set `false` for zero DB queries during scrapes. |
+| `CORVUS_METRICS_DB_CACHE_SECONDS` | No | `15` (`0`–`300`) | Runtime | Cache TTL (seconds) for PostgreSQL aggregate vault metrics per pod. |
+| `CORVUS_METRICS_MULTIPROC_DIR` | No | `/tmp/corvus-prometheus-multiproc` | Runtime | Directory for `prometheus-client` multiprocess mmap files (also honors `PROMETHEUS_MULTIPROC_DIR`). Must be writable when `readOnlyRootFilesystem: true`. |
 | `CORVUS_ENV` | No | `production` | Both | Environment label (`development`, `production`). |
 | `CORVUS_ESO_AUDIT_DEDUPE_SECONDS` | No | `300` (min `0`) | Runtime | Window to deduplicate identical `eso_fetch` `"allow"` DB audit records (`0` logs every poll). |
 | `CORVUS_SIGN_OUT_URL` | No | `/oauth2/sign_out` | Runtime | Sign-out redirect URL rendered in the Profile/account UI. |
@@ -162,11 +168,12 @@ Pass the required `oauth2-proxy` flags:
 Kustomize manifests live under `deploy/kustomize/`:
 
 - **`deploy/kustomize/base/`:**
-  - `namespace.yaml` (`corvus`), `serviceaccount.yaml`, `configmap.yaml`, `service.yaml` (ClusterIP `:8080`)
-  - `deployment.yaml` (non-root `10001:10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `RuntimeDefault` seccomp, `/healthz` readiness/liveness probes, `/tmp` `emptyDir`)
+  - `namespace.yaml` (`corvus`), `serviceaccount.yaml`, `configmap.yaml`, `service.yaml` (ClusterIP `:8080` + `:9090` metrics)
+  - `deployment.yaml` (non-root `10001:10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `RuntimeDefault` seccomp, `/healthz` readiness/liveness probes, `/tmp` `emptyDir`, dedicated `:9090` `metrics` port)
   - `job-migrate-seed.yaml` (`corvus-migrate-seed` Job running `corvus-maintain migrate && corvus-maintain seed` — mounts only `corvus-config` and `corvus-migrator-secrets`, never `corvus-app-secrets`)
-  - `networkpolicy.yaml` (`corvus-restrict-ingress` allowing `:8080` ingress **only** from pods labeled `app.kubernetes.io/name: oauth2-proxy` in namespaces labeled `corvus.io/oauth2-proxy: "true"`, plus the `external-secrets` namespace; egress limited to DNS `:53` and PostgreSQL `:5432`)
+  - `networkpolicy.yaml` (`corvus-restrict-ingress` allowing `:8080` ingress **only** from pods labeled `app.kubernetes.io/name: oauth2-proxy` in namespaces labeled `corvus.io/oauth2-proxy: "true"` plus the `external-secrets` namespace, and `:9090` ingress **only** from namespaces labeled `corvus.io/metrics-scraper: "true"`; egress limited to DNS `:53` and PostgreSQL `:5432`)
   - `secret.example.yaml` (reference template — replace with ExternalSecrets / SealedSecrets / SOPS)
+  - `servicemonitor.example.yaml` & `prometheusrule.example.yaml` (optional Prometheus Operator `ServiceMonitor` and multi-replica-safe alerting rules)
 - **`deploy/kustomize/overlays/dev/`:** Single replica (`CORVUS_ENV=development`, `CORVUS_CSRF_COOKIE_SECURE=false`), in-cluster PostgreSQL 16 StatefulSet, and dev secrets.
 - **`deploy/kustomize/overlays/prod/`:** 3 replicas, higher CPU/memory requests/limits, `PodDisruptionBudget` (`minAvailable: 2`), expects external PostgreSQL and managed secrets.
 
@@ -178,7 +185,43 @@ kubectl kustomize deploy/kustomize/overlays/prod
 kubectl apply -k deploy/kustomize/overlays/dev
 ```
 
-> **NetworkPolicy Checklist:** Ensure the namespace hosting `oauth2-proxy` has label `corvus.io/oauth2-proxy: "true"` and your ESO namespace is named `external-secrets` (or adjust `deploy/kustomize/base/networkpolicy.yaml`).
+> **NetworkPolicy Checklist:** Ensure the namespace hosting `oauth2-proxy` has label `corvus.io/oauth2-proxy: "true"`, your ESO namespace is named `external-secrets`, and your Prometheus namespace has label `corvus.io/metrics-scraper: "true"` (or adjust `deploy/kustomize/base/networkpolicy.yaml`).
+
+---
+
+## Prometheus Metrics & Alerting
+
+Corvus exposes a dedicated, network-isolated Prometheus `/metrics` endpoint on port **`:9090`** (`CORVUS_METRICS_BIND=0.0.0.0:9090`, enabled by default). The endpoint is hosted in the Gunicorn master process and aggregates worker metrics via `prometheus-client` multiprocess mode (`PROMETHEUS_MULTIPROC_DIR=/tmp/corvus-prometheus-multiproc`, compatible with `readOnlyRootFilesystem: true`).
+
+- **Fail-safe startup:** If `:9090` fails to bind at startup, Gunicorn logs a structured `ERROR` (`gunicorn_metrics_server_start_failed`) and continues serving vault traffic on `:8080`.
+- **Network isolation & optional Bearer auth:** Never route `:9090` through `oauth2-proxy` or public Ingress. `deploy/kustomize/base/networkpolicy.yaml` allows `:9090` only from namespaces labeled `corvus.io/metrics-scraper: "true"`. For defense-in-depth, set `CORVUS_METRICS_TOKEN` in `corvus-app-secrets` to require `Authorization: Bearer <token>` on `/metrics`.
+- **Prometheus Operator integration:** Adapt and apply `deploy/kustomize/base/servicemonitor.example.yaml` and `deploy/kustomize/base/prometheusrule.example.yaml` (left outside `base/kustomization.yaml` so clusters without Prometheus Operator CRDs apply cleanly).
+- **Multi-replica PromQL note:** All replicas expose cluster-wide PostgreSQL inventory gauges (`corvus_secrets`, `corvus_secrets_expiry`, `corvus_secret_versions_needing_rewrap`, etc.) with a `15s` TTL cache and `2s` DB timeout. Use **`max(...)`** across pods for DB inventory gauges and **`sum(rate(...))`** for per-pod counters. Set `CORVUS_METRICS_DB_STATS_ENABLED=false` to disable DB inventory queries on scrapes.
+
+### Metric Catalog
+
+| Metric | Type | Labels | Description |
+| --- | --- | --- | --- |
+| `corvus_build_info` | Gauge | `version`, `environment` | Build/runtime metadata (`1`). |
+| `corvus_process_start_time_seconds` | Gauge | — | Unix start timestamp of the Gunicorn master/metrics process. |
+| `corvus_active_kek_version` / `corvus_loaded_kek_versions` | Gauge | — | Configured active Master KEK version and total loaded KEKs. |
+| `corvus_metrics_scrapes_total` | Counter | `status` | Scrape requests handled on `:9090` (`200`, `401`, `404`, `405`, `500`). |
+| `corvus_http_requests_total` | Counter | `method`, `plane`, `route`, `status` | API/ESO/Web HTTP requests (excludes `/healthz` and `/static/*`). |
+| `corvus_http_request_duration_seconds` | Histogram | `method`, `plane`, `route` | Request latency histogram (`5ms`–`10s` buckets; excludes `/healthz` and `/static/*`). |
+| `corvus_http_requests_in_progress` | Gauge | `plane` | In-flight API/ESO/Web requests summed across live Gunicorn workers. |
+| `corvus_auth_attempts_total` | Counter | `plane`, `method`, `result` | Auth & CSRF outcomes across `web`, `api_v1`, `eso`, and `device`. |
+| `corvus_machine_token_cache_total` | Counter | `result` | MachineAccount Argon2id verification cache `hit` / `miss`. |
+| `corvus_secret_operations_total` | Counter | `action`, `result` | Vault secret lifecycle (`create`, `update`, `read_value`, `restore_version`, `soft_delete`, `restore_trash`, `purge`, `eso_fetch`). |
+| `corvus_crypto_operations_total` | Counter | `operation`, `key_version`, `result` | AES-256-GCM envelope `encrypt`, `decrypt`, and `rewrap` outcomes. |
+| `corvus_audit_events_total` / `corvus_audit_db_write_failures_total` | Counter | `action`, `status` / — | Audit events emitted and PostgreSQL audit write failures. |
+| `corvus_db_pool_connections` | Gauge | `state` | SQLAlchemy runtime pool counts (`pool_size`, `checked_in`, `checked_out`, `overflow`) summed across live workers. |
+| `corvus_db_up` / `corvus_metrics_db_scrape_duration_seconds` | Gauge | — | DB aggregate RPC health (`1`/`0`) and query duration. |
+| `corvus_secrets` / `corvus_directories` | Gauge | `state` | Active and soft-deleted vault node counts. |
+| `corvus_secrets_expiry` / `corvus_expiry_warning_days` | Gauge | `state` / — | Active secrets by expiry state (`expired`, `expiring_soon`, `ok`, `none`) and effective warning threshold. |
+| `corvus_secret_versions` / `corvus_secret_versions_needing_rewrap` / `corvus_secret_versions_by_kek` | Gauge | — / — / `key_version` | Total secret versions, versions pending KEK rotation, and per-KEK distribution. |
+| `corvus_machine_accounts` / `corvus_personal_access_tokens` | Gauge | `state` | MachineAccount (`active`, `disabled`, `expired`) and PAT (`active`, `revoked`, `expired`) counts. |
+| `corvus_roles`, `corvus_role_bindings`, `corvus_secret_types`, `corvus_oidc_users`, `corvus_oidc_groups`, `corvus_cli_device_codes_pending` | Gauge | — | RBAC, synced OIDC directory, and active pending CLI device login counts. |
+| `corvus_audit_logs_approx_rows` / `corvus_audit_logs_oldest_timestamp_seconds` / `corvus_audit_retention_days` | Gauge | — | Zero-scan approximate row count (`pg_class.reltuples`), O(log N) indexed oldest audit timestamp, and effective retention policy. |
 
 ---
 

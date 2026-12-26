@@ -1,0 +1,107 @@
+# Example Prometheus Operator PrometheusRule for Corvus runtime and vault health alerts.
+# Uses max(...) on cluster-wide PostgreSQL inventory gauges (safe across multi-replica deployments)
+# and sum(rate(...)) / increase(...) on per-pod counters.
+# Not included in base/kustomization.yaml because clusters without kube-prometheus-stack
+# lack the monitoring.coreos.com/v1 CRD. Apply separately or reference in your overlay.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: corvus-alerts
+  namespace: corvus
+  labels:
+    app.kubernetes.io/name: corvus
+    app.kubernetes.io/part-of: corvus
+spec:
+  groups:
+    - name: corvus.availability
+      rules:
+        - alert: CorvusDatabaseUnreachable
+          expr: corvus_db_up == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Corvus cannot query PostgreSQL ({{ $labels.pod }})"
+            description: "Corvus metrics database connectivity check has returned 0 for more than 2 minutes."
+
+        - alert: CorvusAuditWriteFailures
+          expr: sum(increase(corvus_audit_db_write_failures_total[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Corvus immutable audit log DB writes are failing"
+            description: "One or more Corvus pods failed to persist audit_logs entries to PostgreSQL in the last 5 minutes."
+
+        - alert: CorvusHighHTTP5xxRate
+          expr: >-
+            sum(rate(corvus_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(corvus_http_requests_total[5m])), 1e-9)
+            > 0.05
+            and sum(rate(corvus_http_requests_total[5m])) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Corvus HTTP 5xx error rate exceeds 5%"
+            description: "More than 5% of Corvus API/ESO/Web HTTP requests returned 5xx over the last 5 minutes."
+
+    - name: corvus.security
+      rules:
+        - alert: CorvusHighAuthFailureRate
+          expr: sum(rate(corvus_auth_attempts_total{result="deny"}[5m])) > 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Elevated Corvus authentication/CSRF denials"
+            description: "Corvus is rejecting more than 1 authentication or CSRF request per second across all planes."
+
+        - alert: CorvusMetricsAuthFailures
+          expr: sum(increase(corvus_metrics_scrapes_total{status="401"}[10m])) > 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Unauthorized scrape attempts on Corvus :9090 metrics endpoint"
+            description: "Corvus rejected one or more /metrics requests with HTTP 401 in the last 10 minutes."
+
+    - name: corvus.vault_lifecycle
+      rules:
+        - alert: CorvusSecretsExpired
+          expr: max(corvus_secrets_expiry{state="expired"}) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Corvus has {{ $value }} expired active secret(s)"
+            description: "One or more active secrets in Corvus have passed their expires_at timestamp."
+
+        - alert: CorvusSecretsExpiringSoon
+          expr: max(corvus_secrets_expiry{state="expiring_soon"}) > 0
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: "Corvus has {{ $value }} secret(s) expiring within the warning window"
+            description: "One or more active secrets are within the configured expiry_warning_days threshold."
+
+        - alert: CorvusKEKRewrapPending
+          expr: max(corvus_secret_versions_needing_rewrap) > 0
+          for: 24h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Corvus has {{ $value }} secret version(s) still wrapped under a non-active KEK"
+            description: "Run 'corvus-maintain rotate-keys' to finish re-wrapping DEKs under the active Master KEK."
+
+        - alert: CorvusAuditRetentionOverdue
+          expr: >-
+            max(time() - corvus_audit_logs_oldest_timestamp_seconds)
+            > max(corvus_audit_retention_days * 86400 + 86400)
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Corvus audit_logs contains rows older than configured retention"
+            description: "Check the scheduled 'corvus-maintain audit-prune' job; oldest audit row exceeds audit_retention_days + 24h."

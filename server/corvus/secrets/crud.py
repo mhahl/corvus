@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from corvus.crypto.envelope import EnvelopeCrypto
 from corvus.db.models import Node, Secret, SecretType, SecretVersion, node_uuid_to_ltree_label
+from corvus.metrics.registry import record_secret_operation
 from corvus.secrets.errors import (
     CorvusError,
     NotFoundError,
@@ -58,6 +59,7 @@ def create_secret(
         ancestor_ltree = label
 
     if not has_permission(session, ancestor_ltree, "secrets", "create"):
+        record_secret_operation(action="create", result="denied")
         raise PermissionDeniedError(f"Not permitted to create secret at {full_path}")
 
     existing = session.scalar(
@@ -109,6 +111,7 @@ def create_secret(
     )
     session.add_all([node, secret, version])
     session.flush()
+    record_secret_operation(action="create", result="ok")
     return node
 
 
@@ -133,9 +136,11 @@ def update_secret_value(
         .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
     )
     if not node or not node.secret:
+        record_secret_operation(action="update", result="not_found")
         raise NotFoundError("Secret not found")
 
     if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+        record_secret_operation(action="update", result="denied")
         raise PermissionDeniedError("Not permitted to update this secret")
 
     secret_type = node.secret.secret_type
@@ -213,6 +218,7 @@ def update_secret_value(
     node.updated_at = now
     session.add(sv)
     session.flush()
+    record_secret_operation(action="update", result="ok")
     return sv
 
 
@@ -335,9 +341,11 @@ def update_secret_expiry(
         .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
     )
     if not node or not node.secret:
+        record_secret_operation(action="update", result="not_found")
         raise NotFoundError("Secret not found")
 
     if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+        record_secret_operation(action="update", result="denied")
         raise PermissionDeniedError("Not permitted to update this secret")
 
     previous = node.secret.expires_at
@@ -360,9 +368,11 @@ def update_secret_metadata(
         .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
     )
     if not node or not node.secret:
+        record_secret_operation(action="update", result="not_found")
         raise NotFoundError("Secret not found")
 
     if not has_permission(session, node.ancestor_ltree, "secrets", "update"):
+        record_secret_operation(action="update", result="denied")
         raise PermissionDeniedError("Not permitted to update this secret")
 
     clean_meta = validate_custom_metadata(custom_metadata)
@@ -386,9 +396,11 @@ def decrypt_secret_version(
         .where(Node.id == node_id, Node.node_type == "secret", Node.deleted_at.is_(None))
     )
     if not node or not node.secret:
+        record_secret_operation(action="read_value", result="not_found")
         raise NotFoundError("Secret not found")
 
     if not has_permission(session, node.ancestor_ltree, "secrets", "read_secret_value"):
+        record_secret_operation(action="read_value", result="denied")
         raise PermissionDeniedError("Missing secrets:read_secret_value permission")
 
     target_version = version or node.secret.current_version
@@ -399,6 +411,7 @@ def decrypt_secret_version(
         )
     )
     if not sv:
+        record_secret_operation(action="read_value", result="not_found")
         raise NotFoundError(f"Secret version v{target_version} not found or inaccessible")
 
     payload = crypto.decrypt_secret(
@@ -410,6 +423,7 @@ def decrypt_secret_version(
         version=sv.version,
     )
     record_node_access(session, node.id)
+    record_secret_operation(action="read_value", result="ok")
     return node, node.secret, sv, payload
 
 
@@ -426,7 +440,7 @@ def restore_secret_version(
     _node, _sec, _sv, old_payload = decrypt_secret_version(
         session, crypto, node_id=node_id, version=source_version
     )
-    return update_secret_value(
+    sv = update_secret_value(
         session,
         crypto,
         node_id=node_id,
@@ -435,6 +449,8 @@ def restore_secret_version(
         preserve_blank_secrets=False,
         change_note=change_note or f"Restored from v{source_version}",
     )
+    record_secret_operation(action="restore_version", result="ok")
+    return sv
 
 
 def diff_secret_versions(

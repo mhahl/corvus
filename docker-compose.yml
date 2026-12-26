@@ -55,8 +55,9 @@ services:
       CORVUS_CSRF_COOKIE_SECURE: "false"
       CORVUS_LOG_LEVEL: "INFO"
     ports:
-      # Exposed for direct ESO webhook testing in local dev; in prod restrict via NetworkPolicy
+      # Exposed for direct ESO webhook and Prometheus metrics testing in local dev; in prod restrict via NetworkPolicy
       - "127.0.0.1:8088:8080"
+      - "127.0.0.1:9090:9090"
     networks:
       - backend
 

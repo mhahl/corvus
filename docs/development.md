@@ -56,7 +56,7 @@ Useful `dev-stack.sh` subcommands:
 - `./scripts/dev-stack.sh logs [container]` — tail logs (defaults to `corvus-app`)
 - `./scripts/dev-stack.sh down` — stop and remove containers and network (preserves `corvus-dev-pgdata` volume)
 
-Environment overrides: `CONTAINER_RUNTIME=docker` (defaults to `podman`), `CORVUS_PORT=8088`.
+Environment overrides: `CONTAINER_RUNTIME=docker` (defaults to `podman`), `CORVUS_PORT=8088`, `CORVUS_METRICS_PORT=9090`.
 
 ### Local Endpoints & Dev OIDC Accounts
 
@@ -64,6 +64,7 @@ Environment overrides: `CONTAINER_RUNTIME=docker` (defaults to `podman`), `CORVU
 | --- | --- |
 | `http://localhost:4180` | Web UI behind `oauth2-proxy` + local dev OIDC |
 | `http://127.0.0.1:8088` | Direct Flask/Gunicorn port (for `/api/v1/*`, `/api/v1/eso/webhook`, `/healthz`) |
+| `http://127.0.0.1:9090/metrics` | Dedicated internal Prometheus `/metrics` endpoint (never routed via `oauth2-proxy`) |
 | `http://localhost:5556` | Local RS256 dev OIDC provider (`deploy/compose/dev/dev_oidc.py`) |
 
 Pre-configured dev OIDC accounts in `deploy/compose/dev/dev_oidc.py`:

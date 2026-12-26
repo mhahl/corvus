@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from corvus.db.models import Node
+from corvus.metrics.registry import record_secret_operation
 from corvus.secrets.errors import (
     CorvusError,
     NotFoundError,
@@ -28,6 +29,8 @@ def soft_delete_node(
 
     resource = "directories" if node.node_type == "directory" else "secrets"
     if not has_permission(session, node.ancestor_ltree, resource, "delete"):
+        if node.node_type == "secret":
+            record_secret_operation(action="soft_delete", result="denied")
         raise PermissionDeniedError(f"Not permitted to delete {node.full_path}")
 
     descendants = list(
@@ -61,6 +64,8 @@ def soft_delete_node(
         item.deleted_at = now
         item.deleted_by = deleted_by
         item.updated_at = now
+        if item.node_type == "secret":
+            record_secret_operation(action="soft_delete", result="ok")
 
     return affected
 
@@ -89,6 +94,8 @@ def restore_node(session: Session, *, node_id: uuid.UUID) -> list[Node]:
 
     resource = "directories" if node.node_type == "directory" else "secrets"
     if not has_permission(session, node.ancestor_ltree, resource, "restore"):
+        if node.node_type == "secret":
+            record_secret_operation(action="restore_trash", result="denied")
         raise PermissionDeniedError(f"Not permitted to restore {node.full_path}")
 
     descendants = list(
@@ -109,6 +116,8 @@ def restore_node(session: Session, *, node_id: uuid.UUID) -> list[Node]:
         item.deleted_at = None
         item.deleted_by = None
         item.updated_at = now
+        if item.node_type == "secret":
+            record_secret_operation(action="restore_trash", result="ok")
 
     session.flush()
     return affected
@@ -121,6 +130,8 @@ def purge_node(session: Session, *, node_id: uuid.UUID) -> Node:
 
     resource = "directories" if node.node_type == "directory" else "secrets"
     if not has_permission(session, node.ancestor_ltree, resource, "purge"):
+        if node.node_type == "secret":
+            record_secret_operation(action="purge", result="denied")
         raise PermissionDeniedError(f"Not permitted to permanently purge {node.full_path}")
 
     can_purge_all = session.execute(
@@ -128,10 +139,15 @@ def purge_node(session: Session, *, node_id: uuid.UUID) -> Node:
         {"node_id": node.id},
     ).scalar_one()
     if not can_purge_all:
+        if node.node_type == "secret":
+            record_secret_operation(action="purge", result="denied")
         raise PermissionDeniedError("Not permitted to permanently purge one or more items within this directory")
 
+    node_type = node.node_type
     session.delete(node)
     session.flush()
+    if node_type == "secret":
+        record_secret_operation(action="purge", result="ok")
     return node
 
 
@@ -159,6 +175,9 @@ def purge_all_trash(session: Session) -> list[str]:
         if not can_purge_all:
             continue
         purged_paths.append(live.full_path)
+        live_type = live.node_type
         session.delete(live)
         session.flush()
+        if live_type == "secret":
+            record_secret_operation(action="purge", result="ok")
     return purged_paths

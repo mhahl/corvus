@@ -29,6 +29,7 @@ from corvus.auth.oidc_proxy import (
 )
 from corvus.crd.engine import export_directory_yaml, export_secret_redacted_yaml
 from corvus.db.models import Node, Role, RoleBinding, Secret, SecretType, SecretVersion
+from corvus.metrics.registry import record_auth_attempt
 from corvus.settings import get_runtime_settings
 from corvus.db.rls import RLSContext
 from corvus.secrets.metadata import parse_metadata_form_json
@@ -88,6 +89,7 @@ def authenticate_web_request():
     try:
         g.rls_ctx = authenticate_oidc_proxy(request, cfg)
     except AuthenticationError as exc:
+        record_auth_attempt(plane="web", method="oidc_proxy", result="deny")
         _log.warning(
             "web_auth_denied",
             path=request.path,
@@ -106,6 +108,8 @@ def authenticate_web_request():
             details={"reason": exc.message},
         )
         return render_template("error.html", code=401, title="Authentication required", message=exc.message), 401
+
+    record_auth_attempt(plane="web", method="oidc_proxy", result="allow")
 
     structlog.contextvars.bind_contextvars(
         actor_type=g.rls_ctx.subject_type,
@@ -129,6 +133,7 @@ def authenticate_web_request():
     try:
         validate_csrf_request(request)
     except CSRFError as exc:
+        record_auth_attempt(plane="web", method="csrf", result="deny")
         _log.warning(
             "web_csrf_denied",
             path=request.path,

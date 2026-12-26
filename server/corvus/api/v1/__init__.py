@@ -27,6 +27,7 @@ from corvus.db.models import (
     SecretVersion,
 )
 from corvus.db.rls import RLSContext
+from corvus.metrics.registry import record_auth_attempt
 from corvus.secrets.expiry import evaluate_expiry
 from corvus.secrets.service import (
     CorvusError,
@@ -339,6 +340,15 @@ def authenticate_api_v1_request():
     try:
         ctx, method, prefix = authenticate_api_bearer(request, engine)
     except AuthenticationError as exc:
+        raw_auth = request.headers.get("Authorization", "").strip()
+        raw_tok = raw_auth[7:].strip() if raw_auth.startswith("Bearer ") else ""
+        if raw_tok.startswith("corvus_pat_"):
+            attempted_method = "pat"
+        elif raw_tok.startswith("corvus_ma_"):
+            attempted_method = "machine_account"
+        else:
+            attempted_method = "unknown"
+        record_auth_attempt(plane="api_v1", method=attempted_method, result="deny")
         write_audit_event(
             engine,
             actor_type="api_client",
@@ -351,6 +361,8 @@ def authenticate_api_v1_request():
             details={"reason": exc.message, "method": request.method},
         )
         return jsonify({"error": exc.message, "status": 401}), 401
+
+    record_auth_attempt(plane="api_v1", method=method, result="allow")
 
     if method == "machine_account" and request.method not in {"GET", "HEAD", "OPTIONS"}:
         allowed_write = (

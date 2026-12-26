@@ -13,6 +13,7 @@ from sqlalchemy import text
 from corvus.api.v1 import api_v1_bp, json_body
 from corvus.audit.logger import write_audit_event
 from corvus.auth.oidc_proxy import get_client_ip
+from corvus.metrics.registry import record_auth_attempt
 
 # Fixed namespace UUID used as AAD secret_type_id for ephemeral envelope-encrypted CLI device PATs
 DEVICE_AAD_NAMESPACE = uuid.UUID("7f3f9f60-9b4a-4e43-8a8d-4906e2e4c1d2")
@@ -145,6 +146,7 @@ def device_auth_token():
     if status == "pending":
         return jsonify({"error": "authorization_pending", "error_description": "Waiting for browser approval"}), 400
     if status == "denied":
+        record_auth_attempt(plane="device", method="device_code", result="deny")
         return jsonify({"error": "access_denied", "error_description": "Device login was denied by the user"}), 400
     if status in {"expired", "consumed"}:
         return jsonify({"error": "expired_token", "error_description": "Device code expired or already used"}), 400
@@ -163,6 +165,8 @@ def device_auth_token():
         access_token = str(payload.get("token") or "")
         if not access_token:
             return jsonify({"error": "server_error", "error_description": "Failed to recover CLI token"}), 500
+
+        record_auth_attempt(plane="device", method="device_code", result="allow")
 
         write_audit_event(
             engine,

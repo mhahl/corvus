@@ -51,12 +51,14 @@ up_stack() {
         python3 /app/dev_oidc.py >/dev/null
 
     CORVUS_HOST_PORT="${CORVUS_PORT:-8088}"
-    echo "Starting Corvus Flask App (corvus-app on 127.0.0.1:${CORVUS_HOST_PORT})..."
+    CORVUS_METRICS_HOST_PORT="${CORVUS_METRICS_PORT:-9090}"
+    echo "Starting Corvus Flask App (corvus-app on 127.0.0.1:${CORVUS_HOST_PORT}, metrics on 127.0.0.1:${CORVUS_METRICS_HOST_PORT})..."
     "$RUNTIME" run -d \
         --name corvus-app \
         --network "$NET" \
         --network-alias corvus \
         -p "127.0.0.1:${CORVUS_HOST_PORT}:8080" \
+        -p "127.0.0.1:${CORVUS_METRICS_HOST_PORT}:9090" \
         -e CORVUS_ENV=development \
         -e CORVUS_RUN_MIGRATIONS=true \
         -e CORVUS_DATABASE_URL="postgresql+psycopg://corvus_app:corvus_app_dev@postgres:5432/corvus" \
@@ -100,11 +102,13 @@ up_stack() {
 reload_app() {
     "$RUNTIME" rm -f corvus-app >/dev/null 2>&1 || true
     CORVUS_HOST_PORT="${CORVUS_PORT:-8088}"
+    CORVUS_METRICS_HOST_PORT="${CORVUS_METRICS_PORT:-9090}"
     "$RUNTIME" run -d \
         --name corvus-app \
         --network "$NET" \
         --network-alias corvus \
         -p "127.0.0.1:${CORVUS_HOST_PORT}:8080" \
+        -p "127.0.0.1:${CORVUS_METRICS_HOST_PORT}:9090" \
         -e CORVUS_ENV=development \
         -e CORVUS_RUN_MIGRATIONS=true \
         -e CORVUS_DATABASE_URL="postgresql+psycopg://corvus_app:corvus_app_dev@postgres:5432/corvus" \

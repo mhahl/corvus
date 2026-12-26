@@ -9,6 +9,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from corvus.audit.logger import get_logger
+from corvus.metrics.registry import record_crypto_operation
 
 _log = get_logger("corvus.crypto")
 
@@ -53,18 +54,23 @@ class EnvelopeCrypto:
         secret_type_id: uuid.UUID,
         version: int,
     ) -> EncryptedBlob:
-        dek = os.urandom(DEK_SIZE)
-        payload_nonce = os.urandom(NONCE_SIZE)
-        dek_nonce = os.urandom(NONCE_SIZE)
+        try:
+            dek = os.urandom(DEK_SIZE)
+            payload_nonce = os.urandom(NONCE_SIZE)
+            dek_nonce = os.urandom(NONCE_SIZE)
 
-        plaintext = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-        payload_aad = self._build_aad(node_id, secret_type_id, version)
-        ciphertext = AESGCM(dek).encrypt(payload_nonce, plaintext, payload_aad)
+            plaintext = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+            payload_aad = self._build_aad(node_id, secret_type_id, version)
+            ciphertext = AESGCM(dek).encrypt(payload_nonce, plaintext, payload_aad)
 
-        kek = self._keks[self.active_key_version]
-        dek_aad = self._build_dek_aad(node_id, self.active_key_version)
-        wrapped_dek = dek_nonce + kek.encrypt(dek_nonce, dek, dek_aad)
+            kek = self._keks[self.active_key_version]
+            dek_aad = self._build_dek_aad(node_id, self.active_key_version)
+            wrapped_dek = dek_nonce + kek.encrypt(dek_nonce, dek, dek_aad)
+        except Exception:
+            record_crypto_operation(operation="encrypt", key_version=self.active_key_version, result="error")
+            raise
 
+        record_crypto_operation(operation="encrypt", key_version=self.active_key_version, result="ok")
         return EncryptedBlob(
             encrypted_payload=payload_nonce + ciphertext,
             wrapped_dek=wrapped_dek,
@@ -82,6 +88,7 @@ class EnvelopeCrypto:
         version: int,
     ) -> dict[str, Any]:
         if key_version not in self._keks:
+            record_crypto_operation(operation="decrypt", key_version="unknown", result="error")
             _log.error(
                 "decrypt_unknown_kek_version",
                 requested_key_version=key_version,
@@ -90,22 +97,30 @@ class EnvelopeCrypto:
             )
             raise ValueError(f"Unknown master key version: {key_version}")
         if len(wrapped_dek) <= NONCE_SIZE or len(encrypted_payload) <= NONCE_SIZE:
+            record_crypto_operation(operation="decrypt", key_version=key_version, result="error")
             _log.error("decrypt_corrupted_blob", node_id=str(node_id), version=version)
             raise ValueError("Corrupted ciphertext or wrapped DEK")
 
-        dek_nonce = wrapped_dek[:NONCE_SIZE]
-        dek_ct = wrapped_dek[NONCE_SIZE:]
-        kek = self._keks[key_version]
-        dek = kek.decrypt(dek_nonce, dek_ct, self._build_dek_aad(node_id, key_version))
+        try:
+            dek_nonce = wrapped_dek[:NONCE_SIZE]
+            dek_ct = wrapped_dek[NONCE_SIZE:]
+            kek = self._keks[key_version]
+            dek = kek.decrypt(dek_nonce, dek_ct, self._build_dek_aad(node_id, key_version))
 
-        payload_nonce = encrypted_payload[:NONCE_SIZE]
-        payload_ct = encrypted_payload[NONCE_SIZE:]
-        plaintext = AESGCM(dek).decrypt(
-            payload_nonce,
-            payload_ct,
-            self._build_aad(node_id, secret_type_id, version),
-        )
-        return json.loads(plaintext.decode("utf-8"))
+            payload_nonce = encrypted_payload[:NONCE_SIZE]
+            payload_ct = encrypted_payload[NONCE_SIZE:]
+            plaintext = AESGCM(dek).decrypt(
+                payload_nonce,
+                payload_ct,
+                self._build_aad(node_id, secret_type_id, version),
+            )
+            result = json.loads(plaintext.decode("utf-8"))
+        except Exception:
+            record_crypto_operation(operation="decrypt", key_version=key_version, result="error")
+            raise
+
+        record_crypto_operation(operation="decrypt", key_version=key_version, result="ok")
+        return result
 
     def rewrap_dek(
         self,
@@ -116,16 +131,23 @@ class EnvelopeCrypto:
     ) -> tuple[bytes, int]:
         """Re-wrap an existing DEK under active_key_version without touching the secret ciphertext."""
         if old_key_version not in self._keks:
+            record_crypto_operation(operation="rewrap", key_version="unknown", result="error")
             raise ValueError(f"Unknown master key version: {old_key_version}")
-        dek_nonce = wrapped_dek[:NONCE_SIZE]
-        dek_ct = wrapped_dek[NONCE_SIZE:]
-        dek = self._keks[old_key_version].decrypt(
-            dek_nonce, dek_ct, self._build_dek_aad(node_id, old_key_version)
-        )
+        try:
+            dek_nonce = wrapped_dek[:NONCE_SIZE]
+            dek_ct = wrapped_dek[NONCE_SIZE:]
+            dek = self._keks[old_key_version].decrypt(
+                dek_nonce, dek_ct, self._build_dek_aad(node_id, old_key_version)
+            )
 
-        new_nonce = os.urandom(NONCE_SIZE)
-        new_kek = self._keks[self.active_key_version]
-        new_wrapped = new_nonce + new_kek.encrypt(
-            new_nonce, dek, self._build_dek_aad(node_id, self.active_key_version)
-        )
+            new_nonce = os.urandom(NONCE_SIZE)
+            new_kek = self._keks[self.active_key_version]
+            new_wrapped = new_nonce + new_kek.encrypt(
+                new_nonce, dek, self._build_dek_aad(node_id, self.active_key_version)
+            )
+        except Exception:
+            record_crypto_operation(operation="rewrap", key_version=self.active_key_version, result="error")
+            raise
+
+        record_crypto_operation(operation="rewrap", key_version=self.active_key_version, result="ok")
         return new_wrapped, self.active_key_version

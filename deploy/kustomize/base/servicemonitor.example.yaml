@@ -1,0 +1,32 @@
+# Example Prometheus Operator ServiceMonitor for Corvus's dedicated :9090 metrics port.
+# Not included in base/kustomization.yaml because clusters without kube-prometheus-stack
+# lack the monitoring.coreos.com/v1 CRD. Apply separately or reference in your overlay.
+#
+# NetworkPolicy reminder: label your Prometheus namespace with:
+#   kubectl label namespace monitoring corvus.io/metrics-scraper=true
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: corvus
+  namespace: corvus
+  labels:
+    app.kubernetes.io/name: corvus
+    app.kubernetes.io/part-of: corvus
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: corvus
+  namespaceSelector:
+    matchNames:
+      - corvus
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      # Uncomment if CORVUS_METRICS_TOKEN is configured in corvus-app-secrets:
+      # authorization:
+      #   type: Bearer
+      #   credentials:
+      #     name: corvus-app-secrets
+      #     key: CORVUS_METRICS_TOKEN

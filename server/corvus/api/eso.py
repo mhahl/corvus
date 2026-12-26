@@ -12,6 +12,7 @@ from corvus.auth.machine_token import AuthenticationError, authenticate_machine_
 from corvus.auth.oidc_proxy import get_client_ip
 from corvus.db.models import Node
 from corvus.db.rls import rls_session
+from corvus.metrics.registry import record_auth_attempt, record_secret_operation
 from corvus.secrets.expiry import evaluate_expiry
 from corvus.settings import get_runtime_settings
 from corvus.secrets.service import (
@@ -58,6 +59,7 @@ def eso_webhook():
     try:
         ctx = authenticate_machine_token(request, engine)
     except AuthenticationError as exc:
+        record_auth_attempt(plane="eso", method="machine_account", result="deny")
         _log.warning("eso_auth_denied", source_ip=source_ip, reason=exc.message)
         write_audit_event(
             engine,
@@ -70,6 +72,8 @@ def eso_webhook():
             details={"reason": exc.message},
         )
         return jsonify({"error": exc.message}), 401
+
+    record_auth_attempt(plane="eso", method="machine_account", result="allow")
 
     g.rls_ctx = ctx
     structlog.contextvars.bind_contextvars(
@@ -136,6 +140,7 @@ def eso_webhook():
                 )
 
             if not target_node:
+                record_secret_operation(action="eso_fetch", result="not_found")
                 write_audit_event(
                     engine,
                     actor_type=ctx.subject_type,
@@ -154,6 +159,7 @@ def eso_webhook():
                 session, crypto, node_id=target_node.id, version=version_int
             )
             if property_param and property_param not in payload:
+                record_secret_operation(action="eso_fetch", result="not_found")
                 write_audit_event(
                     engine,
                     actor_type=ctx.subject_type,
@@ -207,6 +213,7 @@ def eso_webhook():
                     },
                 )
 
+            record_secret_operation(action="eso_fetch", result="ok")
             return jsonify(
                 {
                     "id": str(n.id),
@@ -228,6 +235,7 @@ def eso_webhook():
                 }
             )
     except PermissionDeniedError as exc:
+        record_secret_operation(action="eso_fetch", result="denied")
         write_audit_event(
             engine,
             actor_type=ctx.subject_type,
@@ -241,4 +249,5 @@ def eso_webhook():
         )
         return jsonify({"error": exc.message}), 403
     except CorvusError as exc:
+        record_secret_operation(action="eso_fetch", result="error")
         return jsonify({"error": exc.message}), exc.status_code

@@ -63,6 +63,12 @@ class CorvusConfig:
     environment: str = "production"
     eso_audit_dedupe_seconds: int = 300
     sign_out_url: str = "/oauth2/sign_out"
+    metrics_enabled: bool = True
+    metrics_bind: str = "0.0.0.0:9090"
+    metrics_token: str = field(default="", repr=False)
+    metrics_db_stats_enabled: bool = True
+    metrics_db_cache_seconds: int = 15
+    metrics_multiproc_dir: str = ""
 
     @classmethod
     def from_env(cls) -> "CorvusConfig":
@@ -88,6 +94,17 @@ class CorvusConfig:
 
         master_keys, active_ver = _parse_master_keys()
 
+        raw_cache_secs = os.environ.get("CORVUS_METRICS_DB_CACHE_SECONDS", "15").strip()
+        try:
+            metrics_db_cache_seconds = max(0, min(300, int(raw_cache_secs)))
+        except ValueError:
+            metrics_db_cache_seconds = 15
+
+        metrics_multiproc_dir = (
+            os.environ.get("CORVUS_METRICS_MULTIPROC_DIR", "").strip()
+            or os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip()
+        )
+
         return cls(
             database_url=db_url,
             migrator_database_url=migrator_url,
@@ -107,4 +124,10 @@ class CorvusConfig:
             environment=os.environ.get("CORVUS_ENV", "production"),
             eso_audit_dedupe_seconds=max(0, int(os.environ.get("CORVUS_ESO_AUDIT_DEDUPE_SECONDS", "300"))),
             sign_out_url=os.environ.get("CORVUS_SIGN_OUT_URL", "/oauth2/sign_out").strip() or "/oauth2/sign_out",
+            metrics_enabled=_parse_bool(os.environ.get("CORVUS_METRICS_ENABLED"), default=True),
+            metrics_bind=os.environ.get("CORVUS_METRICS_BIND", "0.0.0.0:9090").strip() or "0.0.0.0:9090",
+            metrics_token=os.environ.get("CORVUS_METRICS_TOKEN", "").strip(),
+            metrics_db_stats_enabled=_parse_bool(os.environ.get("CORVUS_METRICS_DB_STATS_ENABLED"), default=True),
+            metrics_db_cache_seconds=metrics_db_cache_seconds,
+            metrics_multiproc_dir=metrics_multiproc_dir,
         )

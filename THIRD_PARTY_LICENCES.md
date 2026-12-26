@@ -16,7 +16,7 @@ This document lists all direct dependencies, key transitive dependencies, bundle
 2. **`psycopg` & `psycopg-binary` (`LGPL-3.0-only`):** Dynamically imported unmodified as external Python packages. Corvus does not vendor, statically link, modify, or restrict replacement of `psycopg`, keeping the MIT-licensed server compatible. If redistributing standalone bundles containing `psycopg`, retain its LGPL-3.0 notice and allow users to replace the library.
 3. **Bundled fonts (`OFL-1.1`):** Inter, Plus Jakarta Sans, and JetBrains Mono `.woff2` files are copied into the server container image at build time. Under the SIL Open Font License 1.1, fonts may not be sold standalone and must be accompanied by their copyright and OFL-1.1 licence notices.
 4. **Bundled frontend JS/CSS (`MIT`, `0BSD`):** `htmx.min.js`, `alpine-csp.min.js`, CodeMirror, daisyUI, Tailwind CSS, and `js-yaml` are bundled/copied into the server container image. `server/Dockerfile` collects upstream `LICENSE*` / `COPYING*` / `NOTICE*` / `OFL*` files from `node_modules/` into `/app/THIRD_PARTY_LICENSES/` and copies `server/LICENSE` into `/app/LICENSE`.
-5. **Apache-2.0 dependencies (`boto3`, `botocore`, `s3transfer`, `cryptography` / OpenSSL, `coverage`, `structlog`, `packaging`, `python-dateutil`, `libargon2`):** Retain upstream `LICENSE` / `NOTICE` files when redistributing (preserved automatically in installed Python `*.dist-info/` metadata).
+5. **Apache-2.0 dependencies (`boto3`, `botocore`, `s3transfer`, `cryptography` / OpenSSL, `coverage`, `prometheus-client`, `structlog`, `packaging`, `python-dateutil`, `libargon2`):** Retain upstream `LICENSE` / `NOTICE` files when redistributing (preserved automatically in installed Python `*.dist-info/` metadata).
 6. **`certifi` (`MPL-2.0`, transitive via `botocore`):** File-level weak copyleft; compliant when imported unmodified.
 7. **Container base images (`python:3.12-slim`, `node:26-alpine`, `postgres:16-alpine`):** `node:26-alpine` is build-stage only and excluded from the runtime image. OS userland packages in Debian/Alpine base images include GPL/LGPL/MIT/BSD components governed by their respective upstream distribution licences when redistributing container images.
 8. **Python packaging metadata:** `license = {text = "MIT"}` is intentionally retained across `pyproject.toml` files rather than migrating to PEP 639 (`license = "MIT"`) because `corvus-agent` supports Python 3.9+ and EL9/EL10 RPM builds use older `setuptools`.
@@ -40,6 +40,7 @@ This document lists all direct dependencies, key transitive dependencies, bundle
 | `argon2-cffi` | `>=25.1.0,<26.0` | `MIT` | https://github.com/hynek/argon2-cffi — Uses `argon2-cffi-bindings` (`MIT`) / `libargon2` (`CC0-1.0 OR Apache-2.0`) |
 | `structlog` | `>=26.1.0,<27.0` | `Apache-2.0 OR MIT` | https://github.com/hynek/structlog |
 | `click` | `>=8.5.1,<9.0` | `BSD-3-Clause` | https://github.com/pallets/click |
+| `prometheus-client` | `>=0.21.0,<1.0` | `Apache-2.0` | https://github.com/prometheus/client_python — Dedicated `:9090` multiprocess metrics exporter |
 
 ### Optional Runtime Dependencies (`[project.optional-dependencies].s3`)
 
