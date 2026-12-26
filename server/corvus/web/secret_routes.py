@@ -182,7 +182,7 @@ def duplicate_secret_route(node_id: uuid.UUID):
             status="deny" if status_code == 403 else "error",
             details={"name": new_name, "error": msg},
         )
-        return _htmx_form_error(msg, url_for("web.node_detail", node_id=node_id), status_code=status_code)
+        return _htmx_or_flash_error(msg, url_for("web.node_detail", node_id=node_id), status_code=status_code)
 
 
 @web_bp.route("/secrets/from-yaml", methods=["POST"])
@@ -528,7 +528,7 @@ def apply_secret_yaml_route(node_id: uuid.UUID):
                 flash("Applied Secret YAML: " + ", ".join(parts) + ".", "success")
             else:
                 flash("Secret YAML validated with no changes.", "success")
-            return redirect(url_for("web.node_detail", node_id=node_id) + "#yaml")
+            return _htmx_redirect(url_for("web.node_detail", node_id=node_id) + "#yaml")
     except (CorvusError, ValueError) as exc:
         msg = exc.message if isinstance(exc, CorvusError) else str(exc)
         status_code = exc.status_code if isinstance(exc, CorvusError) else 400

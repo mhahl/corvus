@@ -303,7 +303,10 @@
       </div>
       <div class="modal-action m-0 px-5 py-3 sg-box-bar border-t border-base-300 rounded-b-box flex justify-end gap-2">
         <button type="button" class="btn btn-sm" x-on:click="closeDialog">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary" data-rotate-submit-btn>Rotate token</button>
+        <button type="submit" class="btn btn-sm btn-primary" data-rotate-submit-btn>
+          <span class="loading loading-spinner loading-xs htmx-indicator"></span>
+          <span data-rotate-submit-label>Rotate token</span>
+        </button>
       </div>
     </form>
   </div>

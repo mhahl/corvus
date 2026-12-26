@@ -1,46 +1,62 @@
 /**
  * Corvus Web Console — Multi-Rule RBAC Builder, RoleBinding Editor & Custom SecretType Builder
+ *
+ * Powers the create and edit modals for Roles, RoleBindings, and custom
+ * SecretTypes. Edit modals hydrate dynamically from custom window events
+ * dispatched by `dialogOpener.openById()` and re-bind their HTMX `hx-post`
+ * action URLs via `bindDynamicHtmxForm`.
  */
 
+import { createLogger } from "./debug.js";
 import { bindDynamicHtmxForm } from "./dom_utils.js";
 
+const log = createLogger("rbac");
+
+/** Must stay in sync with `ALL_RESOURCES` in `corvus/rbac/service.py`. */
+const ALL_RBAC_RESOURCES = [
+  "directories",
+  "secrets",
+  "secretTypes",
+  "roles",
+  "roleBindings",
+  "machineAccounts",
+  "auditLogs",
+];
+
+/** Must stay in sync with `ALL_VERBS` in `corvus/rbac/service.py`. */
+const ALL_RBAC_VERBS = [
+  "get",
+  "list",
+  "create",
+  "update",
+  "delete",
+  "restore",
+  "purge",
+  "read_secret_value",
+  "bind",
+  "escalate",
+  "view_audit",
+];
+
+/**
+ * Multi-rule RBAC policy builder for Create Role and Edit Role modals.
+ * Serializes checkbox state to JSON into hidden `input[name="rules_json"]`.
+ */
 export function roleRulesBuilder() {
-  const ALL_RES = [
-    "directories",
-    "secrets",
-    "secretTypes",
-    "roles",
-    "roleBindings",
-    "machineAccounts",
-    "auditLogs",
-  ];
-  const ALL_VERBS = [
-    "get",
-    "list",
-    "create",
-    "update",
-    "delete",
-    "restore",
-    "purge",
-    "read_secret_value",
-    "bind",
-    "escalate",
-    "view_audit",
-  ];
   let seq = 1;
 
   function makeRule(resList, verbList) {
     const resMap = {};
     const verbMap = {};
-    const hasWildcardRes = resList.indexOf("*") !== -1;
-    const hasWildcardVerb = verbList.indexOf("*") !== -1;
-    ALL_RES.forEach((r) => {
-      resMap[r] = hasWildcardRes || resList.indexOf(r) !== -1;
+    const hasWildcardRes = resList.includes("*");
+    const hasWildcardVerb = verbList.includes("*");
+    ALL_RBAC_RESOURCES.forEach((r) => {
+      resMap[r] = hasWildcardRes || resList.includes(r);
     });
-    ALL_VERBS.forEach((v) => {
-      verbMap[v] = hasWildcardVerb || verbList.indexOf(v) !== -1;
+    ALL_RBAC_VERBS.forEach((v) => {
+      verbMap[v] = hasWildcardVerb || verbList.includes(v);
     });
-    return { _key: "rule_" + seq++, title: "", resMap, verbMap };
+    return { _key: `rule_${seq++}`, title: "", resMap, verbMap };
   }
 
   return {
@@ -63,6 +79,11 @@ export function roleRulesBuilder() {
             Array.isArray(d.rules) && d.rules.length ? d.rules : [{ resources: [], verbs: [] }];
           this.rules = incoming.map((r) => makeRule(r.resources || [], r.verbs || []));
           this.sync();
+          log.debug("Hydrated edit role modal", {
+            roleName: this.roleName,
+            scope: this.roleScope,
+            ruleCount: this.rules.length,
+          });
           this.$nextTick(() => {
             const form = (this.$root || this.$el).querySelector("form:not(.modal-backdrop)");
             if (form && this.updateUrl && this.updateUrl !== "#") {
@@ -79,28 +100,35 @@ export function roleRulesBuilder() {
     addRule() {
       this.rules.push(makeRule([], []));
       this.sync();
+      log.debug("Added RBAC rule", { ruleCount: this.rules.length });
     },
     removeRule() {
       if (this.rules.length <= 1) return;
       const key = this.$el.getAttribute("data-rule-key");
       this.rules = this.rules.filter((r) => r._key !== key);
       this.sync();
+      log.debug("Removed RBAC rule", { ruleCount: this.rules.length });
     },
     sync() {
       const out = [];
       this.rules.forEach((r, idx) => {
-        r.title = "Rule #" + (idx + 1);
-        const res = ALL_RES.filter((k) => !!r.resMap[k]);
-        const verbs = ALL_VERBS.filter((k) => !!r.verbMap[k]);
-        out.push({ apiGroups: ["corvus.io"], resources: res, verbs });
+        r.title = `Rule #${idx + 1}`;
+        const resources = ALL_RBAC_RESOURCES.filter((k) => Boolean(r.resMap[k]));
+        const verbs = ALL_RBAC_VERBS.filter((k) => Boolean(r.verbMap[k]));
+        out.push({ apiGroups: ["corvus.io"], resources, verbs });
       });
       this.serialized = JSON.stringify(out);
     },
   };
 }
 
+/**
+ * RoleBinding subject list editor for `#modal-edit-binding`.
+ * Serializes subject rows to JSON into hidden `input[name="subjects_json"]`.
+ */
 export function bindingEditor() {
   let seq = 1;
+
   return {
     bindingName: "",
     roleName: "",
@@ -120,11 +148,16 @@ export function bindingEditor() {
             ? d.subjects
             : [{ kind: "Group", name: "" }];
         this.subjects = incoming.map((s) => ({
-          _key: "subj_" + seq++,
+          _key: `subj_${seq++}`,
           kind: s.kind || "Group",
           name: s.name || "",
         }));
         this.sync();
+        log.debug("Hydrated edit RoleBinding modal", {
+          bindingName: this.bindingName,
+          roleName: this.roleName,
+          subjectCount: this.subjects.length,
+        });
         this.$nextTick(() => {
           const form = (this.$root || this.$el).querySelector("form:not(.modal-backdrop)");
           if (form && this.updateUrl && this.updateUrl !== "#") {
@@ -138,14 +171,16 @@ export function bindingEditor() {
       if (this._onEdit) window.removeEventListener("corvus:edit-binding", this._onEdit);
     },
     addSubject() {
-      this.subjects.push({ _key: "subj_" + seq++, kind: "Group", name: "" });
+      this.subjects.push({ _key: `subj_${seq++}`, kind: "Group", name: "" });
       this.sync();
+      log.debug("Added binding subject row", { subjectCount: this.subjects.length });
     },
     removeSubject() {
       if (this.subjects.length <= 1) return;
       const key = this.$el.getAttribute("data-subj-key");
       this.subjects = this.subjects.filter((s) => s._key !== key);
       this.sync();
+      log.debug("Removed binding subject row", { subjectCount: this.subjects.length });
     },
     sync() {
       const out = this.subjects.map((s) => ({ kind: s.kind, name: s.name }));
@@ -154,21 +189,27 @@ export function bindingEditor() {
   };
 }
 
+/**
+ * Custom SecretType schema builder for Create and Edit SecretType modals.
+ * Serializes field definitions to JSON into hidden `input[name="fields_json"]`.
+ */
 export function secretTypeBuilder() {
   let seq = 1;
+
   function makeField(f) {
     return {
-      _key: "stf_" + seq++,
+      _key: `stf_${seq++}`,
       id: f.id || "",
       label: f.label || "",
       type: f.type || "string",
-      secret: !!f.secret,
-      multiline: !!f.multiline,
-      required: !!f.required,
+      secret: Boolean(f.secret),
+      multiline: Boolean(f.multiline),
+      required: Boolean(f.required),
       choices_csv: f.choices_csv || "",
       help_text: f.help_text || "",
     };
   }
+
   return {
     typeName: "",
     displayName: "",
@@ -202,6 +243,10 @@ export function secretTypeBuilder() {
               : [{ id: "value", label: "Value", type: "string", secret: true, required: true }];
           this.fields = incoming.map(makeField);
           this.sync();
+          log.debug("Hydrated edit SecretType modal", {
+            typeName: this.typeName,
+            fieldCount: this.fields.length,
+          });
           this.$nextTick(() => {
             const form = (this.$root || this.$el).querySelector("form:not(.modal-backdrop)");
             if (form && this.updateUrl && this.updateUrl !== "#") {
@@ -218,7 +263,7 @@ export function secretTypeBuilder() {
     addField() {
       this.fields.push(
         makeField({
-          id: "field_" + (this.fields.length + 1),
+          id: `field_${this.fields.length + 1}`,
           label: "New field",
           type: "string",
           secret: false,
@@ -229,12 +274,14 @@ export function secretTypeBuilder() {
         })
       );
       this.sync();
+      log.debug("Added SecretType field", { fieldCount: this.fields.length });
     },
     removeField() {
       if (this.fields.length <= 1) return;
       const key = this.$el.getAttribute("data-field-key");
       this.fields = this.fields.filter((f) => f._key !== key);
       this.sync();
+      log.debug("Removed SecretType field", { fieldCount: this.fields.length });
     },
     moveFieldUp() {
       const key = this.$el.getAttribute("data-field-key");
@@ -265,9 +312,9 @@ export function secretTypeBuilder() {
         id: f.id,
         label: f.label,
         type: f.type,
-        secret: !!f.secret,
-        multiline: !!f.multiline,
-        required: !!f.required,
+        secret: Boolean(f.secret),
+        multiline: Boolean(f.multiline),
+        required: Boolean(f.required),
         choices_csv: f.choices_csv,
         help_text: f.help_text,
       }));

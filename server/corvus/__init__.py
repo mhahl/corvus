@@ -84,6 +84,7 @@ def create_app(config: CorvusConfig | None = None) -> Flask:
         return {
             "app_name": runtime.app_name if runtime else "Corvus",
             "csrf_token": get_csrf_token,
+            "frontend_debug": bool(app.debug or cfg.log_level == "DEBUG"),
             "reveal_timeout_seconds": runtime.reveal_timeout_seconds if runtime else cfg.reveal_timeout_seconds,
             "expiry_warning_days": runtime.expiry_warning_days if runtime else cfg.expiry_warning_days,
             "sign_out_url": runtime.sign_out_url if runtime else cfg.sign_out_url,

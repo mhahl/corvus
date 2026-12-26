@@ -1,9 +1,19 @@
 /**
- * Corvus Web Console — CSP-safe Alpine.js & HTMX Entrypoint
- * Zero unsafe-eval / zero inline scripts.
+ * Corvus Web Console — CSP-Safe Alpine.js & HTMX Entrypoint
+ *
+ * Bundled by esbuild into `corvus/static/js/app.js` (IIFE format) and loaded
+ * with `defer` right before `alpine-csp.min.js`. Every Alpine.js component is
+ * registered via `Alpine.data(...)` so templates work under `STRICT_CSP`
+ * (`script-src 'self'`, zero `unsafe-eval`, zero inline scripts).
+ *
+ * Debugging:
+ *   Set `CORVUS_LOG_LEVEL=DEBUG` on the server, append `?corvus_debug=1`, or
+ *   call `CorvusDebug.enable()` in browser DevTools to enable verbose console
+ *   diagnostics across all modules.
  */
 
 import { commandPalette } from "./command_palette.js";
+import { createLogger, getDebugState } from "./debug.js";
 import { initGlobalDomAndHtmxListeners } from "./dom_utils.js";
 import { bindingEditor, roleRulesBuilder, secretTypeBuilder } from "./rbac_and_types.js";
 import {
@@ -26,34 +36,51 @@ import {
 import { dialogOpener, tabSwitcher, viewMode } from "./tabs_and_dialogs.js";
 import { tableFilter, treeBranch, treeFilter, vaultTreeShell } from "./vault_tree.js";
 
+const log = createLogger("app");
+
+/** Registry of all CSP-safe Alpine.js components exposed to Jinja templates. */
+const ALPINE_COMPONENTS = {
+  dismissibleBanner,
+  appShell,
+  vaultTreeShell,
+  themeControl,
+  settingsTabs,
+  rbacTabs,
+  profileTabs,
+  workspacePrefs,
+  viewMode,
+  treeFilter,
+  treeBranch,
+  tableFilter,
+  copyWidget,
+  dialogOpener,
+  tabSwitcher,
+  secretFieldControl,
+  fileLoaderControl,
+  commandPalette,
+  roleRulesBuilder,
+  bindingEditor,
+  secretTypeBuilder,
+  expiryPicker,
+  metadataEditor,
+  kvSecretEditor,
+};
+
+// Wire global DOM, keyboard shortcut, and HTMX lifecycle listeners immediately.
 initGlobalDomAndHtmxListeners();
+log.info("Frontend bundle initialized", getDebugState());
 
 document.addEventListener("alpine:init", () => {
   const Alpine = window.Alpine;
-  if (!Alpine || typeof Alpine.data !== "function") return;
+  if (!Alpine || typeof Alpine.data !== "function") {
+    log.warn("alpine:init fired without window.Alpine.data available");
+    return;
+  }
 
-  Alpine.data("dismissibleBanner", dismissibleBanner);
-  Alpine.data("appShell", appShell);
-  Alpine.data("vaultTreeShell", vaultTreeShell);
-  Alpine.data("themeControl", themeControl);
-  Alpine.data("settingsTabs", settingsTabs);
-  Alpine.data("rbacTabs", rbacTabs);
-  Alpine.data("profileTabs", profileTabs);
-  Alpine.data("workspacePrefs", workspacePrefs);
-  Alpine.data("viewMode", viewMode);
-  Alpine.data("treeFilter", treeFilter);
-  Alpine.data("treeBranch", treeBranch);
-  Alpine.data("tableFilter", tableFilter);
-  Alpine.data("copyWidget", copyWidget);
-  Alpine.data("dialogOpener", dialogOpener);
-  Alpine.data("tabSwitcher", tabSwitcher);
-  Alpine.data("secretFieldControl", secretFieldControl);
-  Alpine.data("fileLoaderControl", fileLoaderControl);
-  Alpine.data("commandPalette", commandPalette);
-  Alpine.data("roleRulesBuilder", roleRulesBuilder);
-  Alpine.data("bindingEditor", bindingEditor);
-  Alpine.data("secretTypeBuilder", secretTypeBuilder);
-  Alpine.data("expiryPicker", expiryPicker);
-  Alpine.data("metadataEditor", metadataEditor);
-  Alpine.data("kvSecretEditor", kvSecretEditor);
+  const names = Object.keys(ALPINE_COMPONENTS);
+  names.forEach((name) => {
+    Alpine.data(name, ALPINE_COMPONENTS[name]);
+  });
+
+  log.info("Registered Alpine.js CSP components", { count: names.length, components: names });
 });
