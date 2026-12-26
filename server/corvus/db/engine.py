@@ -3,6 +3,10 @@ from __future__ import annotations
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from corvus.audit.logger import get_logger
+
+_log = get_logger("corvus.db")
+
 
 def _reset_connection_on_checkin(dbapi_connection, _connection_record) -> None:
     """Guarantee zero session-variable leakage when connections return to the pool."""
@@ -10,9 +14,9 @@ def _reset_connection_on_checkin(dbapi_connection, _connection_record) -> None:
         with dbapi_connection.cursor() as cur:
             cur.execute("RESET ALL")
         dbapi_connection.commit()
-    except Exception:
+    except Exception as exc:
         # If the connection is already closed/broken, SQLAlchemy pool invalidates it.
-        pass
+        _log.debug("db_checkin_reset_skipped", error_type=type(exc).__name__)
 
 
 def create_app_engine(database_url: str, *, echo: bool = False) -> Engine:

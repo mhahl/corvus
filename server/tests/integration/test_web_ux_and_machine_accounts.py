@@ -501,6 +501,17 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
     assert yaml_apply_hx.headers.get("HX-Redirect", "").endswith(f"/nodes/{sec_id}#yaml")
     assert yaml_apply_hx.headers.get("HX-Refresh") == "true"
 
+    # 7. X-Request-ID correlation header is generated, echoed when valid, and replaced when malformed
+    req_auto = client.get("/healthz")
+    assert req_auto.status_code == 200
+    assert req_auto.headers.get("X-Request-ID")
+
+    req_echo = client.get("/healthz", headers={"X-Request-ID": "trace-42.ok_1"})
+    assert req_echo.headers.get("X-Request-ID") == "trace-42.ok_1"
+
+    req_sanitized = client.get("/healthz", headers={"X-Request-ID": "bad id / with spaces"})
+    assert req_sanitized.headers.get("X-Request-ID") not in ("", "bad id / with spaces")
+
 
 def test_new_secret_from_yaml_dropdown_expired_banner_and_ma_header(pg_app):
     """Verify OpenAPI button removal on Machine Accounts, ESO text removal in expired secret banner,

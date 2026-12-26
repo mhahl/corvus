@@ -7,11 +7,13 @@ import time
 from flask import Request, session as flask_session
 from sqlalchemy import Engine, text
 
+from corvus.audit.logger import get_logger
 from corvus.auth.machine_token import AuthenticationError
 from corvus.config import CorvusConfig
 from corvus.db.rls import RLSContext
 
 OIDC_SYNC_TTL_SECONDS = 300
+_log = get_logger("corvus.auth.oidc")
 
 
 def get_client_ip(request: Request) -> str:
@@ -26,6 +28,12 @@ def authenticate_oidc_proxy(request: Request, config: CorvusConfig) -> RLSContex
     if config.require_proxy_secret:
         provided = request.headers.get("X-Corvus-Proxy-Secret", "")
         if not provided or not hmac.compare_digest(provided, config.proxy_secret):
+            _log.debug(
+                "oidc_proxy_auth_rejected",
+                reason="invalid_or_missing_proxy_header",
+                header_present=bool(provided),
+                source_ip=get_client_ip(request),
+            )
             raise AuthenticationError("Untrusted request: invalid or missing proxy secret header")
 
     email = request.headers.get("X-Forwarded-Email", "").strip()
@@ -34,6 +42,11 @@ def authenticate_oidc_proxy(request: Request, config: CorvusConfig) -> RLSContex
 
     subject_id = email or user or preferred
     if not subject_id:
+        _log.debug(
+            "oidc_proxy_auth_rejected",
+            reason="missing_identity_headers",
+            source_ip=get_client_ip(request),
+        )
         raise AuthenticationError("Missing OIDC identity headers from oauth2-proxy")
 
     groups_headers = request.headers.getlist("X-Forwarded-Groups")
@@ -45,13 +58,20 @@ def authenticate_oidc_proxy(request: Request, config: CorvusConfig) -> RLSContex
                 raw_groups.append(cleaned)
     groups = tuple(dict.fromkeys(raw_groups))
 
-    return RLSContext(
+    ctx = RLSContext(
         subject_type="user",
         subject_id=subject_id,
         groups=groups,
         display_name=preferred or email or user,
         source_ip=get_client_ip(request),
     )
+    _log.debug(
+        "oidc_proxy_auth_ok",
+        subject_id=ctx.subject_id,
+        group_count=len(ctx.groups),
+        source_ip=ctx.source_ip,
+    )
+    return ctx
 
 
 def sync_oidc_identity_if_needed(engine: Engine, ctx: RLSContext, *, email: str = "") -> None:
@@ -86,3 +106,8 @@ def sync_oidc_identity_if_needed(engine: Engine, ctx: RLSContext, *, email: str 
         )
     flask_session["_corvus_oidc_sync_fp"] = fingerprint
     flask_session["_corvus_oidc_sync_ts"] = now
+    _log.debug(
+        "oidc_identity_synced",
+        subject_id=ctx.subject_id,
+        group_count=len(ctx.groups),
+    )

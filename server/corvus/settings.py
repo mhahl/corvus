@@ -9,8 +9,11 @@ from typing import Mapping
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
+from corvus.audit.logger import get_logger
 from corvus.config import CorvusConfig
 from corvus.db.models import PlatformSetting
+
+_log = get_logger("corvus.settings")
 
 DEFAULT_BANNER_BG = "#15803d"
 DEFAULT_BANNER_FG = "#ffffff"
@@ -138,8 +141,8 @@ def get_runtime_settings(engine: Engine, cfg: CorvusConfig) -> RuntimePlatformSe
             rows = conn.execute(text("SELECT key, value FROM platform_settings")).all()
             for row in rows:
                 raw_map[str(row[0])] = str(row[1])
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.warning("runtime_settings_load_failed", error_type=type(exc).__name__)
     return build_runtime_settings(raw_map, cfg)
 
 

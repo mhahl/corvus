@@ -58,6 +58,8 @@ class CorvusConfig:
     expiry_warning_days: int = 30
     csrf_cookie_secure: bool = True
     log_level: str = "INFO"
+    log_format: str = "json"
+    sql_echo: bool = False
     environment: str = "production"
     eso_audit_dedupe_seconds: int = 300
     sign_out_url: str = "/oauth2/sign_out"
@@ -99,7 +101,9 @@ class CorvusConfig:
             reveal_timeout_seconds=int(os.environ.get("CORVUS_REVEAL_TIMEOUT_SECONDS", "60")),
             expiry_warning_days=max(1, int(os.environ.get("CORVUS_EXPIRY_WARNING_DAYS", "30"))),
             csrf_cookie_secure=_parse_bool(os.environ.get("CORVUS_CSRF_COOKIE_SECURE"), default=True),
-            log_level=os.environ.get("CORVUS_LOG_LEVEL", "INFO").upper(),
+            log_level=os.environ.get("CORVUS_LOG_LEVEL", "INFO").strip().upper() or "INFO",
+            log_format=(os.environ.get("CORVUS_LOG_FORMAT", "json").strip().lower() or "json"),
+            sql_echo=_parse_bool(os.environ.get("CORVUS_SQL_ECHO"), default=False),
             environment=os.environ.get("CORVUS_ENV", "production"),
             eso_audit_dedupe_seconds=max(0, int(os.environ.get("CORVUS_ESO_AUDIT_DEDUPE_SECONDS", "300"))),
             sign_out_url=os.environ.get("CORVUS_SIGN_OUT_URL", "/oauth2/sign_out").strip() or "/oauth2/sign_out",

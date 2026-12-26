@@ -16,10 +16,11 @@ from flask import (
     render_template,
     request,
 )
+import structlog
 from sqlalchemy import select, text
 from sqlalchemy.orm import joinedload
 
-from corvus.audit.logger import write_audit_event
+from corvus.audit.logger import get_logger, write_audit_event
 from corvus.auth.machine_token import AuthenticationError
 from corvus.auth.oidc_proxy import (
     authenticate_oidc_proxy,
@@ -42,6 +43,7 @@ from corvus.secrets.service import (
 from corvus.security.headers import CSRFError, validate_csrf_request
 
 web_bp = Blueprint("web", __name__)
+_log = get_logger("corvus.web")
 
 
 def _is_htmx() -> bool:
@@ -86,6 +88,12 @@ def authenticate_web_request():
     try:
         g.rls_ctx = authenticate_oidc_proxy(request, cfg)
     except AuthenticationError as exc:
+        _log.warning(
+            "web_auth_denied",
+            path=request.path,
+            source_ip=source_ip,
+            reason=exc.message,
+        )
         write_audit_event(
             engine,
             actor_type="user",
@@ -99,18 +107,35 @@ def authenticate_web_request():
         )
         return render_template("error.html", code=401, title="Authentication required", message=exc.message), 401
 
+    structlog.contextvars.bind_contextvars(
+        actor_type=g.rls_ctx.subject_type,
+        actor_id=g.rls_ctx.subject_id,
+    )
+
     try:
         sync_oidc_identity_if_needed(
             engine,
             g.rls_ctx,
             email=request.headers.get("X-Forwarded-Email", "").strip(),
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.warning(
+            "oidc_identity_sync_failed",
+            subject_id=g.rls_ctx.subject_id,
+            error_type=type(exc).__name__,
+            exc_info=True,
+        )
 
     try:
         validate_csrf_request(request)
     except CSRFError as exc:
+        _log.warning(
+            "web_csrf_denied",
+            path=request.path,
+            method=request.method,
+            source_ip=source_ip,
+            reason=exc.message,
+        )
         write_audit_event(
             engine,
             actor_type=g.rls_ctx.subject_type,

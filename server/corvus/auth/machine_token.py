@@ -16,9 +16,12 @@ from flask import Request
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
+from corvus.audit.logger import get_logger
 from corvus.db.models import MachineAccount
 from corvus.db.rls import RLSContext
 from corvus.secrets.service import CorvusError, NotFoundError, PermissionDeniedError, has_permission
+
+_log = get_logger("corvus.auth.machine")
 
 TOKEN_PREFIX_TAG = "corvus_ma_"
 _HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=1)
@@ -61,12 +64,14 @@ def _verify_cached_or_argon2(prefix: str, raw_token: str, stored_hash: str) -> N
         if cached is not None:
             cached_hash, expires_mono = cached
             if expires_mono > now_mono and hmac.compare_digest(cached_hash, stored_hash):
+                _log.debug("machine_auth_cache_hit", token_prefix=prefix)
                 return
             _AUTH_VERIFY_CACHE.pop(cache_key, None)
 
     try:
         _HASHER.verify(stored_hash, raw_token)
     except (VerifyMismatchError, InvalidHashError) as exc:
+        _log.debug("machine_auth_rejected", reason="hash_mismatch", token_prefix=prefix)
         raise AuthenticationError("Invalid machine account token") from exc
 
     with _AUTH_CACHE_LOCK:
@@ -119,15 +124,18 @@ def authenticate_machine_token(request: Request, engine: Engine) -> RLSContext:
         ).mappings().first()
 
     if not row or not row["token_hash"]:
+        _log.debug("machine_auth_rejected", reason="unknown_prefix", token_prefix=prefix)
         raise AuthenticationError("Invalid machine account token")
 
     _verify_cached_or_argon2(prefix, raw_token, str(row["token_hash"]))
 
     if not row["enabled"]:
+        _log.debug("machine_auth_rejected", reason="disabled", account_name=str(row["name"]), token_prefix=prefix)
         raise AuthenticationError("Machine account is disabled")
 
     expires_at = row["expires_at"]
     if expires_at is not None and expires_at <= datetime.now(timezone.utc):
+        _log.debug("machine_auth_rejected", reason="expired", account_name=str(row["name"]), token_prefix=prefix)
         raise AuthenticationError("Machine account token has expired")
 
     with engine.begin() as conn:
@@ -139,13 +147,20 @@ def authenticate_machine_token(request: Request, engine: Engine) -> RLSContext:
     forwarded = request.headers.get("X-Forwarded-For", "").strip()
     source_ip = forwarded.split(",")[0].strip()[:64] if forwarded else (request.remote_addr or "unknown")[:64]
 
-    return RLSContext(
+    ctx = RLSContext(
         subject_type="machine_account",
         subject_id=str(row["name"]),
         groups=(),
         display_name=str(row["name"]),
         source_ip=source_ip,
     )
+    _log.debug(
+        "machine_auth_ok",
+        account_name=ctx.subject_id,
+        token_prefix=prefix,
+        source_ip=source_ip,
+    )
+    return ctx
 
 
 def _parse_ma_expires_at(expires_days: Any) -> datetime | None:

@@ -8,6 +8,10 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from corvus.audit.logger import get_logger
+
+_log = get_logger("corvus.crypto")
+
 NONCE_SIZE = 12
 DEK_SIZE = 32
 
@@ -78,8 +82,15 @@ class EnvelopeCrypto:
         version: int,
     ) -> dict[str, Any]:
         if key_version not in self._keks:
+            _log.error(
+                "decrypt_unknown_kek_version",
+                requested_key_version=key_version,
+                loaded_key_versions=sorted(self._keks.keys()),
+                node_id=str(node_id),
+            )
             raise ValueError(f"Unknown master key version: {key_version}")
         if len(wrapped_dek) <= NONCE_SIZE or len(encrypted_payload) <= NONCE_SIZE:
+            _log.error("decrypt_corrupted_blob", node_id=str(node_id), version=version)
             raise ValueError("Corrupted ciphertext or wrapped DEK")
 
         dek_nonce = wrapped_dek[:NONCE_SIZE]

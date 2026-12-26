@@ -5,12 +5,13 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+import structlog
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import HTTPException
 
-from corvus.audit.logger import write_audit_event
+from corvus.audit.logger import get_logger, write_audit_event
 from corvus.auth.api_auth import authenticate_api_bearer
 from corvus.auth.machine_token import AuthenticationError
 from corvus.auth.oidc_proxy import get_client_ip
@@ -36,6 +37,7 @@ from corvus.secrets.service import (
 )
 
 api_v1_bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
+_log = get_logger("corvus.api_v1")
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -390,22 +392,31 @@ def authenticate_api_v1_request():
     g.rls_ctx = ctx
     g.api_auth_method = method
     g.api_token_prefix = prefix
+    structlog.contextvars.bind_contextvars(
+        actor_type=ctx.subject_type,
+        actor_id=ctx.subject_id,
+        auth_method=method,
+        token_prefix=prefix,
+    )
     return None
 
 
 @api_v1_bp.errorhandler(CorvusError)
 def _handle_corvus_error(exc: CorvusError):
+    _log.debug("api_corvus_error", path=request.path, status=exc.status_code, error=exc.message)
     return jsonify({"error": exc.message, "status": exc.status_code}), exc.status_code
 
 
 @api_v1_bp.errorhandler(ValueError)
 def _handle_value_error(exc: ValueError):
+    _log.debug("api_value_error", path=request.path, status=400, error=str(exc))
     return jsonify({"error": str(exc), "status": 400}), 400
 
 
 @api_v1_bp.errorhandler(HTTPException)
 def _handle_http_error(exc: HTTPException):
     code = exc.code or 500
+    _log.debug("api_http_error", path=request.path, status=code, error=exc.description)
     return jsonify({"error": exc.description or "Request error", "status": code}), code
 
 

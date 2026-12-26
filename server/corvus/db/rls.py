@@ -8,6 +8,10 @@ from typing import Iterator
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from corvus.audit.logger import get_logger
+
+_log = get_logger("corvus.rls")
+
 
 @dataclass(frozen=True)
 class RLSContext:
@@ -70,6 +74,20 @@ def rls_session(
     try:
         with session.begin():
             set_rls_context(session, ctx)
+            _log.debug(
+                "rls_context_bound",
+                subject_type=ctx.subject_type,
+                subject_id=ctx.subject_id,
+                group_count=len(ctx.groups),
+            )
             yield session
+    except Exception as exc:
+        _log.debug(
+            "rls_session_rollback",
+            subject_type=ctx.subject_type,
+            subject_id=ctx.subject_id,
+            error_type=type(exc).__name__,
+        )
+        raise
     finally:
         session.close()
