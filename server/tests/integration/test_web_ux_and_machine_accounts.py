@@ -470,9 +470,9 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
 
     # Secret YAML apply via HTMX returns 200 + HX-Redirect + HX-Refresh on same-page #yaml
     sec_detail_html = client.get(f"/nodes/{sec_id}", headers=admin_headers).get_data(as_text=True)
-    assert f'hx-post="/nodes/{sec_id}/yaml"' in sec_detail_html
+    assert f'hx-post="/secrets/{sec_id}/yaml/apply"' in sec_detail_html
     yaml_apply_hx = client.post(
-        f"/nodes/{sec_id}/yaml",
+        f"/secrets/{sec_id}/yaml/apply",
         data={
             "_csrf_token": admin_csrf,
             "mode": "apply",
