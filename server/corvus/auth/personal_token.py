@@ -11,10 +11,13 @@ from flask import Request
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
+from corvus.audit.logger import get_logger
 from corvus.auth.machine_token import AuthenticationError, _HASHER
 from corvus.db.models import PersonalAccessToken
 from corvus.db.rls import RLSContext
 from corvus.secrets.service import CorvusError, PermissionDeniedError
+
+_log = get_logger("corvus.auth.pat")
 
 PAT_PREFIX_TAG = "corvus_pat_"
 PAT_DEFAULT_EXPIRES_DAYS = 90
@@ -131,18 +134,22 @@ def authenticate_personal_token(request: Request, engine: Engine) -> tuple[RLSCo
         ).mappings().first()
 
     if not row or not row["token_hash"]:
+        _log.debug("pat_auth_rejected", reason="unknown_prefix", token_prefix=prefix)
         raise AuthenticationError("Invalid personal access token")
 
     try:
         _HASHER.verify(row["token_hash"], raw_token)
     except (VerifyMismatchError, InvalidHashError) as exc:
+        _log.debug("pat_auth_rejected", reason="hash_mismatch", token_prefix=prefix)
         raise AuthenticationError("Invalid personal access token") from exc
 
     if row["revoked_at"] is not None:
+        _log.debug("pat_auth_rejected", reason="revoked", subject_id=str(row["user_subject_id"]), token_prefix=prefix)
         raise AuthenticationError("Personal access token has been revoked")
 
     expires_at = row["expires_at"]
     if expires_at is not None and expires_at <= datetime.now(timezone.utc):
+        _log.debug("pat_auth_rejected", reason="expired", subject_id=str(row["user_subject_id"]), token_prefix=prefix)
         raise AuthenticationError("Personal access token has expired")
 
     with engine.begin() as conn:
@@ -162,6 +169,13 @@ def authenticate_personal_token(request: Request, engine: Engine) -> tuple[RLSCo
         subject_id=str(row["user_subject_id"]),
         groups=groups,
         display_name=str(row["display_name"] or row["user_subject_id"]),
+        source_ip=source_ip,
+    )
+    _log.debug(
+        "pat_auth_ok",
+        subject_id=ctx.subject_id,
+        group_count=len(ctx.groups),
+        token_prefix=prefix,
         source_ip=source_ip,
     )
     return ctx, prefix

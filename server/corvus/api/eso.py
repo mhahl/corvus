@@ -3,10 +3,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from flask import Blueprint, current_app, jsonify, request
+import structlog
+from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy import select, text
 
-from corvus.audit.logger import write_audit_event
+from corvus.audit.logger import get_logger, write_audit_event
 from corvus.auth.machine_token import AuthenticationError, authenticate_machine_token
 from corvus.auth.oidc_proxy import get_client_ip
 from corvus.db.models import Node
@@ -21,6 +22,7 @@ from corvus.secrets.service import (
 )
 
 eso_bp = Blueprint("eso", __name__, url_prefix="/api/v1/eso")
+_log = get_logger("corvus.eso")
 
 
 def _extract_params() -> dict[str, Any]:
@@ -56,6 +58,7 @@ def eso_webhook():
     try:
         ctx = authenticate_machine_token(request, engine)
     except AuthenticationError as exc:
+        _log.warning("eso_auth_denied", source_ip=source_ip, reason=exc.message)
         write_audit_event(
             engine,
             actor_type="machine_account",
@@ -67,6 +70,12 @@ def eso_webhook():
             details={"reason": exc.message},
         )
         return jsonify({"error": exc.message}), 401
+
+    g.rls_ctx = ctx
+    structlog.contextvars.bind_contextvars(
+        actor_type=ctx.subject_type,
+        actor_id=ctx.subject_id,
+    )
 
     params = _extract_params()
     path_param = str(params.get("path") or "").strip()

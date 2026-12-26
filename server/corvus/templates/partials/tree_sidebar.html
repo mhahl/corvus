@@ -61,6 +61,7 @@
                   data-delete-url="{{ url_for('web.delete_node_route', node_id=node.id) }}"
                   data-delete-path="{{ node.full_path }}"
                   data-delete-is-dir="true"
+                  data-delete-has-children="{{ 'true' if item.children else 'false' }}"
                   x-on:click="openById"
                 >
                   {{ icon('trash', 16) }}

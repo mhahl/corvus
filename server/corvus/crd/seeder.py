@@ -5,8 +5,11 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from corvus.audit.logger import get_logger
 from corvus.crd.engine import ApplyResult, apply_yaml_documents
 from corvus.rbac.service import create_or_update_role_binding
+
+_log = get_logger("corvus.seeder")
 
 
 def resolve_seeds_dir() -> Path:
@@ -78,4 +81,15 @@ def seed_builtin_yaml(
             )
         )
 
+    created_count = sum(1 for r in results if r.action == "created")
+    updated_count = sum(1 for r in results if r.action == "updated")
+    _log.info(
+        "seed_builtin_yaml_complete",
+        seeds_dir=str(resolved_dir),
+        files_count=len(yaml_files),
+        resources_total=len(results),
+        created=created_count,
+        updated=updated_count,
+        bootstrap_subjects_count=len(bootstrap_subjects),
+    )
     return results

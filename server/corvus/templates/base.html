@@ -5,6 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <meta name="corvus-debug" content="{{ '1' if frontend_debug else '0' }}" />
   <title>{% block title %}{{ app_name|default('Corvus') }}{% endblock %} | {{ app_name|default('Corvus') }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}" />
   <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>

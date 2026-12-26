@@ -23,7 +23,12 @@ Runtime pods mount only `corvus-config` and `corvus-app-secrets` (`CORVUS_DATABA
 | `CORVUS_REVEAL_TIMEOUT_SECONDS` | No | `60` | Runtime | Auto-masking countdown (seconds) after revealing a secret field in the Web UI. |
 | `CORVUS_EXPIRY_WARNING_DAYS` | No | `30` (min `1`) | Both | Threshold (days) for `expiring` status badges, API responses, and `check-expiring`. |
 | `CORVUS_CSRF_COOKIE_SECURE` | No | `true` | Runtime | Sets `SESSION_COOKIE_SECURE`. Set `false` only for non-TLS local development. |
-| `CORVUS_LOG_LEVEL` | No | `INFO` | Both | Python/`structlog` log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
+| `CORVUS_LOG_LEVEL` | No | `INFO` | Both | Python/`structlog`/Gunicorn log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`). Setting `DEBUG` also enables `<meta name="corvus-debug" content="1">` for browser console debugging. |
+| `CORVUS_LOG_FORMAT` | No | `json` | Both | Container log format: `json` (default, structured JSON to stdout) or `console` (human-readable local/container output). |
+| `CORVUS_SQL_ECHO` | No | `false` | Runtime | When `true`, enables SQLAlchemy SQL statement echoing for deep database query debugging. |
+| `CORVUS_WORKERS` | No | `4` | Runtime | Number of Gunicorn worker processes. |
+| `CORVUS_THREADS` | No | `2` | Runtime | Number of Gunicorn threads per worker. |
+| `CORVUS_GUNICORN_ACCESS_LOG` | No | `false` | Runtime | When `true`, also enables Gunicorn's raw access log in addition to Corvus's structured `http_request` logs (which include `request_id`, `duration_ms`, and `actor_id`). |
 | `CORVUS_ENV` | No | `production` | Both | Environment label (`development`, `production`). |
 | `CORVUS_ESO_AUDIT_DEDUPE_SECONDS` | No | `300` (min `0`) | Runtime | Window to deduplicate identical `eso_fetch` `"allow"` DB audit records (`0` logs every poll). |
 | `CORVUS_SIGN_OUT_URL` | No | `/oauth2/sign_out` | Runtime | Sign-out redirect URL rendered in the Profile/account UI. |

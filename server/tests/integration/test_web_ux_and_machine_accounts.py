@@ -455,6 +455,63 @@ def test_ux_ui_remediation_rbac_gating_htmx_forms_search_and_consistency(pg_app)
     st_search = client.get("/api/search?q=account", headers=dev_headers).get_json()
     assert any(st["name"] == "account" and "q=account" in st["url"] for st in st_search["secret_types"])
 
+    # 6. Frontend debug meta tag, sidebar data-delete-has-children, duplicate-secret HTMX error & Secret YAML HTMX apply
+    assert '<meta name="corvus-debug" content="0" />' in admin_index
+    assert 'data-delete-has-children="true"' in admin_index
+
+    # Duplicate secret with conflicting name via HTMX returns inline 409 error partial (not 500 TypeError)
+    dup_sec_hx = client.post(
+        f"/secrets/{sec_id}/duplicate",
+        data={"_csrf_token": admin_csrf, "name": "api-creds"},
+        headers=hx_admin,
+    )
+    assert dup_sec_hx.status_code == 409
+    assert 'role="alert"' in dup_sec_hx.get_data(as_text=True)
+
+    # Secret YAML apply via HTMX returns 200 + HX-Redirect + HX-Refresh on same-page #yaml
+    sec_detail_html = client.get(f"/nodes/{sec_id}", headers=admin_headers).get_data(as_text=True)
+    assert f'hx-post="/secrets/{sec_id}/yaml/apply"' in sec_detail_html
+    yaml_apply_hx = client.post(
+        f"/secrets/{sec_id}/yaml/apply",
+        data={
+            "_csrf_token": admin_csrf,
+            "mode": "apply",
+            "yaml_text": (
+                "apiVersion: corvus.io/v1alpha1\n"
+                "kind: Secret\n"
+                "metadata:\n"
+                "  name: api-creds\n"
+                "  path: /ux-prod/api-creds\n"
+                "  labels:\n"
+                "    env: prod\n"
+                "spec:\n"
+                "  secretType: account\n"
+                "  expiresAt: null\n"
+                "  data:\n"
+                "    username: svc\n"
+                "    password: \"<REDACTED>\"\n"
+            ),
+        },
+        headers={
+            **hx_admin,
+            "HX-Current-URL": f"http://localhost/nodes/{sec_id}#yaml",
+        },
+    )
+    assert yaml_apply_hx.status_code == 200
+    assert yaml_apply_hx.headers.get("HX-Redirect", "").endswith(f"/nodes/{sec_id}#yaml")
+    assert yaml_apply_hx.headers.get("HX-Refresh") == "true"
+
+    # 7. X-Request-ID correlation header is generated, echoed when valid, and replaced when malformed
+    req_auto = client.get("/healthz")
+    assert req_auto.status_code == 200
+    assert req_auto.headers.get("X-Request-ID")
+
+    req_echo = client.get("/healthz", headers={"X-Request-ID": "trace-42.ok_1"})
+    assert req_echo.headers.get("X-Request-ID") == "trace-42.ok_1"
+
+    req_sanitized = client.get("/healthz", headers={"X-Request-ID": "bad id / with spaces"})
+    assert req_sanitized.headers.get("X-Request-ID") not in ("", "bad id / with spaces")
+
 
 def test_new_secret_from_yaml_dropdown_expired_banner_and_ma_header(pg_app):
     """Verify OpenAPI button removal on Machine Accounts, ESO text removal in expired secret banner,
