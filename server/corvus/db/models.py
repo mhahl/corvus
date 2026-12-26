@@ -64,9 +64,18 @@ class Node(Base):
     deleted_by: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     parent: Mapped[Node | None] = relationship("Node", remote_side=[id], back_populates="children")
-    children: Mapped[list[Node]] = relationship("Node", back_populates="parent")
+    children: Mapped[list[Node]] = relationship(
+        "Node",
+        back_populates="parent",
+        cascade="all, delete",
+        passive_deletes=True,
+    )
     secret: Mapped[Secret | None] = relationship(
-        "Secret", back_populates="node", uselist=False, cascade="all, delete-orphan"
+        "Secret",
+        back_populates="node",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     __table_args__ = (
@@ -122,6 +131,7 @@ class Secret(Base):
         "SecretVersion",
         back_populates="secret",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="SecretVersion.version.desc()",
     )
 

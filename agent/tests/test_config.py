@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from corvus_agent.config import ConfigError, load_config, render_example_config
+from corvus_agent.config import ConfigError, load_config, render_example_config, resolve_default_config_path
 
 
 class TestConfig(unittest.TestCase):
@@ -18,12 +19,77 @@ class TestConfig(unittest.TestCase):
             cfg = load_config(cfg_path)
             self.assertEqual(cfg.corvus.url, "https://vault.internal")
             self.assertEqual(cfg.corvus.token, "corvus_ma_abc12345_secret")
+            self.assertEqual(cfg.password_policy.mode, "grouped")
+            self.assertEqual(cfg.rotation.rotate_before_expiry_hours, 0)
+            self.assertEqual(cfg.rotation.max_consecutive_failures, 3)
             self.assertEqual(len(cfg.accounts), 1)
             acc = cfg.accounts[0]
             self.assertEqual(acc.username, "root")
             fqdn = cfg.host_vars["fqdn"]
             self.assertEqual(cfg.resolve_password_path(acc), f"/servers/{fqdn}/root/password")
             self.assertEqual(cfg.resolve_ssh_path(acc), f"/servers/{fqdn}/root/ssh")
+
+    def test_rejects_pull_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg_path.write_text(
+                """
+[corvus]
+url = "https://corvus.example.com"
+token = "corvus_ma_12345678_secret"
+
+[[accounts]]
+username = "deploy"
+mode = "pull"
+"""
+            )
+            os.chmod(cfg_path, 0o600)
+            with self.assertRaises(ConfigError) as ctx:
+                load_config(cfg_path)
+            self.assertIn("strictly push-only", str(ctx.exception))
+
+    def test_rejects_unknown_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg_path.write_text(
+                """
+[corvus]
+url = "https://corvus.example.com"
+token = "corvus_ma_12345678_secret"
+
+[[accounts]]
+username = "root"
+rotate_passwords = true
+"""
+            )
+            os.chmod(cfg_path, 0o600)
+            with self.assertRaises(ConfigError) as ctx:
+                load_config(cfg_path)
+            self.assertIn("Unknown configuration key", str(ctx.exception))
+            self.assertIn("rotate_passwords", str(ctx.exception))
+
+    def test_defaults_to_grouped_even_with_legacy_password_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg_path.write_text(
+                """
+[corvus]
+url = "https://corvus.example.com"
+token = "corvus_ma_12345678_secret"
+
+[password_policy]
+length = 28
+include_symbols = true
+
+[[accounts]]
+username = "root"
+"""
+            )
+            os.chmod(cfg_path, 0o600)
+            cfg = load_config(cfg_path)
+            self.assertEqual(cfg.password_policy.mode, "grouped")
+            self.assertEqual(cfg.password_policy.group_count, 5)
+            self.assertEqual(cfg.password_policy.group_length, 4)
 
     def test_rejects_world_readable_permissions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,7 +153,7 @@ username = "root"
             with self.assertRaises(ConfigError):
                 load_config(cfg_path)
 
-    def test_fqdn_normalization_override_and_custom_templates(self) -> None:
+    def test_fqdn_normalization_override_custom_templates_and_labels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text(
@@ -100,6 +166,9 @@ base_path = "/servers/{os}/{fqdn}"
 password_secret_template = "{base_path}/{username}-pw"
 ssh_secret_template = "{base_path}/{username}-ssh"
 
+[corvus.labels]
+env = "prod"
+
 [[accounts]]
 username = "root"
 
@@ -107,6 +176,8 @@ username = "root"
 username = "deploy"
 password_secret_path = "/custom/{short_hostname}/deploy/pass"
 ssh_secret_path = "/custom/{short_hostname}/deploy/key"
+[accounts.labels]
+tier = "app"
 """
             )
             os.chmod(cfg_path, 0o600)
@@ -114,10 +185,33 @@ ssh_secret_path = "/custom/{short_hostname}/deploy/key"
             os_name = cfg.host_vars["os"]
             self.assertEqual(cfg.host_vars["fqdn"], "web01.prod.example.com")
             self.assertEqual(cfg.host_vars["short_hostname"], "web01")
+            self.assertEqual(cfg.corvus.labels, {"env": "prod"})
+            self.assertEqual(cfg.accounts[1].labels, {"tier": "app"})
             self.assertEqual(cfg.resolve_password_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-pw")
             self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-ssh")
             self.assertEqual(cfg.resolve_password_path(cfg.accounts[1]), "/custom/web01/deploy/pass")
             self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[1]), "/custom/web01/deploy/key")
+
+    def test_env_config_path_and_freebsd_default_shell(self) -> None:
+        with patch.dict(os.environ, {"CORVUS_AGENT_CONFIG": "/custom/agent.toml"}):
+            self.assertEqual(resolve_default_config_path(), Path("/custom/agent.toml"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg_path.write_text(
+                """
+[corvus]
+url = "https://corvus.example.com"
+token = "corvus_ma_12345678_secret"
+
+[[accounts]]
+username = "root"
+"""
+            )
+            os.chmod(cfg_path, 0o600)
+            with patch("corvus_agent.config.sys.platform", "freebsd14"):
+                cfg = load_config(cfg_path)
+                self.assertEqual(cfg.accounts[0].shell, "/bin/sh")
 
     def test_rejects_invalid_corvus_path_segment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

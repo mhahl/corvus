@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -643,15 +644,23 @@ def secret_metadata(
 @secret_group.command("expiry")
 @click.argument("target")
 @click.option("--set", "expires_at", default=None, help="Set expiration timestamp (ISO-8601).")
+@click.option("--now", "expire_now", is_flag=True, help="Set expiration timestamp to the current UTC time (expire immediately).")
 @click.option("--clear", "clear_exp", is_flag=True, help="Clear expiration timestamp.")
 @pass_ctx
-def secret_expiry(ctx: CLIContext, target: str, expires_at: str | None, clear_exp: bool) -> None:
-    """Set or clear a secret's expiration timestamp."""
-    if bool(expires_at) == clear_exp:
-        raise click.ClickException("Specify either --set <ISO8601> or --clear")
+def secret_expiry(ctx: CLIContext, target: str, expires_at: str | None, expire_now: bool, clear_exp: bool) -> None:
+    """Set, expire immediately, or clear a secret's expiration timestamp."""
+    selected = int(bool(expires_at)) + int(expire_now) + int(clear_exp)
+    if selected != 1:
+        raise click.ClickException("Specify exactly one of --set <ISO8601>, --now, or --clear")
     resolved = ctx.resolve_target(target)
     client = ctx.get_client()
-    body = {"expires_at": None if clear_exp else expires_at}
+    if clear_exp:
+        eff_expires_at: str | None = None
+    elif expire_now:
+        eff_expires_at = datetime.now(timezone.utc).isoformat()
+    else:
+        eff_expires_at = expires_at
+    body = {"expires_at": eff_expires_at}
     data = ctx.call(lambda: client.update_secret_expiry(resolved, body))
     if ctx.output_format in {"json", "yaml", "raw"}:
         emit_structured(data, output_format=ctx.output_format)

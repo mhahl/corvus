@@ -109,7 +109,7 @@ def test_machine_accounts_ui_eso_removal_audit_dedupe_and_token_cache(pg_app):
             "apiVersion": "corvus.io/v1alpha1",
             "kind": "RoleBinding",
             "metadata": {"name": "eso-yaml-sa-reader", "directoryPath": "/prod"},
-            "roleRef": {"kind": "ClusterRole", "name": "eso-reader"},
+            "roleRef": {"kind": "ClusterRole", "name": "secret-reader"},
             "subjects": [{"kind": "MachineAccount", "name": "eso-yaml-sa"}],
         }
     )
@@ -664,13 +664,13 @@ spec:
         create_or_update_role_binding(
             session,
             name="ui-eso-rw-binding",
-            role_name="eso-readwrite",
+            role_name="secret-readwrite",
             scope_node_id=yaml_dir_id,
             subjects=[{"kind": "MachineAccount", "name": "ui-eso-rw"}],
             actor_id=ADMIN_CTX.subject_id,
         )
     ma_page = client.get("/machine-accounts", headers=admin_headers).get_data(as_text=True)
     assert "Roles" in ma_page
-    assert "eso-readwrite @ /yaml-secrets" in ma_page
+    assert "secret-readwrite @ /yaml-secrets" in ma_page
     assert "Token identities for External Secrets Operator and automation." in ma_page
 

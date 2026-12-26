@@ -193,7 +193,7 @@ def test_eso_webhook_auth_planes_and_web_security(pg_app):
     crypto = pg_app.extensions["corvus_crypto"]
     client = pg_app.test_client()
 
-    # Setup directory, 2 secrets, and MachineAccount bound to /apps with eso-reader
+    # Setup directory, 2 secrets, and MachineAccount bound to /apps with secret-reader
     full_token, prefix, token_hash = generate_machine_token()
     with rls_session(sf, ADMIN_CTX) as session:
         apps_dir = create_directory(session, name="apps", parent_id=None, created_by=ADMIN_CTX.subject_id)
@@ -220,7 +220,7 @@ def test_eso_webhook_auth_planes_and_web_security(pg_app):
         session.add(ma)
         session.flush()
         create_or_update_role_binding(
-            session, name="eso-apps", role_name="eso-reader",
+            session, name="eso-apps", role_name="secret-reader",
             scope_node_id=apps_dir.id, subjects=[{"kind": "MachineAccount", "name": "eso-worker"}],
             actor_id=ADMIN_CTX.subject_id,
         )

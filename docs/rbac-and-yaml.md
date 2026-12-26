@@ -66,10 +66,10 @@ All built-in roles are `ClusterRole`s marked `is_builtin: true` (immutable via U
 | `secret-editor` | `directories`, `secrets` (`get`, `list`, `create`, `update`, `delete`, `read_secret_value`) | Engineers managing secrets (cannot purge or edit RBAC) |
 | `secret-viewer` | `directories` (`get`, `list`); `secrets` (`get`, `list`, `read_secret_value`) | Read-only engineers and services |
 | `secret-metadata-viewer` | `directories`, `secrets` (`get`, `list`) | Expiry/inventory viewers without decryption access |
-| `eso-reader` | `secrets` (`get`, `list`, `read_secret_value`) | Least-privilege read-only role for ESO `ExternalSecret` `MachineAccount`s |
-| `eso-readwrite` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`, `read_secret_value`) | Least-privilege read-write role for ESO `ExternalSecret` + `PushSecret` `MachineAccount`s (supports `skip_unchanged`, `property` merges, and `deletionPolicy: Delete`) |
-| `eso-writer` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`) | Write-only role for ESO `PushSecret` `MachineAccount`s without decrypting existing values |
-| `corvus-agent` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`) | Write-only escrow role for `corvus-agent` host `MachineAccount`s without decrypt or delete |
+| `secret-reader` | `secrets` (`get`, `list`, `read_secret_value`) | Least-privilege read-only role for workload `MachineAccount`s (e.g. ESO `ExternalSecret`) |
+| `secret-readwrite` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`, `read_secret_value`) | Least-privilege read-write role for workload `MachineAccount`s (supports `skip_unchanged`, `property` merges, and soft-delete cleanup without directory deletes) |
+| `secret-writer` | `directories` (`get`, `list`, `create`); `secrets` (`get`, `list`, `create`, `update`, `delete`) | Write-only role for workload `MachineAccount`s to push/soft-delete secrets without decrypting existing values |
+| `secret-escrow` | `directories` (`get`, `create`); `secrets` (`get`, `create`, `update`) | Strict write-only escrow role for host rotation `MachineAccount`s (e.g. `corvus-agent`) without decrypt, list, or delete |
 | `audit-viewer` | `auditLogs` (`get`, `list`, `view_audit`) | Security & compliance auditors |
 
 ### Anti-Escalation Rules

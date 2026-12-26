@@ -355,6 +355,8 @@ class TestVaultCommands(unittest.TestCase):
             ("secret", "duplicate", "/prod/db", "--name", "db-copy"),
             ("secret", "metadata", "/prod/db", "--set", "tier=db"),
             ("secret", "expiry", "/prod/db", "--set", "2027-01-01T00:00:00Z"),
+            ("secret", "expiry", "/prod/db", "--now"),
+            ("secret", "expiry", "/prod/db", "--clear"),
             ("secret", "versions", "/prod/db"),
             ("secret", "diff", "/prod/db", "1", "--against", "2"),
             ("secret", "restore", "/prod/db", "1"),
@@ -367,6 +369,11 @@ class TestVaultCommands(unittest.TestCase):
         ]:
             res = self._invoke(*cmd)
             self.assertEqual(res.exit_code, 0, msg=f"Command {cmd} failed: {res.output}")
+
+        # Mutual exclusivity check on secret expiry flags
+        bad_exp = self._invoke("secret", "expiry", "/prod/db", "--now", "--clear")
+        self.assertNotEqual(bad_exp.exit_code, 0)
+        self.assertIn("Specify exactly one of", bad_exp.output)
 
 
 if __name__ == "__main__":

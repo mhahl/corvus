@@ -235,7 +235,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
         create_or_update_role_binding(
             session,
             name="ma-ro-apps",
-            role_name="eso-reader",
+            role_name="secret-reader",
             scope_node_id=apps.id,
             subjects=[{"kind": "MachineAccount", "name": "ma-ro"}],
             actor_id=ADMIN_CTX.subject_id,
@@ -249,7 +249,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
             actor_id=ADMIN_CTX.subject_id,
         )
 
-    # Read-only MachineAccount (eso-reader): can read /apps/existing-key, cannot write or mint PATs
+    # Read-only MachineAccount (secret-reader): can read /apps/existing-key, cannot write or mint PATs
     who_ro = client.get("/api/v1/whoami", headers=_bearer(ro_token))
     assert who_ro.status_code == 200
     assert who_ro.get_json()["auth_method"] == "machine_account"
@@ -370,7 +370,7 @@ def test_api_v1_machine_account_rbac_read_write_boundaries(pg_app):
         create_or_update_role_binding(
             session,
             name="ma-agent-node01",
-            role_name="corvus-agent",
+            role_name="secret-escrow",
             scope_node_id=node01_dir.id,
             subjects=[{"kind": "MachineAccount", "name": "ma-corvus-agent-node01"}],
             actor_id=ADMIN_CTX.subject_id,
@@ -850,7 +850,7 @@ def test_eso_push_secret_kv_structured_and_delete_workflows(pg_app):
         create_or_update_role_binding(
             session,
             name="eso-rw-binding",
-            role_name="eso-readwrite",
+            role_name="secret-readwrite",
             scope_node_id=eso_dir.id,
             subjects=[{"kind": "MachineAccount", "name": "eso-rw-cluster"}],
             actor_id=ADMIN_CTX.subject_id,
@@ -858,7 +858,7 @@ def test_eso_push_secret_kv_structured_and_delete_workflows(pg_app):
         create_or_update_role_binding(
             session,
             name="eso-wo-binding",
-            role_name="eso-writer",
+            role_name="secret-writer",
             scope_node_id=eso_dir.id,
             subjects=[{"kind": "MachineAccount", "name": "eso-writer-cluster"}],
             actor_id=ADMIN_CTX.subject_id,
@@ -1003,7 +1003,7 @@ def test_eso_push_secret_kv_structured_and_delete_workflows(pg_app):
     assert acc_pull.get_json()["data"]["username"] == "svc_user"
     assert acc_pull.get_json()["data"]["password"] == "pw2"
 
-    # 8. Write-only eso-writer: can push whole secret, falls back on skip_unchanged=true, gets 403 on partial ?property=, can soft-delete
+    # 8. Write-only secret-writer: can push whole secret, falls back on skip_unchanged=true, gets 403 on partial ?property=, can soft-delete
     wo_push1 = client.post(
         "/api/v1/secrets/by-path?path=/eso-sync/wo-item&secret_type=kv&format=raw&skip_unchanged=true",
         headers=_bearer(wo_token),

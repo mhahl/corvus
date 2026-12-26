@@ -142,7 +142,7 @@ def test_secret_expiry_lifecycle_rls_eso_and_cli(pg_app):
         create_or_update_role_binding(
             session,
             name="eso-pay-exp-reader",
-            role_name="eso-reader",
+            role_name="secret-reader",
             scope_node_id=pay_dir.id,
             subjects=[{"kind": "MachineAccount", "name": "eso-expiry-test"}],
             actor_id=ADMIN_CTX.subject_id,

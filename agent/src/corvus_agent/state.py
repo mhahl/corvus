@@ -3,27 +3,72 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
 import fcntl
 import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Iterator
+from typing import Any, Iterator
+
+
+@dataclass
+class CredentialState:
+    escrowed_version: int | None = None
+    applied_version: int | None = None
+    rotated_at: str | None = None
+    expires_at: str | None = None
+    consecutive_failures: int = 0
+    last_failed_at: str | None = None
+    fingerprint: str | None = None
 
 
 @dataclass
 class AccountState:
-    password_escrowed_version: int | None = None
-    password_applied_version: int | None = None
-    password_rotated_at: str | None = None
-    password_expires_at: str | None = None
-    ssh_escrowed_version: int | None = None
-    ssh_applied_version: int | None = None
-    ssh_fingerprint: str | None = None
-    ssh_rotated_at: str | None = None
-    ssh_expires_at: str | None = None
+    login: CredentialState = field(default_factory=CredentialState)
+    ssh: CredentialState = field(default_factory=CredentialState)
     last_error: str | None = None
+
+    def to_schema_dict(self) -> dict[str, Any]:
+        return {
+            "password_escrowed_version": self.login.escrowed_version,
+            "password_applied_version": self.login.applied_version,
+            "password_rotated_at": self.login.rotated_at,
+            "password_expires_at": self.login.expires_at,
+            "password_consecutive_failures": self.login.consecutive_failures,
+            "password_last_failed_at": self.login.last_failed_at,
+            "ssh_escrowed_version": self.ssh.escrowed_version,
+            "ssh_applied_version": self.ssh.applied_version,
+            "ssh_fingerprint": self.ssh.fingerprint,
+            "ssh_rotated_at": self.ssh.rotated_at,
+            "ssh_expires_at": self.ssh.expires_at,
+            "ssh_consecutive_failures": self.ssh.consecutive_failures,
+            "ssh_last_failed_at": self.ssh.last_failed_at,
+            "last_error": self.last_error,
+        }
+
+    @classmethod
+    def from_schema_dict(cls, values: dict[str, Any]) -> "AccountState":
+        return cls(
+            login=CredentialState(
+                escrowed_version=values.get("password_escrowed_version"),
+                applied_version=values.get("password_applied_version"),
+                rotated_at=values.get("password_rotated_at"),
+                expires_at=values.get("password_expires_at"),
+                consecutive_failures=int(values.get("password_consecutive_failures") or 0),
+                last_failed_at=values.get("password_last_failed_at"),
+            ),
+            ssh=CredentialState(
+                escrowed_version=values.get("ssh_escrowed_version"),
+                applied_version=values.get("ssh_applied_version"),
+                rotated_at=values.get("ssh_rotated_at"),
+                expires_at=values.get("ssh_expires_at"),
+                consecutive_failures=int(values.get("ssh_consecutive_failures") or 0),
+                last_failed_at=values.get("ssh_last_failed_at"),
+                fingerprint=values.get("ssh_fingerprint"),
+            ),
+            last_error=values.get("last_error"),
+        )
 
 
 class StateStore:
@@ -59,25 +104,14 @@ class StateStore:
         if isinstance(accounts_raw, dict):
             for username, values in accounts_raw.items():
                 if isinstance(values, dict):
-                    result[str(username)] = AccountState(
-                        password_escrowed_version=values.get("password_escrowed_version"),
-                        password_applied_version=values.get("password_applied_version"),
-                        password_rotated_at=values.get("password_rotated_at"),
-                        password_expires_at=values.get("password_expires_at"),
-                        ssh_escrowed_version=values.get("ssh_escrowed_version"),
-                        ssh_applied_version=values.get("ssh_applied_version"),
-                        ssh_fingerprint=values.get("ssh_fingerprint"),
-                        ssh_rotated_at=values.get("ssh_rotated_at"),
-                        ssh_expires_at=values.get("ssh_expires_at"),
-                        last_error=values.get("last_error"),
-                    )
+                    result[str(username)] = AccountState.from_schema_dict(values)
         return result
 
     def save(self, accounts: dict[str, AccountState]) -> None:
         self.ensure_dir()
         payload = {
             "schema_version": 1,
-            "accounts": {k: asdict(v) for k, v in sorted(accounts.items())},
+            "accounts": {k: v.to_schema_dict() for k, v in sorted(accounts.items())},
         }
         fd, tmp_name = tempfile.mkstemp(prefix=".state.json.tmp.", dir=str(self.state_dir))
         tmp_path = Path(tmp_name)
