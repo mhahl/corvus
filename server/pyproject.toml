@@ -27,7 +27,7 @@ corvus-maintain = "corvus.maintain.standalone:main"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.45.5,<2.0",
+    "boto3>=1.45.8,<2.0",
 ]
 dev = [
     "pytest>=9.2.0",
